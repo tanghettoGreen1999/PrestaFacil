@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#10b981" />
+  <link rel="manifest" href="./manifest.json" />
+  <title>Prestafácil — Plataforma Multi-Empresa</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: rgba(255, 255, 255, 0.8);
+      --border: rgba(15, 23, 42, 0.08);
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #10b981;
+      --primary-dark: #059669;
+      --danger: #e11d48;
+      --radius: 20px;
+      --shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.12);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
+      background: radial-gradient(circle at 85% 5%, rgba(16, 185, 129, 0.14), transparent 40%), var(--bg);
+      color: var(--text);
+      min-height: 100dvh;
+    }
+    .hidden { display: none !important; }
+    .container { max-width: 960px; margin: 0 auto; padding: 20px 16px 80px; }
+    .login-wrap { min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .glass {
+      background: var(--surface);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255,255,255,0.85);
+      border-radius: 26px;
+      box-shadow: var(--shadow);
+    }
+    .login-card { width: 100%; max-width: 400px; padding: 28px; }
+    h1, h2, h3 { margin: 0; letter-spacing: -0.02em; }
+    .muted { color: var(--muted); }
+    .small { font-size: 12px; margin: 4px 0 0; }
+    .field { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+    label { font-size: 12px; font-weight: 700; color: #334155; }
+    input, select {
+      width: 100%; padding: 10px 13px; border-radius: 14px;
+      border: 1px solid var(--border); background: #fff; font-size: 14px; outline: none;
+    }
+    input:focus, select:focus { border-color: var(--primary); }
+    button, .btn-glass {
+      cursor: pointer; border: none; border-radius: 999px; font-weight: 700;
+      padding: 10px 16px; font-size: 13px; transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    button:active { transform: scale(0.97); }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-glass { background: rgba(15,23,42,0.06); color: var(--text); }
+    .btn-danger { background: rgba(225,29,72,0.12); color: var(--danger); }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+    .grid-kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 14px 16px; box-shadow: 0 4px 14px -6px rgba(15,23,42,0.08);
+    }
+    .row-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .stack { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-top: 12px; }
+    .badge { font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: #e2e8f0; margin-left: 6px; text-transform: uppercase; }
+    .badge.ok { background: rgba(16,185,129,0.16); color: #047857; }
+    .badge.err { background: rgba(225,29,72,0.14); color: #be123c; }
+    .kpi-val { font-size: 22px; font-weight: 800; margin-top: 6px; }
+    .tab-bar { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+    .tab-btn { background: rgba(15,23,42,0.06); color: var(--muted); }
+    .tab-btn.active { background: var(--primary); color: #fff; }
+    #toastBox { position: fixed; top: 14px; right: 14px; display: flex; flex-direction: column; gap: 8px; z-index: 999; }
+    .toast { background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+    .toast.ok { background: #059669; }
+    .toast.err { background: #e11d48; }
+  </style>
+</head>
+<body>
+  <div id="toastBox"></div>
+
+  <!-- VISTA 1: LOGIN -->
+  <section id="view-login" class="login-wrap">
+    <form id="loginForm" class="glass login-card">
+      <h1>Presta<span style="color:#10b981;">fácil</span></h1>
+      <p class="muted small">Inicia sesión con tus credenciales de acceso</p>
+      <div class="field">
+        <label for="loginUsername">Usuario</label>
+        <input id="loginUsername" type="text" required autocomplete="username" placeholder="ej. admin.lima" />
+      </div>
+      <div class="field">
+        <label for="loginPassword">Contraseña</label>
+        <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="••••••••" />
+      </div>
+      <button id="loginSubmitBtn" type="submit" class="btn-primary" style="width:100%; margin-top:18px; padding:12px;">
+        Iniciar sesión
+      </button>
+    </form>
+  </section>
+
+  <!-- VISTA 2: SUPERADMIN -->
+  <section id="view-super" class="container hidden">
+    <div class="topbar">
+      <div>
+        <h2>Panel Superusuario</h2>
+        <p id="superUserLabel" class="muted small">—</p>
+      </div>
+      <button class="btn-glass" data-logout>Cerrar sesión</button>
+    </div>
+
+    <div class="glass" style="padding:18px; margin-bottom:18px;">
+      <h3>Crear Empresa y Administrador</h3>
+      <form id="formCreateCompany" class="form-grid">
+        <input id="supCmpName" required placeholder="Nombre de empresa" />
+        <input id="supAdminName" required placeholder="Nombre del admin" />
+        <input id="supAdminUser" required placeholder="Usuario admin" />
+        <div style="display:flex; gap:6px;">
+          <input id="supAdminPass" required minlength="6" placeholder="Contraseña" />
+          <button type="button" id="genSupPassBtn" class="btn-glass" title="Generar clave">⚡</button>
+        </div>
+        <input id="supMaxCollectors" type="number" min="1" value="10" placeholder="Máx. cobradores" />
+        <button type="submit" class="btn-primary">Crear empresa</button>
+      </form>
+    </div>
+
+    <h3>Empresas registradas</h3>
+    <div id="superCompaniesList" class="stack"></div>
+
+    <h3 style="margin-top:24px;">Administradores de empresas</h3>
+    <div id="superAdminsList" class="stack"></div>
+  </section>
+
+  <!-- VISTA 3: ADMIN DE EMPRESA -->
+  <section id="view-admin" class="container hidden">
+    <div class="topbar">
+      <div>
+        <h2>Panel Administrador</h2>
+        <p id="adminCompanyLabel" class="muted small">—</p>
+      </div>
+      <button class="btn-glass" data-logout>Cerrar sesión</button>
+    </div>
+
+    <div class="grid-kpi">
+      <div class="card"><span class="muted small">Cobrado hoy</span><div id="admKpiToday" class="kpi-val">S/ 0.00</div></div>
+      <div class="card"><span class="muted small">Saldo en calle</span><div id="admKpiStreet" class="kpi-val">S/ 0.00</div></div>
+      <div class="card"><span class="muted small">Clientes</span><div id="admKpiClients" class="kpi-val">0</div></div>
+      <div class="card"><span class="muted small">Cobradores activos</span><div id="admKpiCollectors" class="kpi-val">0</div></div>
+    </div>
+
+    <div class="glass" style="padding:18px; margin-bottom:18px;">
+      <h3>Gestor de Cobradores (Crear usuario y contraseña)</h3>
+      <form id="formCreateCollector" class="form-grid">
+        <input id="colFullName" required placeholder="Nombre completo" />
+        <input id="colUsername" required placeholder="Usuario (ej. juan.ruta1)" />
+        <div style="display:flex; gap:6px;">
+          <input id="colPassword" required minlength="6" placeholder="Contraseña" />
+          <button type="button" id="genColPassBtn" class="btn-glass" title="Generar clave">⚡</button>
+        </div>
+        <button type="submit" class="btn-primary">Crear cobrador</button>
+      </form>
+    </div>
+
+    <h3>Rendimiento por cobrador (Hoy)</h3>
+    <div id="adminByCollectorList" class="stack" style="margin-bottom:20px;"></div>
+
+    <h3>Cobradores de mi empresa</h3>
+    <div id="adminCollectorsList" class="stack"></div>
+  </section>
+
+  <!-- VISTA 4: COBRADOR -->
+  <section id="view-collector" class="container hidden">
+    <div class="topbar">
+      <div>
+        <h2>Ruta del Cobrador</h2>
+        <p id="collectorLabel" class="muted small">—</p>
+      </div>
+      <button class="btn-glass" data-logout>Cerrar sesión</button>
+    </div>
+
+    <div class="grid-kpi">
+      <div class="card"><span class="muted small">Cobrado hoy</span><div id="colKpiToday" class="kpi-val">S/ 0.00</div></div>
+      <div class="card"><span class="muted small">Saldo en calle</span><div id="colKpiStreet" class="kpi-val">S/ 0.00</div></div>
+      <div class="card"><span class="muted small">Préstamos activos</span><div id="colKpiActive" class="kpi-val">0</div></div>
+    </div>
+
+    <div class="tab-bar">
+      <button type="button" id="cnav-agenda" class="tab-btn active" data-ctab="agenda">Agenda Hoy</button>
+      <button type="button" id="cnav-clientes" class="tab-btn" data-ctab="clientes">Clientes</button>
+      <button type="button" id="cnav-prestamos" class="tab-btn" data-ctab="prestamos">Préstamos</button>
+      <button type="button" id="cnav-pagos" class="tab-btn" data-ctab="pagos">Pagos</button>
+    </div>
+
+    <!-- TAB AGENDA -->
+    <div id="ctab-agenda">
+      <h3>Cobros pendientes</h3>
+      <div id="collectorAgendaList" class="stack"></div>
+    </div>
+
+    <!-- TAB CLIENTES -->
+    <div id="ctab-clientes" class="hidden">
+      <div class="glass" style="padding:16px; margin-bottom:16px;">
+        <h3>Nuevo cliente</h3>
+        <form id="formCreateClient" class="form-grid">
+          <input id="cliFirstName" required placeholder="Nombres" />
+          <input id="cliLastName" required placeholder="Apellidos" />
+          <input id="cliDni" placeholder="DNI" />
+          <input id="cliPhone" placeholder="Celular / WhatsApp" />
+          <input id="cliAddress" placeholder="Dirección / negocio" />
+          <button type="submit" class="btn-primary">Guardar cliente</button>
+        </form>
+      </div>
+      <div class="glass" style="padding:16px; margin-bottom:16px;">
+        <h3>Subir foto o video a Cloudflare R2</h3>
+        <form id="formUploadMedia" class="form-grid">
+          <select id="mediaClientId" required></select>
+          <select id="mediaFieldName">
+            <option value="photoProfile">Foto cliente</option>
+            <option value="photoDniFront">DNI frente</option>
+            <option value="photoDniBack">DNI reverso</option>
+            <option value="photoUtility">Recibo de luz</option>
+            <option value="confirmationVideo">Video de confirmación</option>
+          </select>
+          <input id="mediaFileInput" type="file" accept="image/*,video/*" required />
+          <button type="submit" class="btn-primary">Subir a R2</button>
+        </form>
+      </div>
+      <div id="collectorClientsList" class="stack"></div>
+    </div>
+
+    <!-- TAB PRÉSTAMOS -->
+    <div id="ctab-prestamos" class="hidden">
+      <div class="glass" style="padding:16px; margin-bottom:16px;">
+        <h3>Nuevo préstamo (24 días sin domingos)</h3>
+        <form id="formCreateLoan" class="form-grid">
+          <select id="newLoanClientId" required></select>
+          <input id="newLoanPrincipal" type="number" min="50" step="10" value="500" required placeholder="Capital (S/)" />
+          <input id="newLoanInterest" type="number" min="0" max="100" value="20" required placeholder="Interés (%)" />
+          <input id="newLoanStartDate" type="date" required />
+          <button type="submit" class="btn-primary">Crear préstamo</button>
+        </form>
+      </div>
+      <div id="collectorLoansList" class="stack"></div>
+    </div>
+
+    <!-- TAB PAGOS -->
+    <div id="ctab-pagos" class="hidden">
+      <h3>Últimos cobros registrados</h3>
+      <div id="collectorPaymentsList" class="stack"></div>
+    </div>
+  </section>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
