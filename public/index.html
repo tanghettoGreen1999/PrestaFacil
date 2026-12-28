@@ -25,9 +25,11 @@
   </script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
-    tailwind.config = {
-      darkMode: 'class'
-    };
+    if (window.tailwind) {
+      window.tailwind.config = {
+        darkMode: 'class'
+      };
+    }
   </script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" />
@@ -2497,6 +2499,12 @@
         </div>
       </div>
 
+      <!-- Aviso de ruta GPS activa en Web/iOS (en APK Android usa Foreground Service) -->
+      <div id="webGpsRouteNotice" class="hidden flex items-center gap-2 px-3 py-2 rounded-2xl bg-sky-500/10 border border-sky-500/20 text-[11px] text-sky-800 dark:text-sky-200 leading-snug">
+        <i data-lucide="radio" class="w-3.5 h-3.5 text-sky-500 shrink-0"></i>
+        <span><b>Ruta GPS activa (Web/iOS):</b> mantén la app abierta durante tu recorrido. Si pierdes señal, tus puntos se guardan localmente y se sincronizan al reconectar.</span>
+      </div>
+
       <!-- Lista de clientes (queda flotando encima del mapa cuando está ampliado) -->
       <div id="routeSequenceCard" class="space-y-2">
         <div class="space-y-1.5">
@@ -2659,7 +2667,7 @@
                   <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Claro cristal o negro OLED</p>
                 </div>
                 <button type="button" onclick="toggleDarkMode()"
-                  class="settings-row-btn px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100 flex items-center gap-1.5 shrink-0">
+                  class="settings-row-btn settings-action-pill bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100 shrink-0">
                   <i id="themeIcon" data-lucide="moon" class="w-3.5 h-3.5 text-amber-500"></i>
                   <span id="themeLabelText">Oscuro</span>
                 </button>
@@ -2769,8 +2777,8 @@
                     </div>
                   </div>
                   <div class="flex justify-end">
-                    <button type="button" onclick="refreshStorageMetrics(true, this)" class="px-3 py-1.5 rounded-full bg-slate-100 dark:bg-white/10 text-[11px] font-bold flex items-center gap-1.5">
-                      <i data-lucide="refresh-cw" class="w-3 h-3"></i> Actualizar
+                    <button type="button" onclick="refreshStorageMetrics(true, this)" class="settings-action-pill bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">
+                      <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Actualizar
                     </button>
                   </div>
                 </div>
@@ -2796,7 +2804,7 @@
                       <p class="text-xs font-bold text-slate-800 dark:text-slate-100">Mapas offline descargados</p>
                       <p id="offlineMapCacheCountLabel" class="text-[10.5px] text-slate-500 dark:text-slate-400">Calculando...</p>
                     </div>
-                    <button type="button" onclick="clearOfflineMapTilesCache()" class="px-3 py-1.5 bg-slate-200/80 dark:bg-white/10 text-slate-800 dark:text-slate-100 font-bold text-[10.5px] rounded-full shrink-0">
+                    <button type="button" onclick="clearOfflineMapTilesCache()" class="settings-action-pill bg-slate-200/80 dark:bg-white/10 text-slate-800 dark:text-slate-100 shrink-0">
                       Limpiar mapas
                     </button>
                   </div>
@@ -2805,7 +2813,7 @@
                     <label class="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 cursor-pointer">
                       <input type="checkbox" id="selectAllVideosCheck" onchange="toggleAllVideoSelection(this)" class="w-4 h-4 accent-indigo-600 rounded" /> Videos en caché
                     </label>
-                    <button type="button" onclick="deleteSelectedVideos()" class="px-3 py-1.5 bg-rose-500/15 text-rose-600 dark:text-rose-300 font-bold text-[10.5px] rounded-full">
+                    <button type="button" onclick="deleteSelectedVideos()" class="settings-action-pill bg-rose-500/15 text-rose-600 dark:text-rose-300">
                       Limpiar seleccionados
                     </button>
                   </div>
@@ -2837,8 +2845,8 @@
                     <textarea id="waTplOverdue" rows="3" oninput="saveWaTemplatesFromUI()" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none dark:text-white"></textarea>
                   </div>
                   <div class="flex justify-end">
-                    <button type="button" onclick="resetWaTemplatesDefault()" class="px-3 py-1.5 rounded-full bg-slate-100 dark:bg-white/10 text-[11px] font-bold flex items-center gap-1.5">
-                      <i data-lucide="rotate-ccw" class="w-3 h-3"></i> Restaurar
+                    <button type="button" onclick="resetWaTemplatesDefault()" class="settings-action-pill bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">
+                      <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Restaurar
                     </button>
                   </div>
                 </div>
@@ -2852,11 +2860,11 @@
                   <i id="actChev-backup" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200"></i>
                 </button>
                 <div id="actBody-backup" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-white/10">
-                  <div class="flex flex-wrap gap-2">
-                    <button type="button" onclick="exportBackupJSON()" class="flex-1 bg-slate-100 dark:bg-white/10 font-bold text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5">
+                  <div class="grid grid-cols-2 gap-2">
+                    <button type="button" onclick="exportBackupJSON()" class="settings-action-block bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">
                       <i data-lucide="download" class="w-3.5 h-3.5"></i> Descargar (.json)
                     </button>
-                    <label class="flex-1 bg-slate-100 dark:bg-white/10 font-bold text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer">
+                    <label class="settings-action-block bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100 cursor-pointer">
                       <i data-lucide="upload" class="w-3.5 h-3.5"></i> Importar Respaldo
                       <input type="file" accept=".json" class="hidden" onchange="importBackupJSON(this)" />
                     </label>
@@ -2876,7 +2884,7 @@
                     <i data-lucide="download-cloud" class="w-4 h-4 text-sky-500 shrink-0"></i> Versión y Actualizaciones
                   </p>
                   <div class="flex items-center gap-2 shrink-0">
-                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.3</span>
+                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.4</span>
                     <i id="actChev-appUpdate" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
                   </div>
                 </button>
@@ -2885,12 +2893,12 @@
                     Comprueba si hay una versión más reciente disponible en el servidor sin perder tus datos locales.
                   </p>
                   <button type="button" id="checkAppUpdateBtn" onclick="checkAppUpdate(this)"
-                    class="w-full bg-slate-100 dark:bg-white/10 font-bold text-xs py-2.5 px-4 rounded-xl flex items-center justify-center gap-2">
+                    class="settings-action-block w-full bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">
                     <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-sky-500"></i>
                     <span>Buscar actualización</span>
                   </button>
                   <button type="button" id="applyAppUpdateBtn" onclick="applyPendingAppUpdate(this)"
-                    class="hidden w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2.5 px-4 rounded-xl shadow-sm flex items-center justify-center gap-2">
+                    class="hidden settings-action-block w-full bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm">
                     <i data-lucide="download-cloud" class="w-3.5 h-3.5"></i>
                     <span id="applyAppUpdateLabel">Instalar nueva versión ahora</span>
                   </button>
@@ -4180,6 +4188,9 @@
       startCollectorGpsHeartbeat,
       stopCollectorGpsHeartbeat,
       isAppLockedFlag,
+      platform,
+      storage,
+      media,
     } from "./js/cf-bridge.js";
     import {
       initRolesUI,
@@ -5261,8 +5272,8 @@
         }
         const trashPath = user.role === 'admin' ? '/api/admin/trash' : '/api/app/trash';
         const [syncRes, trashRes] = await Promise.all([
-          cfRequest('/api/app/sync'),
-          cfRequest(trashPath).catch(() => null),
+          cfRequest('/api/app/sync', { timeoutMs: 7000 }),
+          cfRequest(trashPath, { timeoutMs: 7000 }).catch(() => null),
         ]);
         const mapped = mapD1SyncToAppData(syncRes, trashRes);
 
@@ -8051,6 +8062,7 @@
     let cropTargetKey = null;
     let cropSourceImg = null;
     let tempConfirmationVideoFile = null;
+    let tempConfirmationVideoMeta = null;
 
     function openCropModal(key, dataUrl) {
       cropTargetKey = key;
@@ -8119,18 +8131,45 @@
       input.value = '';
     };
 
-    window.handleVideoUpload = function(input, statusElementId = 'status-confirmationVideo') {
+    window.handleVideoUpload = async function(input, statusElementId = 'status-confirmationVideo') {
       const file = input.files[0];
       if (!file) return;
-      tempConfirmationVideoFile = file;
       const el = document.getElementById(statusElementId);
       if (el) {
-        el.textContent = `Video listo (${(file.size / (1024 * 1024)).toFixed(1)} MB — solo en celular) ✓`;
-        el.className = 'text-[10px] font-bold text-indigo-600 dark:text-indigo-400';
+        el.textContent = 'Analizando video (política 720p / 480p)...';
+        el.className = 'text-[10px] font-bold text-amber-600 dark:text-amber-400';
       }
-      isClientFormDirty = true;
-      showToast('Video listo (se guardará solo en este celular).');
-      input.value = '';
+      try {
+        const prepared = await media.prepareVideoForUpload(file, {
+          onStatus: (msg) => {
+            if (el) el.textContent = msg;
+          },
+        });
+        tempConfirmationVideoFile = prepared?.file || file;
+        tempConfirmationVideoMeta = prepared || null;
+        const sizeMb = ((tempConfirmationVideoFile.size || file.size) / (1024 * 1024)).toFixed(1);
+        const policyTag = prepared?.targetMaxHeight ? `${prepared.targetMaxHeight}p` : '720p';
+        if (el) {
+          el.textContent = prepared?.fallbackUsed
+            ? `Video (${sizeMb} MB · fallback navegador, máx. ${policyTag}) ✓`
+            : `Video listo (${sizeMb} MB · ${prepared?.transcoded ? `optimizado ${policyTag}` : `máx. ${policyTag}`}) ✓`;
+          el.className = prepared?.fallbackUsed
+            ? 'text-[10px] font-bold text-amber-600 dark:text-amber-400'
+            : 'text-[10px] font-bold text-indigo-600 dark:text-indigo-400';
+        }
+        isClientFormDirty = true;
+        showToast(prepared?.notice || 'Video listo para guardar.', prepared?.fallbackUsed ? 'info' : 'ok');
+      } catch (err) {
+        tempConfirmationVideoFile = file;
+        tempConfirmationVideoMeta = null;
+        if (el) {
+          el.textContent = `Video listo (${(file.size / (1024 * 1024)).toFixed(1)} MB) ✓`;
+          el.className = 'text-[10px] font-bold text-indigo-600 dark:text-indigo-400';
+        }
+        isClientFormDirty = true;
+      } finally {
+        input.value = '';
+      }
     };
 
     window.saveClientForm = async function(e) {
@@ -8157,6 +8196,7 @@
           const idx = appData.clients.findIndex(c => c.id === editingId);
           if (idx !== -1) {
             const vidFile = tempConfirmationVideoFile;
+            const vidMeta = tempConfirmationVideoMeta;
             if (vidFile) {
               await saveClientVideoLocal(editingId, vidFile);
             }
@@ -8169,12 +8209,16 @@
             appData.clients[idx] = updated;
             await syncDoc('clients', updated);
             if (vidFile && navigator.onLine && getToken()) {
-              uploadMediaToR2(editingId, 'confirmationVideo', vidFile).then(r => {
+              uploadMediaToR2(editingId, 'confirmationVideo', vidFile, vidFile.name || 'confirmationVideo.mp4', vidMeta).then(r => {
                 if (r?.id) { updated.videoMediaId = r.id; saveLocal(); }
-              }).catch(() => {});
+                if (r?.policyWarning) showToast(r.policyWarning, 'info');
+              }).catch((err) => {
+                if (err?.message) showToast(`Video guardado local, no subido a R2: ${err.message}`, 'error');
+              });
             }
             isClientFormDirty = false;
             tempConfirmationVideoFile = null;
+            tempConfirmationVideoMeta = null;
             closeModal('modalClientForm');
             showToast('Datos del cliente actualizados.');
             renderAll();
@@ -8185,6 +8229,7 @@
 
         const newClientId = 'c_' + Date.now();
         const newVidFile = tempConfirmationVideoFile;
+        const newVidMeta = tempConfirmationVideoMeta;
         if (newVidFile) {
           await saveClientVideoLocal(newClientId, newVidFile);
         }
@@ -8198,12 +8243,16 @@
         appData.clients.unshift(newClient);
         await syncDoc('clients', newClient);
         if (newVidFile && navigator.onLine && getToken()) {
-          uploadMediaToR2(newClientId, 'confirmationVideo', newVidFile).then(r => {
+          uploadMediaToR2(newClientId, 'confirmationVideo', newVidFile, newVidFile.name || 'confirmationVideo.mp4', newVidMeta).then(r => {
             if (r?.id) { newClient.videoMediaId = r.id; saveLocal(); }
-          }).catch(() => {});
+            if (r?.policyWarning) showToast(r.policyWarning, 'info');
+          }).catch((err) => {
+            if (err?.message) showToast(`Video guardado local, no subido a R2: ${err.message}`, 'error');
+          });
         }
         isClientFormDirty = false;
         tempConfirmationVideoFile = null;
+        tempConfirmationVideoMeta = null;
         closeModal('modalClientForm');
         e.target.reset();
         showToast('Cliente guardado con su expediente.');
@@ -8359,16 +8408,21 @@
         let hasVideoNow = false;
         if (tempConfirmationVideoFile) {
           const loanVidFile = tempConfirmationVideoFile;
+          const loanVidMeta = tempConfirmationVideoMeta;
           await saveClientVideoLocal(clientId, loanVidFile);
           tempConfirmationVideoFile = null;
+          tempConfirmationVideoMeta = null;
           hasVideoNow = true;
           const cIdx = appData.clients.findIndex(c => c.id === clientId);
           if (cIdx !== -1) {
             appData.clients[cIdx].hasConfirmationVideo = true;
             if (navigator.onLine && getToken()) {
-              uploadMediaToR2(clientId, 'confirmationVideo', loanVidFile).then(r => {
+              uploadMediaToR2(clientId, 'confirmationVideo', loanVidFile, loanVidFile.name || 'confirmationVideo.mp4', loanVidMeta).then(r => {
                 if (r?.id) { appData.clients[cIdx].videoMediaId = r.id; saveLocal(); }
-              }).catch(() => {});
+                if (r?.policyWarning) showToast(r.policyWarning, 'info');
+              }).catch((err) => {
+                if (err?.message) showToast(`Video guardado local, no subido a R2: ${err.message}`, 'error');
+              });
             }
           }
         }
@@ -11377,10 +11431,23 @@
     };
 
     /* ==================== ACTUALIZAR APLICACIÓN (VERIFICACIÓN REAL SIN SALTAR A INICIO) ==================== */
-    const APP_VERSION = 'v1.0.0.3';
+    const APP_VERSION = 'v1.0.0.4';
     let pendingRemoteVersion = null;
 
     const APP_CHANGELOG = [
+      {
+        version: 'v1.0.0.4',
+        date: '28 Dic 2026',
+        title: 'Prestafácil SaaS v1.0.0.4 — Offline Real Safari iOS, Base Híbrida APK, Buscador Empresa y Mapas Inteligentes',
+        items: [
+          'Arranque offline real tras cerrar Safari y cortar datos: Service Worker cache-first + caché de librerías críticas + arranque directo desde sesión e IndexedDB con timeout corto anti-bloqueo.',
+          'Capa híbrida unificada (platform, gps, storage, media) lista para compilar a APK Android con Capacitor, con cola GPS local deduplicada por idempotency_key y flush en pagehide/visibilitychange/reconexión.',
+          'Login actualizado ("Saas/ Gestion"), contacto tangorespuestas@gmail.com y bloqueo progresivo tras 3 intentos fallidos (12s, 24s, 48s...) con contador persistente.',
+          'Perfil Empresa mejorado: cuadros de Resumen interactivos, Cartera compacta con foto del cliente y acción limpia "Ver ficha", Buscador Universal en lugar de Gestión, En Vivo con mapa fijo ampliable + lista dinámica y pestaña Auditar dentro de la ficha de cada trabajador.',
+          'Gestor de credenciales PBKDF2 en Colaboradores y Empresas (estado/rotación, mostrar/ocultar, generador, PIN de 4–6 dígitos, confirmación obligatoria y envío por WhatsApp) + selector de ciudad para descarga inicial de Mapas sin conexión con Descarga inteligente.',
+          'Política multimedia de video: máx. 720p (≤40s) y máx. 480p (>40s) con validación en Worker, fallback explícito en Safari iOS y hook nativo para APK.'
+        ]
+      },
       {
         version: 'v1.0.0.3',
         date: '28 Dic 2026',
@@ -12534,21 +12601,46 @@
       document.getElementById('superadminOverlay')?.classList.add('hidden');
       await initLocalDatabase();
       renderAll();
-      await syncFromCloudflare(false);
+      if (navigator.onLine) {
+        syncFromCloudflare(false).catch(() => {});
+      } else {
+        updateCloudUI(false);
+      }
       startCloudAutoSyncLoop();
 
+      const webNotice = document.getElementById('webGpsRouteNotice');
       if (user.role === 'admin') {
         stopCollectorGpsHeartbeat();
+        if (webNotice) webNotice.classList.add('hidden');
         await enterAdminEmpresaMode();
       } else {
         exitAdminEmpresaMode();
+        if (webNotice) webNotice.classList.toggle('hidden', platform.isNativeAndroid());
         startCollectorGpsHeartbeat(() => lastUserCoords);
+        if (navigator.onLine) {
+          setTimeout(() => {
+            storage.maybeSmartDownloadFrequentRoute(appData.clients || []).catch(() => {});
+          }, 3500);
+        }
+      }
+
+      if (navigator.onLine && user.companyId) {
+        setTimeout(() => {
+          storage.maybeTriggerInitialCityDownload(user, (msg) => showToast(msg, 'info')).catch(() => {});
+        }, 1800);
       }
 
       if (isAppLockedFlag() && user.hasPin) {
         await lockAppNow(true);
       }
     }
+
+    window.addEventListener('online', () => {
+      updateCloudUI(false);
+      if (getToken() && getStoredUser()?.role !== 'superadmin' && !isAppLockedFlag()) {
+        syncFromCloudflare(false).catch(() => {});
+      }
+    });
 
     window.addEventListener('DOMContentLoaded', async () => {
       // Migración única de valores predeterminados (75% transparencia y velocidad Suave)
@@ -12605,34 +12697,34 @@
         return;
       }
 
+      const cachedUser = getStoredUser();
+
+      // Offline-first boot: si ya tenemos sesión en caché, abrir inmediatamente sin bloquear en red lenta o Safari sin datos
+      if (cachedUser && !navigator.onLine) {
+        hideAuthOverlay();
+        await handleAuthenticatedBoot(cachedUser);
+        return;
+      }
+
       try {
         if (navigator.onLine) {
-          const me = await cfRequest('/api/auth/me');
+          const me = await cfRequest('/api/auth/me', { timeoutMs: 4500 });
           setSession(getToken(), me.user);
           hideAuthOverlay();
           await handleAuthenticatedBoot(me.user);
         } else {
-          const cachedUser = getStoredUser();
-          if (cachedUser) {
-            hideAuthOverlay();
-            await handleAuthenticatedBoot(cachedUser);
-          } else {
-            showAuthOverlay('Conéctate a internet para iniciar sesión por primera vez.');
-          }
+          showAuthOverlay('Conéctate a internet para iniciar sesión por primera vez.');
         }
       } catch (err) {
-        if (err.status === 401) {
+        if (err && err.status === 401) {
           clearLocalSessionStorage();
           await clearAllIDBOnLogout();
           showAuthOverlay('Tu sesión expiró. Inicia sesión nuevamente.');
+        } else if (cachedUser) {
+          hideAuthOverlay();
+          await handleAuthenticatedBoot(cachedUser);
         } else {
-          const cachedUser = getStoredUser();
-          if (cachedUser) {
-            hideAuthOverlay();
-            await handleAuthenticatedBoot(cachedUser);
-          } else {
-            showAuthOverlay('Error de conexión con el servidor.');
-          }
+          showAuthOverlay('Error de conexión con el servidor.');
         }
       }
     });

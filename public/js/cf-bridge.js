@@ -1,7 +1,10 @@
 /**
- * Prestafácil SaaS — Cloudflare Worker Bridge (D1 + Private R2 + Auth + PIN/Biometry + GPS Heartbeat)
- * Replaces Firebase completely while keeping 100% compatibility with index_2.html's appData structure.
+ * Prestafácil SaaS — Cloudflare Worker Bridge (D1 + Private R2 + Auth + PIN/Biometry + Adaptive Offline GPS Queue)
+ * Hybrid-ready for Web/PWA (iOS Safari + Desktop) and Android Capacitor APK without third-party cookie dependency.
  */
+
+import { platform, gps, storage, media, PERU_CITIES, findCityMeta } from './platform-adapter.js';
+export { platform, gps, storage, media, PERU_CITIES, findCityMeta };
 
 const TOKEN_KEY = 'pf_cf_token_v6';
 const USER_KEY = 'pf_cf_user_v6';
@@ -57,21 +60,40 @@ export function clearLocalSessionStorage() {
     localStorage.removeItem(LOCK_FLAG_KEY);
     localStorage.removeItem('prestafacil_offline_queue_v1');
     localStorage.removeItem('prestafacil_sync_log');
+    localStorage.removeItem('pf_admin_cache_v1');
   } catch {}
+  gps.clearQueue();
 }
 
-export async function cfRequest(path, { method = 'GET', body = null, isForm = false, skipAuthRedirect = false } = {}) {
+export async function cfRequest(
+  path,
+  { method = 'GET', body = null, isForm = false, skipAuthRedirect = false, timeoutMs = 15000, keepalive = false } = {}
+) {
   const headers = {};
   const token = getToken();
   if (token) headers['Authorization'] = `Bearer ${token}`;
   if (!isForm && body !== null) headers['Content-Type'] = 'application/json';
 
-  const res = await fetch(path, {
-    method,
-    headers,
-    credentials: 'same-origin',
-    body: isForm ? body : body !== null ? JSON.stringify(body) : undefined,
-  });
+  const base = platform.getApiBaseUrl();
+  const fullUrl = path.startsWith('http') ? path : `${base}${path}`;
+
+  const controller = typeof AbortController !== 'undefined' && timeoutMs > 0 ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+  let res;
+  try {
+    res = await fetch(fullUrl, {
+      method,
+      headers,
+      // Bearer token works identically in Web/PWA and Capacitor APK without relying on 3rd-party cookies
+      credentials: platform.isCapacitor() ? 'omit' : 'same-origin',
+      keepalive: Boolean(keepalive),
+      signal: controller ? controller.signal : undefined,
+      body: isForm ? body : body !== null ? JSON.stringify(body) : undefined,
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 
   const ct = res.headers.get('Content-Type') || '';
   const data = ct.includes('application/json') ? await res.json().catch(() => ({})) : await res.text();
@@ -223,9 +245,13 @@ function dataUrlToBlob(dataUrl) {
   return new Blob([arr], { type: mime });
 }
 
-export async function uploadMediaToR2(clientId, fieldName, blobOrDataUrl, filename = null) {
-  const blob = typeof blobOrDataUrl === 'string' ? dataUrlToBlob(blobOrDataUrl) : blobOrDataUrl;
-  const mime = blob.type || (fieldName === 'confirmationVideo' ? 'video/mp4' : 'image/jpeg');
+export async function uploadMediaToR2(clientId, fieldName, blobOrDataUrl, filename = null, mediaMeta = null) {
+  let blob = typeof blobOrDataUrl === 'string' ? dataUrlToBlob(blobOrDataUrl) : blobOrDataUrl;
+  const isVideo = fieldName === 'confirmationVideo';
+  if (!isVideo && blob) {
+    blob = await media.compressPhoto(blob, { maxDim: 1440, quality: 0.84 });
+  }
+  const mime = blob.type || (isVideo ? 'video/mp4' : 'image/jpeg');
   const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : mime.includes('webm') ? 'webm' : mime.includes('mp4') ? 'mp4' : 'jpg';
   const file = new File([blob], filename || `${fieldName}.${ext}`, { type: mime });
 
@@ -233,8 +259,15 @@ export async function uploadMediaToR2(clientId, fieldName, blobOrDataUrl, filena
   fd.append('clientId', clientId);
   fd.append('fieldName', fieldName);
   fd.append('file', file);
+  if (isVideo && mediaMeta) {
+    if (mediaMeta.width) fd.append('videoWidth', String(mediaMeta.width));
+    if (mediaMeta.height) fd.append('videoHeight', String(mediaMeta.height));
+    if (mediaMeta.duration) fd.append('videoDuration', String(mediaMeta.duration));
+    if (mediaMeta.targetMaxHeight) fd.append('videoTargetHeight', String(mediaMeta.targetMaxHeight));
+    if (mediaMeta.fallbackUsed) fd.append('transcodeFallback', '1');
+  }
 
-  const res = await cfRequest('/api/app/media/upload', { method: 'POST', body: fd, isForm: true });
+  const res = await cfRequest('/api/app/media/upload', { method: 'POST', body: fd, isForm: true, timeoutMs: isVideo ? 60000 : 25000 });
   return res;
 }
 
@@ -417,11 +450,36 @@ function getLocalYmd() {
   return `${y}-${m}-${day}`;
 }
 
+async function transmitQueuedGpsItem(item, { keepalive = false } = {}) {
+  const user = getStoredUser();
+  if (!user || user.role !== 'collector' || !getToken()) return false;
+  try {
+    await cfRequest('/api/app/location', {
+      method: 'POST',
+      body: {
+        lat: item.lat,
+        lng: item.lng,
+        accuracy: item.accuracy,
+        localDate: item.localDate,
+        recordedAt: item.recordedAt,
+        idempotencyKey: item.idempotencyKey,
+        forceHistory: item.forceHistory,
+      },
+      skipAuthRedirect: true,
+      timeoutMs: 8000,
+      keepalive,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function sendGpsPingNow(coords = null, force = false) {
   const user = getStoredUser();
-  if (!user || user.role !== 'collector' || !getToken() || !navigator.onLine) return false;
+  if (!user || user.role !== 'collector' || !getToken()) return false;
 
-  const postPos = async (lat, lng, accuracy = null) => {
+  const recordAndFlush = async (lat, lng, accuracy = null, recordedAt = Date.now()) => {
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
     const now = Date.now();
     // Adaptive filter: skip redundant pings when stationary (<25m) unless >=90s passed or forced
@@ -429,35 +487,35 @@ export async function sendGpsPingNow(coords = null, force = false) {
       const dist = haversineMeters(gpsLastCoords[0], gpsLastCoords[1], lat, lng);
       if (dist < 25) return false;
     }
-    try {
-      await cfRequest('/api/app/location', {
-        method: 'POST',
-        body: {
-          lat,
-          lng,
-          accuracy: Number.isFinite(accuracy) ? Math.round(accuracy) : null,
-          localDate: getLocalYmd(),
-          forceHistory: force,
-        },
-        skipAuthRedirect: true,
-      });
-      gpsLastSentTs = now;
-      gpsLastCoords = [lat, lng];
-      return true;
-    } catch {
-      return false;
+
+    await gps.enqueuePoint({
+      userId: user.id,
+      lat,
+      lng,
+      accuracy,
+      localDate: getLocalYmd(),
+      recordedAt,
+      forceHistory: force,
+    });
+    gpsLastSentTs = now;
+    gpsLastCoords = [lat, lng];
+
+    if (navigator.onLine) {
+      const res = await gps.flushQueue(transmitQueuedGpsItem);
+      return res.sent > 0;
     }
+    return true; // Safely queued in IndexedDB for sync on reconnect
   };
 
   if (coords && Number.isFinite(coords[0]) && Number.isFinite(coords[1])) {
-    return await postPos(coords[0], coords[1], coords[2] ?? null);
+    return await recordAndFlush(coords[0], coords[1], coords[2] ?? null);
   }
 
   if (!navigator.geolocation) return false;
   return await new Promise((resolve) => {
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
-        const ok = await postPos(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
+        const ok = await recordAndFlush(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, pos.timestamp || Date.now());
         resolve(ok);
       },
       () => resolve(false),
@@ -472,12 +530,20 @@ export function startCollectorGpsHeartbeat(getLatestCoordsFn = null) {
   if (!user || user.role !== 'collector') return;
   gpsLatestGetter = getLatestCoordsFn;
 
+  // Bind visibilitychange / pagehide / online lifecycle flush once
+  gps.bindLifecycleFlush(transmitQueuedGpsItem);
+
   const tick = async (force = false) => {
-    if (document.visibilityState === 'hidden') return;
+    if (document.visibilityState === 'hidden' && !platform.isNativeAndroid()) return;
     if (!force && Date.now() - gpsLastSentTs < 26000) return;
     const latest = typeof gpsLatestGetter === 'function' ? gpsLatestGetter() : null;
     await sendGpsPingNow(latest, force);
   };
+
+  // Attempt native Android Foreground Service watcher when running inside Capacitor APK
+  gps.tryStartNativeForegroundTracking(async (pt) => {
+    await sendGpsPingNow([pt.lat, pt.lng, pt.accuracy], false);
+  });
 
   if (!gpsVisibilityBound) {
     gpsVisibilityBound = true;
@@ -488,8 +554,11 @@ export function startCollectorGpsHeartbeat(getLatestCoordsFn = null) {
     });
   }
 
-  // Immediate first ping after 2.5s, then adaptive check every 30s while app is open
-  setTimeout(() => tick(true), 2500);
+  // Immediate first ping after 2.5s (and flush any offline-queued GPS points), then adaptive 30s loop
+  setTimeout(() => {
+    gps.flushQueue(transmitQueuedGpsItem);
+    tick(true);
+  }, 2500);
   gpsHeartbeatTimer = setInterval(() => tick(false), 30000);
 }
 
@@ -498,6 +567,7 @@ export function stopCollectorGpsHeartbeat() {
     clearInterval(gpsHeartbeatTimer);
     gpsHeartbeatTimer = null;
   }
+  gps.stopNativeForegroundTracking();
   gpsLastCoords = null;
 }
 

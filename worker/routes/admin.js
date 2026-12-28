@@ -424,29 +424,49 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     });
   }
 
-  // GET /api/admin/collectors — Includes PIN status ONLY (never pin_hash!)
+  // GET /api/admin/collectors — Includes PIN status ONLY (never pin_hash!) + phone & last password rotation
   if (path === '/api/admin/collectors' && method === 'GET') {
-    const rows = await env.DB.prepare(
-      `SELECT u.id, u.username, u.full_name, u.status, u.created_at,
-              u.pin_hash, u.pin_attempts, u.pin_locked_until, u.pin_updated_at,
-              (SELECT COUNT(*) FROM clients c WHERE c.company_id = u.company_id AND c.assigned_collector_id = u.id AND c.deleted_at IS NULL) AS client_count,
-              (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.company_id = u.company_id AND p.collector_id = u.id AND p.paid_date = ?) AS collected_today,
-              (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.company_id = u.company_id AND p.collector_id = u.id AND p.paid_date = ? AND p.method = 'Efectivo') AS cash_today,
-              (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.company_id = u.company_id AND p.collector_id = u.id AND p.paid_date = ? AND p.method = 'Yape') AS yape_today,
-              (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.company_id = u.company_id AND p.collector_id = u.id AND p.paid_date = ? AND p.method = 'Plin') AS plin_today
-       FROM users u
-       WHERE u.company_id = ? AND u.role = 'collector'
-       ORDER BY u.status ASC, collected_today DESC, u.created_at DESC`
-    )
-      .bind(today, today, today, today, companyId)
-      .all();
+    let rows;
+    try {
+      rows = await env.DB.prepare(
+        `SELECT u.id, u.username, u.full_name, u.phone, u.status, u.created_at,
+                u.password_updated_at, u.pin_hash, u.pin_attempts, u.pin_locked_until, u.pin_updated_at,
+                (SELECT COUNT(*) FROM clients c WHERE c.company_id = u.company_id AND c.assigned_collector_id = u.id AND c.deleted_at IS NULL) AS client_count,
+                (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.company_id = u.company_id AND p.collector_id = u.id AND p.paid_date = ?) AS collected_today,
+                (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.company_id = u.company_id AND p.collector_id = u.id AND p.paid_date = ? AND p.method = 'Efectivo') AS cash_today,
+                (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.company_id = u.company_id AND p.collector_id = u.id AND p.paid_date = ? AND p.method = 'Yape') AS yape_today,
+                (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.company_id = u.company_id AND p.collector_id = u.id AND p.paid_date = ? AND p.method = 'Plin') AS plin_today
+         FROM users u
+         WHERE u.company_id = ? AND u.role = 'collector'
+         ORDER BY u.status ASC, collected_today DESC, u.created_at DESC`
+      )
+        .bind(today, today, today, today, companyId)
+        .all();
+    } catch {
+      rows = await env.DB.prepare(
+        `SELECT u.id, u.username, u.full_name, u.status, u.created_at,
+                u.pin_hash, u.pin_attempts, u.pin_locked_until, u.pin_updated_at,
+                (SELECT COUNT(*) FROM clients c WHERE c.company_id = u.company_id AND c.assigned_collector_id = u.id AND c.deleted_at IS NULL) AS client_count,
+                (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.company_id = u.company_id AND p.collector_id = u.id AND p.paid_date = ?) AS collected_today,
+                (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.company_id = u.company_id AND p.collector_id = u.id AND p.paid_date = ? AND p.method = 'Efectivo') AS cash_today,
+                (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.company_id = u.company_id AND p.collector_id = u.id AND p.paid_date = ? AND p.method = 'Yape') AS yape_today,
+                (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.company_id = u.company_id AND p.collector_id = u.id AND p.paid_date = ? AND p.method = 'Plin') AS plin_today
+         FROM users u
+         WHERE u.company_id = ? AND u.role = 'collector'
+         ORDER BY u.status ASC, collected_today DESC, u.created_at DESC`
+      )
+        .bind(today, today, today, today, companyId)
+        .all();
+    }
 
     const collectors = (rows.results || []).map((r) => ({
       id: r.id,
       username: r.username,
       full_name: r.full_name,
+      phone: r.phone || '',
       status: r.status,
       created_at: r.created_at,
+      password_updated_at: r.password_updated_at || r.created_at || null,
       pin_status: computePinStatus(r, now),
       pin_attempts: Number(r.pin_attempts || 0),
       pin_locked_until: r.pin_locked_until || null,
@@ -465,12 +485,22 @@ export async function handleAdminRoutes(path, method, request, env, session) {
   const colDetailMatch = path.match(/^\/api\/admin\/collectors\/([^/]+)\/detail$/);
   if (colDetailMatch && method === 'GET') {
     const colId = colDetailMatch[1];
-    const col = await env.DB.prepare(
-      `SELECT id, username, full_name, status, created_at, pin_hash, pin_attempts, pin_locked_until, pin_updated_at
-       FROM users WHERE id = ? AND company_id = ? AND role = 'collector'`
-    )
-      .bind(colId, companyId)
-      .first();
+    let col = null;
+    try {
+      col = await env.DB.prepare(
+        `SELECT id, username, full_name, phone, status, created_at, password_updated_at, pin_hash, pin_attempts, pin_locked_until, pin_updated_at
+         FROM users WHERE id = ? AND company_id = ? AND role = 'collector'`
+      )
+        .bind(colId, companyId)
+        .first();
+    } catch {
+      col = await env.DB.prepare(
+        `SELECT id, username, full_name, status, created_at, pin_hash, pin_attempts, pin_locked_until, pin_updated_at
+         FROM users WHERE id = ? AND company_id = ? AND role = 'collector'`
+      )
+        .bind(colId, companyId)
+        .first();
+    }
     if (!col) return notFound('Cobrador no encontrado en tu empresa.');
 
     const [clientsRes, loansRes, todayPayRow, recentPaysRes, locRow, auditsRes, mediaRes] = await Promise.all([
@@ -583,8 +613,10 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         id: col.id,
         username: col.username,
         full_name: col.full_name,
+        phone: col.phone || '',
         status: col.status,
         created_at: col.created_at,
+        password_updated_at: col.password_updated_at || col.created_at || null,
         pin_status: computePinStatus(col, now),
         pin_attempts: Number(col.pin_attempts || 0),
         pin_locked_until: col.pin_locked_until || null,
@@ -642,6 +674,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     const username = validateUsername(body.username);
     const password = String(body.password || '');
     const fullName = cleanText(body.fullName, 80);
+    const phone = cleanText(body.phone || '', 24);
     if (!username || !fullName || password.length < 6) {
       return badRequest('Nombre completo, usuario válido (3-32 chars) y clave (mín. 6) requeridos.');
     }
@@ -663,12 +696,22 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     }
 
     const id = makeId('usr');
-    await env.DB.prepare(
-      `INSERT INTO users (id, company_id, username, password_hash, full_name, role, status, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, 'collector', 'active', ?, ?)`
-    )
-      .bind(id, companyId, username, await hashPassword(password), fullName, session.user_id, Date.now())
-      .run();
+    const hashed = await hashPassword(password);
+    try {
+      await env.DB.prepare(
+        `INSERT INTO users (id, company_id, username, password_hash, full_name, phone, role, status, password_updated_at, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'collector', 'active', ?, ?, ?)`
+      )
+        .bind(id, companyId, username, hashed, fullName, phone || null, now, session.user_id, now)
+        .run();
+    } catch {
+      await env.DB.prepare(
+        `INSERT INTO users (id, company_id, username, password_hash, full_name, role, status, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, 'collector', 'active', ?, ?)`
+      )
+        .bind(id, companyId, username, hashed, fullName, session.user_id, now)
+        .run();
+    }
     await logAudit(env, companyId, session.user_id, 'CREAR_COBRADOR', `Alta de ${fullName} (@${username})`);
     return json({ ok: true, id }, 201);
   }
@@ -687,8 +730,10 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     const body = await readJson(request);
     const stmts = [];
     const logParts = [];
+    let passwordChanged = false;
+    let nextPhone = undefined;
 
-    if (body.newPassword !== undefined) {
+    if (body.newPassword !== undefined && String(body.newPassword).length > 0) {
       const np = String(body.newPassword);
       if (np.length < 6) return badRequest('La nueva clave debe tener mínimo 6 caracteres.');
       stmts.push(
@@ -696,6 +741,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
           .bind(await hashPassword(np), colId, companyId),
         env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND company_id = ?').bind(colId, companyId)
       );
+      passwordChanged = true;
       logParts.push('clave cambiada (sesiones revocadas)');
     }
 
@@ -733,6 +779,14 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       }
     }
 
+    if (body.phone !== undefined) {
+      const ph = cleanText(body.phone, 24);
+      if (ph !== (target.phone || '')) {
+        nextPhone = ph || null;
+        logParts.push(`tel=${ph || 'ninguno'}`);
+      }
+    }
+
     if (body.username !== undefined) {
       const nextUser = validateUsername(body.username);
       if (!nextUser) {
@@ -750,7 +804,19 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       }
     }
 
-    if (body.resetPin === true) {
+    if (body.newPin !== undefined && String(body.newPin).trim().length > 0) {
+      const npin = String(body.newPin).trim();
+      if (!/^\d{4,6}$/.test(npin)) {
+        return badRequest('El PIN debe tener entre 4 y 6 dígitos numéricos.');
+      }
+      stmts.push(
+        env.DB.prepare(
+          `UPDATE users SET pin_hash = ?, pin_attempts = 0, pin_locked_until = NULL, pin_updated_at = ?
+           WHERE id = ? AND company_id = ? AND role = 'collector'`
+        ).bind(await hashPassword(npin), now, colId, companyId)
+      );
+      logParts.push(`PIN (${npin.length} dígitos) actualizado`);
+    } else if (body.resetPin === true) {
       stmts.push(
         env.DB.prepare(
           `UPDATE users SET pin_hash = NULL, pin_attempts = 0, pin_locked_until = NULL, pin_updated_at = NULL
@@ -760,8 +826,18 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       logParts.push('PIN reseteado');
     }
 
-    if (!stmts.length) return badRequest('Sin cambios especificados.');
-    await env.DB.batch(stmts);
+    if (!stmts.length && nextPhone === undefined) return badRequest('Sin cambios especificados.');
+    if (stmts.length) await env.DB.batch(stmts);
+    if (nextPhone !== undefined) {
+      try {
+        await env.DB.prepare(`UPDATE users SET phone = ? WHERE id = ? AND company_id = ?`).bind(nextPhone, colId, companyId).run();
+      } catch {}
+    }
+    if (passwordChanged) {
+      try {
+        await env.DB.prepare(`UPDATE users SET password_updated_at = ? WHERE id = ? AND company_id = ?`).bind(now, colId, companyId).run();
+      } catch {}
+    }
     await logAudit(env, companyId, session.user_id, 'ACTUALIZAR_COBRADOR', `@${target.username}: ${logParts.join(', ')}`);
     return json({ ok: true });
   }
