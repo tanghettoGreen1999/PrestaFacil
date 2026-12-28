@@ -599,16 +599,32 @@
       to { transform: rotate(360deg); }
     }
 
-    /* Transición suave de pestañas y subpestañas (sin pantallazo negro al empezar en opacity 0.82) */
+    /* Transición suave crossfade de pestañas y subpestañas (desaparición rápida + aparición fluida) */
+    @keyframes lgTabFadeOut {
+      0% {
+        opacity: 1;
+        transform: scale(1);
+      }
+      100% {
+        opacity: 0;
+        transform: scale(0.986);
+      }
+    }
+
     @keyframes lgTabSlideIn {
       0% {
-        opacity: 0.82;
-        transform: translateY(4px);
+        opacity: 0;
+        transform: translateY(6px) scale(0.992);
       }
       100% {
         opacity: 1;
-        transform: translateY(0);
+        transform: translateY(0) scale(1);
       }
+    }
+
+    .lg-tab-exit {
+      animation: lgTabFadeOut calc(0.11s * var(--lg-speed-mult)) ease-out forwards;
+      pointer-events: none;
     }
 
     .lg-tab-enter {
@@ -1297,8 +1313,8 @@
       justify-content: center;
     }
 
-    /* Modales flotantes coordinados desde la posición del dedo */
-    [id^="modal"] {
+    /* Modales flotantes coordinados desde la posición del dedo (solo contenedores overlay .fixed) */
+    .fixed[id^="modal"] {
       align-items: center !important;
       justify-content: center !important;
       padding: 16px !important;
@@ -1308,11 +1324,11 @@
       animation: iosBackdropIn calc(0.28s * var(--lg-speed-mult)) var(--lg-spring) forwards;
     }
 
-    html.dark [id^="modal"] {
+    html.dark .fixed[id^="modal"] {
       background: rgba(0, 0, 0, 0.52) !important;
     }
 
-    [id^="modal"].modal-closing {
+    .fixed[id^="modal"].modal-closing {
       animation: iosBackdropOut calc(0.24s * var(--lg-speed-mult)) var(--lg-retract) forwards !important;
       pointer-events: none;
     }
@@ -1328,7 +1344,7 @@
     }
 
     /* Fondo (backdrop) SIEMPRE al 100% de la pantalla para que nunca se corte con el teclado */
-    [id^="modal"] {
+    .fixed[id^="modal"] {
       height: 100vh !important;
       height: 100dvh !important;
       overscroll-behavior: contain;
@@ -1350,7 +1366,7 @@
       padding-top: calc(var(--vvt, 0px) + 8px + env(safe-area-inset-top)) !important;
     }
 
-    [id^="modal"] > div {
+    .fixed[id^="modal"] > div {
       background: var(--lg-modal-bg, rgba(var(--lg-modal-rgb), var(--lg-alpha-modal))) !important;
       backdrop-filter: blur(var(--lg-modal-blur, 16px)) saturate(var(--lg-saturate)) !important;
       -webkit-backdrop-filter: blur(var(--lg-modal-blur, 16px)) saturate(var(--lg-saturate)) !important;
@@ -1366,12 +1382,12 @@
       will-change: transform, opacity;
     }
 
-    [id^="modal"].modal-closing > div {
+    .fixed[id^="modal"].modal-closing > div {
       transform-origin: var(--modal-origin-x, 50%) var(--modal-origin-y, 50%);
       animation: iosMorphToTouch calc(0.24s * var(--lg-speed-mult)) var(--lg-retract) forwards !important;
     }
 
-    html.dark [id^="modal"] > div {
+    html.dark .fixed[id^="modal"] > div {
       background: var(--lg-modal-bg, rgba(var(--lg-modal-rgb), var(--lg-alpha-modal))) !important;
       border: 1px solid rgba(255, 255, 255, 0.24) !important;
       box-shadow:
@@ -2750,17 +2766,36 @@
 
               <div class="settings-ios-row">
                 <button type="button" onclick="toggleActivitySection('videoManager')" class="settings-row-btn w-full flex items-center justify-between gap-2 text-left rounded-lg">
-                  <p class="font-semibold text-[13px] text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                    <i data-lucide="clapperboard" class="w-4 h-4 text-indigo-500 shrink-0"></i> Gestor de Videos Locales
-                  </p>
-                  <i id="actChev-videoManager" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
+                  <div class="min-w-0">
+                    <p class="font-semibold text-[13px] text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                      <i data-lucide="hard-drive" class="w-4 h-4 text-indigo-500 shrink-0"></i> Caché local del dispositivo
+                    </p>
+                    <p class="text-[10.5px] text-slate-500 dark:text-slate-400">Videos y mapas en este celular · Nunca borra la nube</p>
+                  </div>
+                  <i id="actChev-videoManager" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200"></i>
                 </button>
                 <div id="actBody-videoManager" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-white/10 space-y-3">
-                  <div class="flex items-center justify-between gap-2">
+                  <div class="rounded-xl bg-emerald-500/10 border border-emerald-500/20 px-3 py-2 text-[11px] text-emerald-700 dark:text-emerald-300 leading-relaxed">
+                    <b>Seguro para tu empresa:</b> Limpiar caché solo libera espacio temporal en este celular. Todos tus clientes, fotos y videos permanecen intactos en la nube (Cloudflare R2).
+                  </div>
+
+                  <div class="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/70 px-3 py-2.5 rounded-xl border border-slate-200/70 dark:border-white/10">
+                    <div class="min-w-0">
+                      <p class="text-xs font-bold text-slate-800 dark:text-slate-100">Mapas offline descargados</p>
+                      <p id="offlineMapCacheCountLabel" class="text-[10.5px] text-slate-500 dark:text-slate-400">Calculando...</p>
+                    </div>
+                    <button type="button" onclick="clearOfflineMapTilesCache()" class="px-3 py-1.5 bg-slate-200/80 dark:bg-white/10 text-slate-800 dark:text-slate-100 font-bold text-[10.5px] rounded-full shrink-0">
+                      Limpiar mapas
+                    </button>
+                  </div>
+
+                  <div class="flex items-center justify-between gap-2 pt-1">
                     <label class="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 cursor-pointer">
-                      <input type="checkbox" id="selectAllVideosCheck" onchange="toggleAllVideoSelection(this)" class="w-4 h-4 accent-indigo-600 rounded" /> Todos
+                      <input type="checkbox" id="selectAllVideosCheck" onchange="toggleAllVideoSelection(this)" class="w-4 h-4 accent-indigo-600 rounded" /> Videos en caché
                     </label>
-                    <button type="button" onclick="deleteSelectedVideos()" class="px-3 py-1.5 bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-400 font-bold text-[10px] rounded-lg">Eliminar marcados</button>
+                    <button type="button" onclick="deleteSelectedVideos()" class="px-3 py-1.5 bg-rose-500/15 text-rose-600 dark:text-rose-300 font-bold text-[10.5px] rounded-full">
+                      Limpiar seleccionados
+                    </button>
                   </div>
                   <div id="videoManagerList" class="space-y-2 max-h-60 overflow-y-auto pr-1"></div>
                 </div>
@@ -2829,7 +2864,7 @@
                     <i data-lucide="download-cloud" class="w-4 h-4 text-sky-500 shrink-0"></i> Versión y Actualizaciones
                   </p>
                   <div class="flex items-center gap-2 shrink-0">
-                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.1</span>
+                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.2</span>
                     <i id="actChev-appUpdate" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
                   </div>
                 </button>
@@ -3226,7 +3261,7 @@
     </div>
   </div>
 
-  <div id="modalConfirmAction" onclick="if(event.target===this) closeModal('modalConfirmAction')" class="hidden fixed inset-0 z-[95] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="modalConfirmAction" onclick="if(event.target===this) closeModal('modalConfirmAction')" class="hidden fixed inset-0 z-[125] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-xs rounded-3xl p-5 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800 text-center">
       <div class="w-11 h-11 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
         <i data-lucide="alert-circle" class="w-6 h-6"></i>
@@ -4144,6 +4179,9 @@
       clearAdminCollectorMarkers,
       openAdminHub,
       openSuperadminDashboard,
+      enterAdminEmpresaMode,
+      exitAdminEmpresaMode,
+      refreshAdminEmpresaViews,
     } from "./js/cf-roles.js";
 
     const STORAGE_KEY = 'prestafacil_pe_v2';
@@ -4181,14 +4219,17 @@
     }
 
     function unlockBodyIfNoModals() {
-      const anyOpen = Array.from(document.querySelectorAll('[id^="modal"]')).some(
+      const anyOpen = Array.from(document.querySelectorAll('.fixed[id^="modal"]')).some(
         m => !m.classList.contains('hidden') && !m.classList.contains('modal-closing')
       );
-      if (anyOpen || !document.body.classList.contains('lg-modal-open')) return;
-      document.body.classList.remove('lg-modal-open');
-      document.body.style.top = '';
-      window.scrollTo(0, lockedModalScrollY);
+      if (anyOpen) return;
+      if (document.body.classList.contains('lg-modal-open')) {
+        document.body.classList.remove('lg-modal-open');
+        document.body.style.top = '';
+        window.scrollTo(0, lockedModalScrollY);
+      }
     }
+    window.unlockBodyIfNoModals = unlockBodyIfNoModals;
 
     function openModalAtOrigin(id, customTriggerEl = null) {
       const modal = document.getElementById(id);
@@ -4486,34 +4527,59 @@
     };
 
     
+    window.refreshOfflineMapCacheStatus = async function() {
+      const lbl = document.getElementById('offlineMapCacheCountLabel');
+      if (!lbl) return;
+      if (!('caches' in window)) {
+        lbl.textContent = 'No disponible en este navegador';
+        return;
+      }
+      try {
+        const cache = await caches.open('prestafacil-map-tiles-v1');
+        const keys = await cache.keys();
+        const approxMb = ((keys.length * 18) / 1024).toFixed(1);
+        lbl.textContent = keys.length > 0
+          ? `${keys.length} cuadrantes en caché (~${approxMb} MB)`
+          : 'Sin mapas descargados en este dispositivo';
+      } catch {
+        lbl.textContent = 'Sin mapas descargados';
+      }
+    };
+
+    window.clearOfflineMapTilesCache = function() {
+      if (!('caches' in window)) {
+        showToast('Caché de mapas no disponible en este navegador.', 'info');
+        return;
+      }
+      askConfirmAction('¿Limpiar los mapas descargados de este celular? No afecta ningún dato en la nube.', async () => {
+        try {
+          await caches.delete('prestafacil-map-tiles-v1');
+          showToast('Caché de mapas offline limpiado.');
+          refreshOfflineMapCacheStatus();
+          refreshStorageMetrics(false);
+        } catch {
+          showToast('No se pudo limpiar la caché de mapas.', 'error');
+        }
+      });
+    };
+
     window.deleteClientVideoLocal = async function(clientId) {
-      askConfirmAction('¿Eliminar este video local? No se podrá recuperar.', async () => {
+      askConfirmAction('¿Limpiar la copia en caché de este video en tu celular? El video original seguirá guardado en la nube (R2) si fue subido.', async () => {
          const idb = await openMainIDB();
          await new Promise((resolve) => {
            const tx = idb.transaction(IDB_VIDEO_STORE, 'readwrite');
            tx.objectStore(IDB_VIDEO_STORE).delete(clientId);
            tx.oncomplete = () => resolve();
          });
-         const cIdx = appData.clients.findIndex(c => c.id === clientId);
-         if (cIdx !== -1) {
-           appData.clients[cIdx].hasConfirmationVideo = false;
-           await syncDoc('clients', appData.clients[cIdx]);
-         }
-         showToast('Video eliminado.');
-         if(selectedClientIdForDetail === clientId) {
-           const detailEl = document.getElementById('modalClientDetail');
-           if(detailEl && !detailEl.classList.contains('hidden')) {
-             openClientDetail(clientId, null, true);
-           }
-         }
+         showToast('Caché local de video liberado (la nube no fue modificada).');
          renderVideoManagerList();
          refreshStorageMetrics(false);
-         renderAll();
       });
     };
 
     window.renderVideoManagerList = async function() {
       const container = document.getElementById('videoManagerList');
+      refreshOfflineMapCacheStatus();
       if(!container) return;
       
       const idb = await openMainIDB();
@@ -4530,7 +4596,7 @@
             let html_list = '';
             
             if(keys.length === 0) {
-              container.innerHTML = '<p class="text-xs text-slate-400 text-center py-4">No hay videos guardados en este celular.</p>';
+              container.innerHTML = '<p class="text-xs text-slate-400 text-center py-4">No hay copias de videos en la caché local de este celular.</p>';
               const chk = document.getElementById('selectAllVideosCheck');
               if(chk) chk.checked = false;
               return resolve();
@@ -4538,7 +4604,7 @@
 
             keys.forEach((clientId, idx) => {
               const c = appData.clients.find(x => x.id === clientId);
-              const cName = c ? getClientNameParts(c).fullName : 'Cliente Desconocido';
+              const cName = c ? getClientNameParts(c).fullName : 'Cliente en caché';
               const file = values[idx];
               let sizeMB = 0;
               if (file && typeof file.size === 'number') sizeMB = (file.size / (1024*1024)).toFixed(1);
@@ -4550,7 +4616,7 @@
                     <input type="checkbox" value="${escapeHTML(clientId)}" class="video-item-check w-4 h-4 accent-indigo-600 rounded shrink-0 pointer-events-none" />
                     <div class="min-w-0">
                       <p class="font-bold text-xs text-slate-800 dark:text-slate-100 truncate">${escapeHTML(cName)}</p>
-                      <p class="text-[10px] text-slate-500 dark:text-slate-400">${sizeMB} MB</p>
+                      <p class="text-[10px] text-slate-500 dark:text-slate-400">${sizeMB} MB en caché local</p>
                     </div>
                   </div>
                   <div class="flex items-center gap-1.5 shrink-0">
@@ -4587,10 +4653,10 @@
     window.deleteSelectedVideos = function() {
       const checked = Array.from(document.querySelectorAll('.video-item-check:checked')).map(cb => cb.value);
       if(!checked.length) {
-        showToast('Selecciona al menos un video.', 'info');
+        showToast('Selecciona al menos un video en caché.', 'info');
         return;
       }
-      askConfirmAction(`¿Eliminar los ${checked.length} videos seleccionados de este celular?`, async () => {
+      askConfirmAction(`¿Limpiar ${checked.length} video(s) de la caché de este celular? Tus expedientes en la nube (R2) permanecerán intactos.`, async () => {
          const idb = await openMainIDB();
          await new Promise((resolve) => {
            const tx = idb.transaction(IDB_VIDEO_STORE, 'readwrite');
@@ -4598,20 +4664,9 @@
            checked.forEach(id => store.delete(id));
            tx.oncomplete = () => resolve();
          });
-         
-         let updated = false;
-         for(let id of checked) {
-           const c = appData.clients.find(x => x.id === id);
-           if(c) {
-             c.hasConfirmationVideo = false;
-             await syncDoc('clients', c);
-             updated = true;
-           }
-         }
-         showToast(`${checked.length} videos eliminados.`);
+         showToast(`Caché liberado (${checked.length} video(s) locales). La nube sigue intacta.`);
          renderVideoManagerList();
          refreshStorageMetrics(false);
-         if(updated) renderAll();
       });
     };
 
@@ -6446,6 +6501,14 @@
         void mainV.offsetWidth;
         mainV.classList.add('lg-tab-enter');
       }
+      if (document.body.classList.contains('role-admin-mode')) {
+        const nubeSec = document.getElementById('tab-nube');
+        if (nubeSec && !nubeSec.classList.contains('hidden')) {
+          nubeSec.classList.remove('activity-opening', 'activity-closing');
+          nubeSec.classList.add('hidden');
+          currentActiveTab = lastMainTab || 'inicio';
+        }
+      }
       refreshIcons();
     };
 
@@ -6537,6 +6600,8 @@
       }, { passive: true });
     })();
 
+    let tabCrossfadeTimer = null;
+
     window.switchTab = function(tabName, animateLens = true) {
       const wasAlreadyOnTab = currentActiveTab === tabName;
       if (wasAlreadyOnTab && tabName !== 'nube') {
@@ -6545,6 +6610,12 @@
         return;
       }
 
+      if (tabCrossfadeTimer) {
+        clearTimeout(tabCrossfadeTimer);
+        tabCrossfadeTimer = null;
+      }
+
+      const prevTabName = currentActiveTab;
       if (tabName !== 'nube') {
         lastMainTab = tabName;
         if (animateLens) {
@@ -6554,18 +6625,8 @@
       currentActiveTab = tabName;
       const isActivityFullView = tabName === 'nube';
 
+      // Update dock active pills immediately so the lens & icon feel instant
       ['inicio', 'clientes', 'prestamos', 'mapa', 'nube'].forEach(t => {
-        const sec = document.getElementById('tab-' + t);
-        if (sec) {
-          if (t === tabName) {
-            sec.classList.remove('hidden', 'lg-tab-enter', 'activity-opening', 'activity-closing');
-            void sec.offsetWidth;
-            sec.classList.add(t === 'nube' ? 'activity-opening' : 'lg-tab-enter');
-          } else {
-            sec.classList.add('hidden');
-            sec.classList.remove('lg-tab-enter', 'activity-opening', 'activity-closing');
-          }
-        }
         const navBtn = document.getElementById('nav-' + t);
         if (navBtn) {
           if (t === tabName) {
@@ -6576,51 +6637,88 @@
         }
       });
 
-      closeFabMenu();
+      const applyTabSwap = () => {
+        ['inicio', 'clientes', 'prestamos', 'mapa', 'nube'].forEach(t => {
+          const sec = document.getElementById('tab-' + t);
+          if (!sec) return;
+          if (t === tabName) {
+            sec.classList.remove('hidden', 'lg-tab-enter', 'lg-tab-exit', 'activity-opening', 'activity-closing');
+            void sec.offsetWidth;
+            sec.classList.add(t === 'nube' ? 'activity-opening' : 'lg-tab-enter');
+          } else {
+            sec.classList.add('hidden');
+            sec.classList.remove('lg-tab-enter', 'lg-tab-exit', 'activity-opening', 'activity-closing');
+          }
+        });
 
-      const mainHdr = document.getElementById('mainAppHeader');
-      if (mainHdr) mainHdr.classList.toggle('hidden', isActivityFullView);
+        closeFabMenu();
 
-      const dock = document.getElementById('bottomGlassDock');
-      if (dock) dock.classList.toggle('hidden', isActivityFullView);
+        const mainHdr = document.getElementById('mainAppHeader');
+        if (mainHdr) mainHdr.classList.toggle('hidden', isActivityFullView);
 
-      const fabWrap = document.getElementById('fabSpeedDial');
-      if (fabWrap) fabWrap.classList.toggle('hidden', isActivityFullView);
+        const dock = document.getElementById('bottomGlassDock');
+        if (dock) dock.classList.toggle('hidden', isActivityFullView);
 
-      const topLeftBtn = document.getElementById('topLeftMenuBtn');
-      if (topLeftBtn) topLeftBtn.classList.toggle('hidden', isActivityFullView);
+        const fabWrap = document.getElementById('fabSpeedDial');
+        if (fabWrap) fabWrap.classList.toggle('hidden', isActivityFullView);
 
-      const topRightPill = document.getElementById('topRightGlassPill');
-      if (topRightPill) topRightPill.classList.toggle('hidden', isActivityFullView);
+        const topLeftBtn = document.getElementById('topLeftMenuBtn');
+        if (topLeftBtn) topLeftBtn.classList.toggle('hidden', isActivityFullView);
 
-      const footerSync = document.getElementById('activityFooterSyncLabel');
-      const cloudTxt = document.getElementById('cloudText');
-      if (footerSync && cloudTxt) {
-        footerSync.textContent = `Estado: ${cloudTxt.textContent}`;
-      }
+        const topRightPill = document.getElementById('topRightGlassPill');
+        if (topRightPill) topRightPill.classList.toggle('hidden', isActivityFullView);
 
-      const fabIcon = document.getElementById('fabMainIcon');
-      if (fabIcon) {
-        fabIcon.setAttribute('data-lucide', 'plus');
-      }
-
-      if (typeof syncMapExpandedBodyClass === 'function') syncMapExpandedBodyClass();
-      if (tabName !== 'nube') window.scrollTo(0, 0);
-
-      if (tabName === 'mapa') {
-        renderMapPinsAndRoute();
-        if (!wasAlreadyOnTab || !mapInstance) {
-          requestAnimationFrame(() => initOrUpdateMap());
-        } else if (mapInstance) {
-          requestAnimationFrame(() => mapInstance.resize());
+        const footerSync = document.getElementById('activityFooterSyncLabel');
+        const cloudTxt = document.getElementById('cloudText');
+        if (footerSync && cloudTxt) {
+          footerSync.textContent = `Estado: ${cloudTxt.textContent}`;
         }
-      } else if (tabName === 'prestamos') {
-        renderLoansTab();
-      } else if (tabName === 'nube') {
-        renderMenuActivityHistory();
-        refreshStorageMetrics(false);
+
+        const fabIcon = document.getElementById('fabMainIcon');
+        if (fabIcon) {
+          fabIcon.setAttribute('data-lucide', 'plus');
+        }
+
+        if (typeof syncMapExpandedBodyClass === 'function') syncMapExpandedBodyClass();
+        if (tabName !== 'nube') window.scrollTo(0, 0);
+
+        if (tabName === 'mapa') {
+          renderMapPinsAndRoute();
+          if (!wasAlreadyOnTab || !mapInstance) {
+            requestAnimationFrame(() => initOrUpdateMap());
+          } else if (mapInstance) {
+            requestAnimationFrame(() => mapInstance.resize());
+          }
+        } else if (tabName === 'prestamos') {
+          renderLoansTab();
+        } else if (tabName === 'nube') {
+          renderMenuActivityHistory();
+          refreshStorageMetrics(false);
+        }
+        if (typeof window.onAppTabChanged === 'function') {
+          window.onAppTabChanged(tabName);
+        }
+        refreshIcons();
+      };
+
+      const prevSec = prevTabName && prevTabName !== 'nube' ? document.getElementById('tab-' + prevTabName) : null;
+      const shouldCrossfade =
+        !isActivityFullView &&
+        prevSec &&
+        !prevSec.classList.contains('hidden') &&
+        prevTabName !== tabName &&
+        !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      if (shouldCrossfade) {
+        prevSec.classList.remove('lg-tab-enter');
+        prevSec.classList.add('lg-tab-exit');
+        tabCrossfadeTimer = setTimeout(() => {
+          tabCrossfadeTimer = null;
+          applyTabSwap();
+        }, 95);
+      } else {
+        applyTabSwap();
       }
-      refreshIcons();
     };
 
     window.renderAll = function() {
@@ -6888,6 +6986,9 @@
       renderMenuActivityHistory();
       refreshStorageMetrics(false);
       if (currentActiveTab === 'mapa' || mapInstance) renderMapPinsAndRoute();
+      if (document.body.classList.contains('role-admin-mode') && typeof window.renderAdminCarteraList === 'function') {
+        window.renderAdminCarteraList();
+      }
       refreshIcons();
     };
 
@@ -11236,10 +11337,22 @@
     };
 
     /* ==================== ACTUALIZAR APLICACIÓN (VERIFICACIÓN REAL SIN SALTAR A INICIO) ==================== */
-    const APP_VERSION = 'v1.0.0.1';
+    const APP_VERSION = 'v1.0.0.2';
     let pendingRemoteVersion = null;
 
     const APP_CHANGELOG = [
+      {
+        version: 'v1.0.0.2',
+        date: '28 Dic 2026',
+        title: 'Prestafácil SaaS v1.0.0.2 — Interfaz Empresa, GPS En Vivo + Recorrido, PIN Táctil y Edición Total',
+        items: [
+          'Corrección definitiva del congelamiento de scroll tras cerrar fichas/modales y nuevo teclado numérico táctil estilo iOS para crear/cambiar PIN.',
+          'Animaciones crossfade suaves (desaparición rápida + aparición fluida) al cambiar pestañas del Dock, GPS y subpestañas.',
+          'Nueva sección "Caché local del dispositivo" (videos y mapas offline) que libera espacio sin tocar jamás Cloudflare R2 ni D1.',
+          'Interfaz exclusiva de 5 pestañas para Perfil Empresa (Resumen, Equipo, Cartera por cobrador, Mapa En Vivo y Gestión) con GPS En Vivo cada 15s bajo demanda e Historial de Recorrido por fecha/horario.',
+          'Panel Superadmin y Equipo mejorados con etiquetas claras de límites y edición completa de Empresas, Administradores y Cobradores (nombre, @usuario, clave, estado y PIN).'
+        ]
+      },
       {
         version: 'v1.0.0.1',
         date: '28 Dic 2026',
@@ -12229,7 +12342,7 @@
         if (!exitGuardActive) return;
 
         // 1. Si hay un modal abierto, cerrarlo primero
-        const openModals = Array.from(document.querySelectorAll('[id^="modal"], #lightboxModal')).filter(
+        const openModals = Array.from(document.querySelectorAll('.fixed[id^="modal"], #lightboxModal')).filter(
           (m) => !m.classList.contains('hidden') && !m.classList.contains('modal-closing')
         );
         if (openModals.length > 0) {
@@ -12361,6 +12474,7 @@
       await refreshSecuritySettingsUI();
       if (user.role === 'superadmin') {
         stopCollectorGpsHeartbeat();
+        exitAdminEmpresaMode();
         await openSuperadminDashboard();
         if (isAppLockedFlag() && user.hasPin) await lockAppNow(true);
         return;
@@ -12372,10 +12486,12 @@
       await syncFromCloudflare(false);
       startCloudAutoSyncLoop();
 
-      if (user.role === 'collector') {
-        startCollectorGpsHeartbeat(() => lastUserCoords);
-      } else {
+      if (user.role === 'admin') {
         stopCollectorGpsHeartbeat();
+        await enterAdminEmpresaMode();
+      } else {
+        exitAdminEmpresaMode();
+        startCollectorGpsHeartbeat(() => lastUserCoords);
       }
 
       if (isAppLockedFlag() && user.hasPin) {
@@ -12404,6 +12520,7 @@
         showToast,
         getOfflineQueueCount: () => offlineQueue.length,
         getMapInstance: () => mapInstance,
+        getAppData: () => appData,
         syncFromCloud: (notify) => syncFromCloudflare(notify),
         wipeLocalDataOnLogout: async () => {
           appData = getEmptyState();

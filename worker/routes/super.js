@@ -12,7 +12,7 @@ import {
   cleanText,
   validateUsername,
 } from '../lib/http.js';
-import { logAudit, getPeruDateStr } from '../lib/db.js';
+import { logAudit, getPeruDateStr, computePinStatus } from '../lib/db.js';
 
 export async function handleSuperRoutes(path, method, request, env, session) {
   if (!path.startsWith('/api/super/')) return null;
@@ -209,15 +209,28 @@ export async function handleSuperRoutes(path, method, request, env, session) {
 
   // GET /api/super/admins
   if (path === '/api/super/admins' && method === 'GET') {
+    const now = Date.now();
     const rows = await env.DB.prepare(
       `SELECT u.id, u.company_id, c.name AS company_name, c.status AS company_status,
-              u.username, u.full_name, u.status, u.created_at
+              u.username, u.full_name, u.status, u.created_at,
+              u.pin_hash, u.pin_attempts, u.pin_locked_until
        FROM users u
        LEFT JOIN companies c ON c.id = u.company_id
        WHERE u.role = 'admin'
        ORDER BY u.created_at DESC`
     ).all();
-    return json({ ok: true, admins: rows.results || [] });
+    const admins = (rows.results || []).map((r) => ({
+      id: r.id,
+      company_id: r.company_id,
+      company_name: r.company_name,
+      company_status: r.company_status,
+      username: r.username,
+      full_name: r.full_name,
+      status: r.status,
+      created_at: r.created_at,
+      pin_status: computePinStatus(r, now),
+    }));
+    return json({ ok: true, admins });
   }
 
   // POST /api/super/admins — Add an admin to an existing company
@@ -246,7 +259,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
     return json({ ok: true, id }, 201);
   }
 
-  // PATCH /api/super/admins/:id — Reset password (revoking sessions) or toggle status
+  // PATCH /api/super/admins/:id — Full admin editing (fullName, username, companyId, newPassword, status, resetPin)
   const admMatch = path.match(/^\/api\/super\/admins\/([^/]+)$/);
   if (admMatch && method === 'PATCH') {
     const adminId = admMatch[1];
@@ -256,39 +269,79 @@ export async function handleSuperRoutes(path, method, request, env, session) {
     const body = await readJson(request);
     const stmts = [];
     const actions = [];
+    let revokeSessions = false;
 
-    if (body.newPassword !== undefined) {
+    if (body.newPassword !== undefined && String(body.newPassword).length > 0) {
       const np = String(body.newPassword);
       if (np.length < 6) return badRequest('La clave debe tener al menos 6 caracteres.');
       stmts.push(
         env.DB.prepare(`UPDATE users SET password_hash = ? WHERE id = ? AND role = 'admin'`)
-          .bind(await hashPassword(np), adminId),
-        env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(adminId)
+          .bind(await hashPassword(np), adminId)
       );
-      actions.push('clave reseteada');
+      revokeSessions = true;
+      actions.push('clave actualizada');
     }
 
     if (body.status !== undefined) {
       const nextStatus = body.status === 'disabled' ? 'disabled' : 'active';
-      stmts.push(
-        env.DB.prepare(`UPDATE users SET status = ? WHERE id = ? AND role = 'admin'`)
-          .bind(nextStatus, adminId)
-      );
-      if (nextStatus === 'disabled') {
-        stmts.push(env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(adminId));
+      if (nextStatus !== target.status) {
+        stmts.push(
+          env.DB.prepare(`UPDATE users SET status = ? WHERE id = ? AND role = 'admin'`)
+            .bind(nextStatus, adminId)
+        );
+        if (nextStatus === 'disabled') revokeSessions = true;
+        actions.push(`estado=${nextStatus}`);
       }
-      actions.push(`estado=${nextStatus}`);
     }
 
     if (body.fullName !== undefined) {
       const fn = cleanText(body.fullName, 80);
-      if (fn) {
+      if (!fn) return badRequest('El nombre del administrador no puede quedar vacío.');
+      if (fn !== target.full_name) {
         stmts.push(env.DB.prepare(`UPDATE users SET full_name = ? WHERE id = ? AND role = 'admin'`).bind(fn, adminId));
         actions.push(`nombre=${fn}`);
       }
     }
 
+    if (body.username !== undefined) {
+      const nextUser = validateUsername(body.username);
+      if (!nextUser) {
+        return badRequest('Usuario inválido (usa 3–32 letras, números, puntos o guiones bajos).');
+      }
+      if (nextUser !== target.username) {
+        const dup = await env.DB.prepare('SELECT id FROM users WHERE username = ? AND id != ?').bind(nextUser, adminId).first();
+        if (dup) return badRequest('Ese nombre de usuario ya existe.');
+        stmts.push(env.DB.prepare(`UPDATE users SET username = ? WHERE id = ? AND role = 'admin'`).bind(nextUser, adminId));
+        revokeSessions = true;
+        actions.push(`usuario=@${target.username}->@${nextUser}`);
+      }
+    }
+
+    if (body.companyId !== undefined) {
+      const nextCmpId = cleanText(body.companyId, 64);
+      if (nextCmpId && nextCmpId !== target.company_id) {
+        const cmp = await env.DB.prepare('SELECT id, name FROM companies WHERE id = ?').bind(nextCmpId).first();
+        if (!cmp) return notFound('Empresa destino no encontrada.');
+        stmts.push(env.DB.prepare(`UPDATE users SET company_id = ? WHERE id = ? AND role = 'admin'`).bind(nextCmpId, adminId));
+        revokeSessions = true;
+        actions.push(`empresa=${cmp.name}`);
+      }
+    }
+
+    if (body.resetPin === true) {
+      stmts.push(
+        env.DB.prepare(
+          `UPDATE users SET pin_hash = NULL, pin_attempts = 0, pin_locked_until = NULL, pin_updated_at = NULL
+           WHERE id = ? AND role = 'admin'`
+        ).bind(adminId)
+      );
+      actions.push('PIN reseteado');
+    }
+
     if (!stmts.length) return badRequest('Nada que actualizar.');
+    if (revokeSessions) {
+      stmts.push(env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(adminId));
+    }
     await env.DB.batch(stmts);
     await logAudit(env, target.company_id, session.user_id, 'EDITAR_ADMIN', `@${target.username}: ${actions.join(', ')}`);
     return json({ ok: true });

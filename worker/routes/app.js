@@ -297,7 +297,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
     return json({ ok: true });
   }
 
-  // POST /api/app/location — Live GPS ping
+  // POST /api/app/location — Live GPS ping + adaptive trail history (>25m or >=2min, 15-day retention)
   if (path === '/api/app/location' && method === 'POST') {
     const body = await readJson(request);
     if (!isValidCoord(body.lat, body.lng)) {
@@ -306,6 +306,13 @@ export async function handleAppRoutes(path, method, request, env, session) {
     const lat = Number(body.lat);
     const lng = Number(body.lng);
     const accuracy = Number.isFinite(Number(body.accuracy)) ? Math.max(0, Number(body.accuracy)) : 0;
+
+    const prevLoc = await env.DB.prepare(
+      `SELECT lat, lng, updated_at FROM collector_locations WHERE user_id = ? AND company_id = ?`
+    )
+      .bind(session.user_id, companyId)
+      .first();
+
     await env.DB.prepare(
       `INSERT INTO collector_locations (user_id, company_id, lat, lng, accuracy, updated_at)
        VALUES (?, ?, ?, ?, ?, ?)
@@ -318,7 +325,42 @@ export async function handleAppRoutes(path, method, request, env, session) {
     )
       .bind(session.user_id, companyId, lat, lng, accuracy, now)
       .run();
-    return json({ ok: true });
+
+    // Adaptive history recording: save a trail point if first ping, moved >= 25m, or >= 2 min elapsed
+    let movedMeters = 9999;
+    let elapsedMs = 999999;
+    if (prevLoc && Number.isFinite(Number(prevLoc.lat)) && Number.isFinite(Number(prevLoc.lng))) {
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const dLat = toRad(lat - Number(prevLoc.lat));
+      const dLng = toRad(lng - Number(prevLoc.lng));
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(Number(prevLoc.lat))) * Math.cos(toRad(lat)) * Math.sin(dLng / 2) ** 2;
+      movedMeters = 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      elapsedMs = now - Number(prevLoc.updated_at || 0);
+    }
+
+    let recordedHistory = false;
+    if (!prevLoc || movedMeters >= 25 || elapsedMs >= 120000 || body.forceHistory === true) {
+      try {
+        const recordedDate = isValidDateStr(body.localDate) ? body.localDate : today;
+        const retentionCutoff = now - 15 * 24 * 60 * 60 * 1000;
+        await env.DB.batch([
+          env.DB.prepare(
+            `INSERT INTO collector_location_history (company_id, user_id, lat, lng, accuracy, recorded_date, recorded_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`
+          ).bind(companyId, session.user_id, lat, lng, accuracy, recordedDate, now),
+          env.DB.prepare(
+            `DELETE FROM collector_location_history WHERE company_id = ? AND recorded_at < ?`
+          ).bind(companyId, retentionCutoff),
+        ]);
+        recordedHistory = true;
+      } catch {
+        // Gracefully ignore if migration_v1_0_0_2.sql has not been applied yet on a remote DB
+      }
+    }
+
+    return json({ ok: true, recordedHistory });
   }
 
   // GET /api/app/clients/:id/history — Paginated payment history

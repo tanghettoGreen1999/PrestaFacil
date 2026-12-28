@@ -178,6 +178,19 @@ CREATE TABLE IF NOT EXISTS mutations (
   PRIMARY KEY (company_id, mutation_id)
 );
 
+CREATE TABLE IF NOT EXISTS collector_location_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  company_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  lat REAL NOT NULL,
+  lng REAL NOT NULL,
+  accuracy REAL,
+  recorded_date TEXT NOT NULL,
+  recorded_at INTEGER NOT NULL,
+  FOREIGN KEY (company_id) REFERENCES companies(id),
+  FOREIGN KEY (user_id) REFERENCES users(id)
+);
+
 -- Índices de aislamiento multi-tenant, papelera, rendimiento e idempotencia
 CREATE INDEX IF NOT EXISTS idx_users_company ON users(company_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
@@ -196,6 +209,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_mutation ON payments(company_id, 
 CREATE INDEX IF NOT EXISTS idx_visits_company ON visits(company_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_media_client ON media_files(company_id, client_id);
 CREATE INDEX IF NOT EXISTS idx_locations_company ON collector_locations(company_id);
+CREATE INDEX IF NOT EXISTS idx_loc_history_company_user_time ON collector_location_history(company_id, user_id, recorded_at);
+CREATE INDEX IF NOT EXISTS idx_loc_history_date ON collector_location_history(company_id, recorded_date, user_id);
 CREATE INDEX IF NOT EXISTS idx_closures_company_date ON cash_closures(company_id, close_date);
 CREATE INDEX IF NOT EXISTS idx_expenses_company_date ON expenses(company_id, expense_date);
 CREATE INDEX IF NOT EXISTS idx_audit_company_created ON audit_logs(company_id, created_at);
