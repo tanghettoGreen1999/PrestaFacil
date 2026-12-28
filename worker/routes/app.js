@@ -47,6 +47,15 @@ async function getAuthorizedClient(env, session, clientId) {
   return client;
 }
 
+async function resolveSafeId(env, table, rawId, prefix) {
+  const cleaned = cleanText(rawId, 64);
+  if (cleaned && /^[a-zA-Z0-9_-]{4,64}$/.test(cleaned)) {
+    const taken = await env.DB.prepare(`SELECT id FROM ${table} WHERE id = ?`).bind(cleaned).first();
+    if (!taken) return cleaned;
+  }
+  return makeId(prefix);
+}
+
 export async function handleAppRoutes(path, method, request, env, session) {
   if (!path.startsWith('/api/app/')) return null;
   if (!['collector', 'admin'].includes(session.role)) {
@@ -62,7 +71,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
   // GET /api/app/sync — Offline-first snapshot strictly scoped to company & collector route
   if (path === '/api/app/sync' && method === 'GET') {
     const isCollector = session.role === 'collector';
-    const [clientsRes, loansRes, paymentsRes, mediaRes, storageRow, todayMethodsRes] = await Promise.all([
+    const [clientsRes, loansRes, paymentsRes, visitsRes, mediaRes, storageRow, todayMethodsRes] = await Promise.all([
       isCollector
         ? env.DB.prepare(
             `SELECT * FROM clients
@@ -98,6 +107,19 @@ export async function handleAppRoutes(path, method, request, env, session) {
         : env.DB.prepare('SELECT * FROM payments WHERE company_id = ? ORDER BY created_at DESC LIMIT 1500')
             .bind(companyId)
             .all(),
+      (isCollector
+        ? env.DB.prepare(
+            `SELECT v.* FROM visits v
+             JOIN clients c ON c.id = v.client_id AND c.company_id = v.company_id
+             WHERE v.company_id = ? AND (v.collector_id = ? OR c.assigned_collector_id = ?) AND c.deleted_at IS NULL
+             ORDER BY v.created_at DESC LIMIT 500`
+          )
+            .bind(companyId, session.user_id, session.user_id)
+            .all()
+        : env.DB.prepare('SELECT * FROM visits WHERE company_id = ? ORDER BY created_at DESC LIMIT 500')
+            .bind(companyId)
+            .all()
+      ).catch(() => ({ results: [] })),
       isCollector
         ? env.DB.prepare(
             `SELECT m.id, m.client_id, m.field_name, m.mime_type, m.size_bytes, m.created_at
@@ -137,6 +159,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
       clients: clientsRes.results || [],
       loans: loansRes.results || [],
       payments: paymentsRes.results || [],
+      visits: visitsRes.results || [],
       media: mediaRes.results || [],
     });
   }
@@ -365,7 +388,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
       if (col) assignedCollectorId = col.id;
     }
 
-    const id = makeId('cli');
+    const id = await resolveSafeId(env, 'clients', body.id, 'cli');
     await env.DB.prepare(
       `INSERT INTO clients (id, company_id, assigned_collector_id, dni, first_name, last_name, phone, address, lat, lng, notes, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -472,7 +495,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
     const total = roundMoney(principal * (1 + interest / 100));
     const dailyQuota = roundMoney(total / 24);
     const schedule = generate24Schedule(startDate);
-    const id = makeId('ln');
+    const id = await resolveSafeId(env, 'loans', body.id, 'ln');
 
     await env.DB.prepare(
       `INSERT INTO loans (id, company_id, client_id, principal, interest, total, daily_quota, paid_amount, start_date, schedule_json, status, created_by, created_at, updated_at)
@@ -492,8 +515,26 @@ export async function handleAppRoutes(path, method, request, env, session) {
     return json({ ok: true, id, total, dailyQuota, schedule }, 201);
   }
 
-  // DELETE /api/app/loans/:id (Admin soft-delete to Papelera)
+  // PATCH / DELETE /api/app/loans/:id
   const loanDelMatch = path.match(/^\/api\/app\/loans\/([^/]+)$/);
+  if (loanDelMatch && method === 'PATCH') {
+    const loanId = loanDelMatch[1];
+    const loan = await env.DB.prepare('SELECT * FROM loans WHERE id = ? AND company_id = ? AND deleted_at IS NULL')
+      .bind(loanId, companyId)
+      .first();
+    if (!loan) return notFound('Préstamo no encontrado.');
+    const client = await getAuthorizedClient(env, session, loan.client_id);
+    if (!client) return forbidden('No tienes permisos sobre este préstamo.');
+
+    const body = await readJson(request);
+    const allowedStatus = new Set(['activo', 'pagado', 'refinanciado']);
+    const nextStatus = body.status && allowedStatus.has(body.status) ? body.status : loan.status;
+    await env.DB.prepare('UPDATE loans SET status = ?, updated_at = ? WHERE id = ? AND company_id = ?')
+      .bind(nextStatus, now, loanId, companyId)
+      .run();
+    return json({ ok: true, id: loanId, status: nextStatus });
+  }
+
   if (loanDelMatch && method === 'DELETE') {
     if (session.role !== 'admin') {
       return forbidden('Solo el administrador puede archivar préstamos.');
@@ -536,7 +577,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
     const newDaily = roundMoney(newTotal / 24);
     const startDate = isValidDateStr(body.startDate) ? body.startDate : today;
     const schedule = generate24Schedule(startDate);
-    const newId = makeId('ln');
+    const newId = await resolveSafeId(env, 'loans', body.id, 'ln');
 
     await env.DB.batch([
       env.DB.prepare(`UPDATE loans SET status = 'refinanciado', updated_at = ? WHERE id = ? AND company_id = ?`)
@@ -568,6 +609,44 @@ export async function handleAppRoutes(path, method, request, env, session) {
       `${client.first_name} ${client.last_name}: ${oldLoanId} -> ${newId} (Base S/${newBase.toFixed(2)}, Total S/${newTotal.toFixed(2)})`
     );
     return json({ ok: true, id: newId, total: newTotal, dailyQuota: newDaily, schedule }, 201);
+  }
+
+  // POST /api/app/visits — No-pay field visits with idempotency
+  if (path === '/api/app/visits' && method === 'POST') {
+    const body = await readJson(request);
+    const mutationId = cleanText(body.mutationId, 80) || null;
+    if (mutationId) {
+      const prev = await checkMutation(env, companyId, mutationId);
+      if (prev) return json({ ok: true, id: prev.entity_id, duplicated: true });
+    }
+
+    const clientId = cleanText(body.clientId, 64);
+    const loanId = cleanText(body.loanId, 64);
+    const note = cleanText(body.note, 250) || 'Visita sin pago';
+    const visitDate = isValidDateStr(body.visitDate || body.date) ? (body.visitDate || body.date) : today;
+    const visitTime = /^\d{2}:\d{2}$/.test(String(body.visitTime || body.time || ''))
+      ? String(body.visitTime || body.time)
+      : getPeruTimeStr();
+
+    if (!clientId) return badRequest('Cliente requerido.');
+    const client = await getAuthorizedClient(env, session, clientId);
+    if (!client) return forbidden('No tienes permisos sobre este cliente.');
+
+    const visitId = await resolveSafeId(env, 'visits', body.id, 'vis');
+    try {
+      await env.DB.prepare(
+        `INSERT INTO visits (id, company_id, loan_id, client_id, collector_id, visit_date, visit_time, note, mutation_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+        .bind(visitId, companyId, loanId, clientId, session.user_id, visitDate, visitTime, note, mutationId, now)
+        .run();
+      await recordMutation(env, companyId, mutationId, 'visit', visitId);
+    } catch (err) {
+      // Fallback if D1 hasn't run migration_v6_2 visits table yet
+      await logAudit(env, companyId, session.user_id, 'VISITA_SIN_PAGO', `${client.first_name} ${client.last_name}: ${note}`);
+      return json({ ok: true, id: visitId, fallbackAudit: true }, 201);
+    }
+    return json({ ok: true, id: visitId, visitDate, visitTime }, 201);
   }
 
   // POST /api/app/payments
@@ -614,7 +693,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
       return badRequest('Este préstamo ya no se encuentra activo.');
     }
 
-    const payId = makeId('pay');
+    const payId = await resolveSafeId(env, 'payments', body.id, 'pay');
     const newPaid = roundMoney(Number(loan.paid_amount) + amount);
     const newStatus = newPaid >= Number(loan.total) - 0.01 ? 'pagado' : 'activo';
 

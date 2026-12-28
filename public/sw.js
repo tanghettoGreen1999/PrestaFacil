@@ -1,25 +1,13 @@
-const CACHE_NAME = 'prestafacil-saas-v6.2';
+const CACHE_NAME = 'prestafacil-saas-v6.3-classic';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.json',
+  './icon-192.png',
+  './icon-512.png',
   './icons/icon.svg',
-  './css/tokens.css',
-  './css/components.css',
-  './css/views.css',
-  './js/utils.js',
-  './js/db.js',
-  './js/api.js',
-  './js/ui.js',
-  './js/lock.js',
-  './js/ticket.js',
-  './js/map.js',
-  './js/views/profile.js',
-  './js/views/dossier.js',
-  './js/views/collector.js',
-  './js/views/admin.js',
-  './js/views/superadmin.js',
-  './js/app.js',
+  './js/cf-bridge.js',
+  './js/cf-roles.js',
 ];
 
 self.addEventListener('install', (event) => {
