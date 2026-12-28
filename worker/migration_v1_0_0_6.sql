@@ -1,0 +1,14 @@
+ALTER TABLE clients ADD COLUMN is_blacklisted INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE clients ADD COLUMN blacklist_reason TEXT;
+ALTER TABLE clients ADD COLUMN blacklisted_at INTEGER;
+ALTER TABLE users ADD COLUMN max_auto_loan_amount REAL;
+ALTER TABLE loans ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'approved';
+ALTER TABLE loans ADD COLUMN approved_by TEXT;
+ALTER TABLE loans ADD COLUMN approved_at INTEGER;
+ALTER TABLE visits ADD COLUMN reason TEXT;
+ALTER TABLE visits ADD COLUMN promise_date TEXT;
+CREATE INDEX IF NOT EXISTS idx_clients_company_dni ON clients(company_id, dni);
+CREATE INDEX IF NOT EXISTS idx_clients_company_phone ON clients(company_id, phone);
+CREATE INDEX IF NOT EXISTS idx_clients_comp_col_del ON clients(company_id, assigned_collector_id, deleted_at);
+CREATE INDEX IF NOT EXISTS idx_loans_comp_status_del ON loans(company_id, status, deleted_at);
+CREATE INDEX IF NOT EXISTS idx_loans_comp_approval ON loans(company_id, approval_status);

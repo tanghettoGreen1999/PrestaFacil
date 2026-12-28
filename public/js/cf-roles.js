@@ -28,6 +28,7 @@ import {
   storage,
   PERU_CITIES,
   findCityMeta,
+  detectNearestPeruCity,
 } from './cf-bridge.js';
 
 const LOGIN_LOCK_KEY = 'pf_login_lock_v1';
@@ -412,8 +413,18 @@ function injectRoleStyles() {
         0 4px 14px -2px rgba(15, 23, 42, 0.10);
       backdrop-filter: blur(2px) saturate(230%) brightness(1.08);
       -webkit-backdrop-filter: blur(2px) saturate(230%) brightness(1.08);
-      transition: transform calc(0.32s * var(--lg-speed-mult, 1)) cubic-bezier(0.22, 1, 0.36, 1);
+      transition: transform calc(0.32s * var(--lg-speed-mult, 1)) cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
       will-change: transform;
+    }
+    #admNavGlassLens.lens-dragging {
+      transition: none !important;
+      box-shadow:
+        inset 0 2px 3px rgba(255, 255, 255, 0.98),
+        inset 0 -2px 4px rgba(16, 185, 129, 0.25),
+        0 8px 22px -2px rgba(16, 185, 129, 0.28);
+    }
+    #adminEmpresaShell .adm-dock-nav {
+      touch-action: pan-y;
     }
     html.dark #admNavGlassLens {
       background: radial-gradient(
@@ -448,7 +459,10 @@ function injectRoleStyles() {
       transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     }
     .adm-nav-btn.adm-active svg {
-      transform: scale(1.12) translateY(-1px);
+      transform: scale(1.14) translateY(-1px);
+    }
+    .adm-nav-btn.adm-hover-loupe svg {
+      transform: scale(1.22) translateY(-2px);
     }
     /* Segmented subtabs matching Collector iOS segmented controls */
     .adm-subseg-wrap {
@@ -647,11 +661,18 @@ function injectOfflineMapsSettingsCard() {
       </div>
 
       <div class="settings-ios-row space-y-2.5">
-        <div class="flex items-center justify-between gap-2">
-          <div class="min-w-0">
-            <p class="text-[12.5px] font-bold text-slate-800 dark:text-slate-100">Ciudad base: <span id="settingsCompanyCityLabel" class="text-emerald-600 dark:text-emerald-400">Lima</span></p>
-            <p id="settingsOfflineMapStats" class="text-[10.5px] text-slate-500 dark:text-slate-400">Calculando caché de mapas...</p>
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <label for="settingsOfflineCitySelect" class="text-[12.5px] font-bold text-slate-800 dark:text-slate-100">Ciudad predeterminada</label>
+            <button type="button" id="btnSettingsDetectCityGps" class="px-2.5 py-1 rounded-full bg-sky-500/15 text-sky-700 dark:text-sky-300 text-[10.5px] font-bold flex items-center gap-1 active:scale-95 transition">
+              <i data-lucide="locate-fixed" class="w-3 h-3"></i> Detectar GPS
+            </button>
           </div>
+          <select id="settingsOfflineCitySelect"
+            class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/10 border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-800 dark:text-white outline-none">
+            ${cityOptionsHtml(storage.getPreferredMapCity(getStoredUser()))}
+          </select>
+          <p id="settingsOfflineMapStats" class="text-[10.5px] text-slate-500 dark:text-slate-400">Calculando caché de mapas...</p>
         </div>
         <div class="grid grid-cols-2 gap-2">
           <button type="button" id="btnSettingsDownloadCityMap" class="settings-action-block bg-emerald-600 hover:bg-emerald-700 text-white">
@@ -875,14 +896,10 @@ function injectOverlaysHtml() {
           </div>
 
           <div class="flex items-center gap-1.5 shrink-0">
-            <button type="button" id="btnAdmRefreshAll" aria-label="Estado de sincronización y actualizar"
+            <button type="button" id="btnAdmRefreshAll" aria-label="Estado de sincronización e historial"
               class="px-2.5 py-1.5 rounded-full bg-white/85 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5 active:scale-95 transition shadow-xs">
               <span id="admSyncDot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
-              <span id="admSyncText">D1</span>
-            </button>
-            <button type="button" id="btnAdmToggleTheme" aria-label="Cambiar tema"
-              class="w-9 h-9 rounded-full bg-white/85 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 flex items-center justify-center text-slate-700 dark:text-slate-200 active:scale-95 transition shadow-xs">
-              <i id="admThemeIcon" data-lucide="moon" class="w-4 h-4"></i>
+              <span id="admSyncText">Sinc. OK</span>
             </button>
           </div>
         </div>
@@ -928,11 +945,14 @@ function injectOverlaysHtml() {
                 </div>
               </div>
 
-              <!-- 4 KPI Cards Interactivos (estilo Cobrador) -->
+              <!-- 4 KPI Cards Interactivos (abren ventana flotante con animación spring estilo Cobrador) -->
               <div id="admKpisGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
 
-              <!-- Interactive KPI Detail Drawer -->
-              <div id="admKpiDetailBox" class="hidden bg-white dark:bg-[#121214] rounded-2xl p-4 border border-emerald-500/30 shadow-sm space-y-3"></div>
+              <!-- Rentabilidad Real y Proyección Semanal -->
+              <div id="admProfitabilityCard" class="bg-white dark:bg-[#121214] rounded-2xl p-3.5 border border-slate-200/80 dark:border-white/10 shadow-sm space-y-2"></div>
+
+              <!-- Préstamos Pendientes de Aprobación (tope autónomo de cobrador) -->
+              <div id="admPendingLoansBox" class="hidden space-y-2"></div>
 
               <!-- Desglose medios de pago hoy (estilo Cierre de Caja Cobrador) -->
               <div id="admPaymentMixCard" class="bg-white dark:bg-[#121214] rounded-2xl p-3.5 border border-slate-200/80 dark:border-white/10 shadow-sm space-y-2.5"></div>
@@ -1004,7 +1024,7 @@ function injectOverlaysHtml() {
             <div id="adminCollectorsList" class="space-y-2.5"></div>
           </section>
 
-          <!-- TAB 3: CARTERA / CALENDARIO (CHIPS CON CONTEO + BARRAS DE PROGRESO ESTILO CONTROL DE PRÉSTAMOS) -->
+          <!-- TAB 3: CARTERA / CALENDARIO (ORDEN VISUAL LIMPIO ESTILO COBRADOR) -->
           <section id="admPanel-cartera" class="hidden space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0">
@@ -1023,23 +1043,20 @@ function injectOverlaysHtml() {
               <button type="button" data-adm-csub="calendario" class="adm-subseg-btn adm-csub-btn">Calendario</button>
             </div>
 
-            <!-- Selector de cobrador visible (aplica tanto a Cartera como a Calendario) -->
-            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
-              <div class="relative sm:col-span-7">
-                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-                <input id="admCarteraSearchInput" type="text" placeholder="Buscar por nombre, DNI o teléfono..."
-                  class="w-full pl-10 pr-3.5 py-2.5 rounded-2xl bg-white dark:bg-[#121214] border border-slate-200/90 dark:border-white/10 text-xs outline-none focus:border-emerald-500 dark:text-white" />
+            <!-- Barra compacta de 2 controles: Búsqueda + Selector de Cobrador (escala limpio a 20+ cobradores) -->
+            <div class="grid grid-cols-12 gap-2">
+              <div class="relative col-span-7">
+                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input id="admCarteraSearchInput" type="text" placeholder="Buscar cliente o DNI..."
+                  class="w-full pl-9 pr-3 py-2.5 rounded-2xl bg-white dark:bg-[#121214] border border-slate-200/90 dark:border-white/10 text-xs outline-none focus:border-emerald-500 dark:text-white" />
               </div>
-              <div class="sm:col-span-5">
+              <div class="col-span-5">
                 <select id="admCarteraCollectorSelect" aria-label="Filtrar por cobrador"
-                  class="w-full px-3.5 py-2.5 rounded-2xl bg-white dark:bg-[#121214] border border-slate-200/90 dark:border-white/10 text-xs font-bold text-slate-800 dark:text-white outline-none focus:border-emerald-500">
-                  <option value="todos">Cobrador: Todos</option>
+                  class="w-full px-3 py-2.5 rounded-2xl bg-white dark:bg-[#121214] border border-slate-200/90 dark:border-white/10 text-xs font-bold text-slate-800 dark:text-white outline-none focus:border-emerald-500 truncate">
+                  <option value="todos">Todos</option>
                 </select>
               </div>
             </div>
-
-            <!-- Chips rápidos por cobrador -->
-            <div id="admCarteraCollectorChips" class="wa-chip-row no-scrollbar"></div>
 
             <!-- SUBPESTAÑA 3A: LISTA DE CARTERA -->
             <div id="admCarteraSub-cartera" class="space-y-2.5">
@@ -1077,8 +1094,8 @@ function injectOverlaysHtml() {
             </div>
           </section>
 
-          <!-- TAB 4: EN VIVO / RECORRIDO (MAPA FIJO ARRIBA + PANEL INFERIOR ESTILO COBRADOR) -->
-          <section id="admPanel-mapa" class="hidden flex flex-col gap-2.5" style="height: calc(100dvh - 154px - env(safe-area-inset-top) - env(safe-area-inset-bottom));">
+          <!-- TAB 4: EN VIVO / RECORRIDO (MAPA FIJO ARRIBA + MI UBICACIÓN GPS + CLIENTES + PANEL INFERIOR) -->
+          <section id="admPanel-mapa" class="hidden flex flex-col gap-2.5" style="height: calc(100dvh - 148px - env(safe-area-inset-top) - env(safe-area-inset-bottom));">
             <!-- Fixed Top Map Card -->
             <div id="admLiveMapCardWrap" class="relative shrink-0 rounded-3xl overflow-hidden border border-slate-200/90 dark:border-white/15 shadow-sm bg-slate-200 dark:bg-slate-900" style="height: 44%; min-height: 235px;">
               <div id="adminLiveMapCanvas" class="w-full h-full"></div>
@@ -1091,6 +1108,10 @@ function injectOverlaysHtml() {
                 </div>
 
                 <div class="flex items-center gap-1.5 pointer-events-auto">
+                  <button type="button" id="btnAdmMapMyGps" title="Mi ubicación GPS"
+                    class="w-9 h-9 rounded-full bg-white/90 dark:bg-slate-950/85 backdrop-blur-md border border-slate-200/80 dark:border-white/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shadow-sm active:scale-95 transition">
+                    <i data-lucide="locate-fixed" class="w-4 h-4"></i>
+                  </button>
                   <button type="button" id="btnAdmMapManualRefresh" title="Actualizar mapa"
                     class="w-9 h-9 rounded-full bg-white/90 dark:bg-slate-950/85 backdrop-blur-md border border-slate-200/80 dark:border-white/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shadow-sm active:scale-95 transition">
                     <i data-lucide="refresh-cw" class="w-4 h-4"></i>
@@ -1102,12 +1123,17 @@ function injectOverlaysHtml() {
                 </div>
               </div>
 
-              <!-- Bottom Status Pill over Map -->
+              <!-- Bottom Status Pill + Clients Layer Toggle over Map -->
               <div class="absolute bottom-2.5 left-2.5 right-2.5 z-10 flex items-center justify-between gap-2 pointer-events-none">
                 <button type="button" id="btnAdmToggleLiveAuto"
                   class="pointer-events-auto px-2.5 py-1 rounded-full bg-white/90 dark:bg-slate-950/85 backdrop-blur-md border border-slate-200/70 dark:border-white/15 text-[10.5px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 shadow-sm">
                   <span id="admLiveDotIndicator" class="cf-live-dot"></span>
                   <span id="admMapLastSyncPill">En Vivo (15s)</span>
+                </button>
+                <button type="button" id="btnAdmMapToggleClients"
+                  class="pointer-events-auto px-2.5 py-1 rounded-full bg-white/90 dark:bg-slate-950/85 backdrop-blur-md border border-slate-200/70 dark:border-white/15 text-[10.5px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 shadow-sm active:scale-95 transition">
+                  <i data-lucide="map-pin" class="w-3 h-3 text-amber-500"></i>
+                  <span>Clientes</span>
                 </button>
               </div>
             </div>
@@ -1238,7 +1264,11 @@ function injectOverlaysHtml() {
     <div id="superadminOverlay" class="hidden fixed inset-0 z-[80] bg-[#F4F6F9] dark:bg-black overflow-y-auto">
       <div class="max-w-3xl mx-auto px-4 pt-[calc(env(safe-area-inset-top)+14px)] pb-14 space-y-4">
         <div class="bg-white dark:bg-[#121214] p-3.5 rounded-3xl border border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2.5 shadow-sm">
-          <div class="flex items-center gap-2.5 min-w-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <button type="button" id="btnSupOpenActivity" aria-label="Actividad y Configuración"
+              class="w-10 h-10 rounded-full bg-slate-100/90 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 flex items-center justify-center text-slate-800 dark:text-white active:scale-95 transition shrink-0 shadow-xs">
+              <i data-lucide="activity" class="w-[18px] h-[18px]"></i>
+            </button>
             <img src="./icon-192.png" alt="Prestafácil" class="w-10 h-10 rounded-2xl shadow-sm shrink-0" />
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
@@ -1249,14 +1279,10 @@ function injectOverlaysHtml() {
             </div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <button type="button" id="btnSupRefreshAll" title="Estado D1 y actualizar"
+            <button type="button" id="btnSupRefreshAll" title="Estado de sincronización e historial"
               class="px-2.5 py-1.5 rounded-full bg-slate-100 dark:bg-white/10 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5 active:scale-95 transition">
               <span id="supSyncDot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
-              <span id="supSyncText">D1</span>
-            </button>
-            <button type="button" id="btnSupOpenSettings" title="Configuración de cuenta y app"
-              class="w-9 h-9 rounded-full bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-white flex items-center justify-center active:scale-95 transition">
-              <i data-lucide="settings" class="w-4 h-4"></i>
+              <span id="supSyncText">Sinc. OK</span>
             </button>
             <button type="button" id="btnSupPin" class="hidden sm:flex px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-white active:scale-95 transition items-center gap-1">
               <i data-lucide="key-round" class="w-3.5 h-3.5 text-emerald-500"></i> PIN
@@ -1284,20 +1310,10 @@ function injectOverlaysHtml() {
           <form id="supNewCompanyForm" class="bg-white dark:bg-[#121214] p-4 rounded-3xl border border-slate-200/80 dark:border-white/10 space-y-3">
             <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">Nueva Empresa + Administrador</h3>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div class="space-y-1">
+              <div class="space-y-1 sm:col-span-2">
                 <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nombre de la empresa</label>
                 <input id="supCmpName" type="text" required placeholder="Ej: CrediVictoria SAC"
                   class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
-              </div>
-              <div class="space-y-1">
-                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center justify-between">
-                  <span>Ciudad de la empresa</span>
-                  <span class="text-[10px] font-normal text-slate-400">Mapa offline inicial</span>
-                </label>
-                <select id="supCmpCity" required
-                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold outline-none dark:text-white">
-                  ${cityOptionsHtml('Lima')}
-                </select>
               </div>
               <div class="space-y-1">
                 <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nombre completo del Administrador</label>
@@ -1550,11 +1566,16 @@ export async function refreshSecuritySettingsUI() {
   document.getElementById('adminFloatingRefreshMapBtn')?.classList.toggle('hidden', !isAdmin);
   document.getElementById('settingsBackupRow')?.classList.toggle('hidden', user.role === 'collector');
 
-  // Offline Maps Settings card
+  // Offline Maps Settings card (hidden for Superadmin; editable city for Collector & Empresa)
+  const mapsCard = document.getElementById('settingsOfflineMapsCard');
+  if (mapsCard) mapsCard.classList.toggle('hidden', user.role === 'superadmin');
   const smartToggle = document.getElementById('toggleSmartMapDownload');
   if (smartToggle) smartToggle.checked = storage.getSmartMapDownloadEnabled();
-  const cityLbl = document.getElementById('settingsCompanyCityLabel');
-  if (cityLbl) cityLbl.textContent = user.companyCity || 'Lima';
+  const citySel = document.getElementById('settingsOfflineCitySelect');
+  if (citySel) {
+    const preferred = storage.getPreferredMapCity(user);
+    citySel.value = preferred;
+  }
   const stats = await storage.getOfflineMapStats();
   const statsEl = document.getElementById('settingsOfflineMapStats');
   if (statsEl) {
@@ -1877,6 +1898,74 @@ function positionAdminNavLens(tabName, animate = true) {
   }
 }
 
+let adminDockGestureBound = false;
+function initAdminDockGesture() {
+  if (adminDockGestureBound) return;
+  const dock = document.querySelector('#adminEmpresaShell .adm-dock-nav');
+  const lens = document.getElementById('admNavGlassLens');
+  if (!dock || !lens) return;
+  adminDockGestureBound = true;
+
+  let dragging = false;
+  let moved = false;
+  let startX = 0;
+  let hoverIdx = -1;
+
+  const updateFromClientX = (clientX) => {
+    const rect = dock.getBoundingClientRect();
+    const innerW = Math.max(1, rect.width - 8);
+    const slotW = innerW / ADM_TAB_ORDER.length;
+    const relX = Math.max(0, Math.min(innerW - slotW, clientX - rect.left - 4 - slotW / 2));
+    const pct = (relX / slotW) * 100;
+    lens.style.transform = `translate3d(${pct}%, 0, 0) scale(1.06, 1.04)`;
+
+    const idx = Math.max(0, Math.min(ADM_TAB_ORDER.length - 1, Math.floor((clientX - rect.left - 4) / slotW)));
+    if (idx !== hoverIdx) {
+      hoverIdx = idx;
+      if (navigator.vibrate) try { navigator.vibrate(6); } catch {}
+      document.querySelectorAll('.adm-nav-btn').forEach((b) => {
+        b.classList.toggle('adm-hover-loupe', b.dataset.admTab === ADM_TAB_ORDER[idx]);
+      });
+    }
+  };
+
+  dock.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    dragging = true;
+    moved = false;
+    startX = e.clientX;
+    hoverIdx = Math.max(0, ADM_TAB_ORDER.indexOf(adminActiveTab));
+  });
+
+  dock.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    if (!moved && Math.abs(e.clientX - startX) > 7) {
+      moved = true;
+      lens.classList.add('lens-dragging');
+      try { dock.setPointerCapture(e.pointerId); } catch {}
+    }
+    if (moved) {
+      updateFromClientX(e.clientX);
+    }
+  });
+
+  const finishDrag = () => {
+    if (!dragging) return;
+    dragging = false;
+    lens.classList.remove('lens-dragging');
+    document.querySelectorAll('.adm-nav-btn.adm-hover-loupe').forEach((b) => b.classList.remove('adm-hover-loupe'));
+    if (moved && hoverIdx >= 0 && ADM_TAB_ORDER[hoverIdx]) {
+      switchAdminTab(ADM_TAB_ORDER[hoverIdx]);
+    } else {
+      positionAdminNavLens(adminActiveTab, true);
+    }
+    moved = false;
+  };
+
+  dock.addEventListener('pointerup', finishDrag);
+  dock.addEventListener('pointercancel', finishDrag);
+}
+
 function syncAdminSyncBadge(syncing = false) {
   const dot = document.getElementById('admSyncDot');
   const txt = document.getElementById('admSyncText');
@@ -1893,17 +1982,17 @@ function syncAdminSyncBadge(syncing = false) {
       if (btn) btn.className = 'px-2.5 py-1.5 rounded-full bg-rose-500/12 border border-rose-500/25 text-[11px] font-bold text-rose-600 dark:text-rose-300 flex items-center gap-1.5 active:scale-95 transition shadow-xs';
     } else if (syncing || pending > 0) {
       dot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
-      txt.textContent = syncing ? 'Sync...' : `Cola (${pending})`;
+      txt.textContent = syncing ? 'Sinc...' : `Cola (${pending})`;
       if (btn) btn.className = 'px-2.5 py-1.5 rounded-full bg-amber-500/12 border border-amber-500/25 text-[11px] font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1.5 active:scale-95 transition shadow-xs';
     } else {
       dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
-      txt.textContent = 'Nube D1';
+      txt.textContent = 'Sinc. OK';
       if (btn) btn.className = 'px-2.5 py-1.5 rounded-full bg-white/85 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5 active:scale-95 transition shadow-xs';
     }
   }
   if (supDot && supTxt) {
     supDot.className = online ? 'w-2 h-2 rounded-full bg-emerald-500' : 'w-2 h-2 rounded-full bg-rose-500 animate-pulse';
-    supTxt.textContent = online ? 'Nube D1' : 'Offline';
+    supTxt.textContent = online ? 'Sinc. OK' : 'Offline';
   }
 }
 
@@ -2140,46 +2229,105 @@ function renderAdminOverviewFromCache() {
   if (colSub) colSub.textContent = money(collectedToday);
   if (tgtSub) tgtSub.textContent = isSunday ? 'Descanso (S/ 0.00)' : money(goalTotal);
 
-  // 4 Interactive KPI Cards matching Collector visual style
+  // 4 Interactive KPI Cards — tapping opens floating spring modal (matching Collector's modalKpiDetail!)
   const grid = document.getElementById('admKpisGrid');
   if (grid) {
     const cards = [
-      { key: 'collected', label: 'Cobrado hoy', val: money(collectedToday), icon: 'check-circle-2', iconBg: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400', hint: `${paymentsCount} cobros · Ver` },
+      { key: 'collected', label: 'Cobrado hoy', val: money(collectedToday), icon: 'check-circle-2', iconBg: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400', hint: `${paymentsCount} cobros · Tocar` },
       { key: 'lent', label: 'Prestado hoy', val: money(lentToday), icon: 'wallet', iconBg: 'bg-amber-500/12 text-amber-600 dark:text-amber-400', hint: `En calle ${money(k.street_balance || 0)}` },
       { key: 'cash', label: 'Caja neta hoy', val: money(netCashToday), icon: 'calculator', iconBg: 'bg-sky-500/12 text-sky-600 dark:text-sky-400', hint: 'Gastos y conciliación' },
-      { key: 'mora', label: 'Morosidad', val: `${Number(k.delinquency_rate || 0).toFixed(1)}%`, icon: 'alert-triangle', iconBg: 'bg-rose-500/12 text-rose-600 dark:text-rose-400', hint: `${k.overdue_loans_count || 0} en mora · Filtrar` },
+      { key: 'mora', label: 'Morosidad', val: `${Number(k.delinquency_rate || 0).toFixed(1)}%`, icon: 'alert-triangle', iconBg: 'bg-rose-500/12 text-rose-600 dark:text-rose-400', hint: `${k.overdue_loans_count || 0} en mora · Ver` },
     ];
     grid.innerHTML = cards
-      .map((c) => {
-        const active = adminActiveKpiDrawer === c.key;
-        return `
+      .map(
+        (c) => `
           <button type="button" data-adm-kpi="${c.key}"
-            class="kpi-card text-left bg-white dark:bg-[#121214] p-3.5 rounded-2xl border shadow-sm transition active:scale-[0.98] ${
-              active ? 'border-emerald-500 ring-2 ring-emerald-500/20' : 'border-slate-200/80 dark:border-white/10'
-            }">
+            class="kpi-card text-left bg-white dark:bg-[#121214] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10 shadow-sm transition active:scale-[0.97]">
             <div class="flex items-center justify-between mb-1.5 gap-1">
               <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">${c.label}</span>
-              <span class="flex items-center gap-1 shrink-0">
-                <span class="p-1 rounded-full ${c.iconBg}"><i data-lucide="${c.icon}" class="w-3.5 h-3.5"></i></span>
-                <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400 transition-transform ${active ? 'rotate-180 text-emerald-500' : ''}"></i>
-              </span>
+              <span class="p-1 rounded-full ${c.iconBg} shrink-0"><i data-lucide="${c.icon}" class="w-3.5 h-3.5"></i></span>
             </div>
             <p class="text-lg font-black tracking-tight text-slate-900 dark:text-white tabular-nums">${c.val}</p>
             <p class="text-[9.5px] font-semibold text-slate-400 truncate mt-0.5">${c.hint}</p>
-          </button>`;
-      })
+          </button>`
+      )
       .join('');
 
     grid.querySelectorAll('[data-adm-kpi]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const key = btn.dataset.admKpi;
-        adminActiveKpiDrawer = adminActiveKpiDrawer === key ? null : key;
-        renderAdminOverviewFromCache();
+      btn.addEventListener('click', (ev) => {
+        openAdminKpiFloatingModal(btn.dataset.admKpi, ev);
       });
     });
   }
 
-  renderAdminKpiDetailDrawer();
+  // Rentabilidad Real y Proyección Semanal (v1.0.0.6)
+  const profCard = document.getElementById('admProfitabilityCard');
+  if (profCard) {
+    const capRec = Number(k.principal_recovered_today || 0);
+    const intEarn = Number(k.interest_earned_today || 0);
+    const netProf = Number(k.net_profit_today ?? (intEarn - expensesToday));
+    const weekProj = Number(k.weekly_projected_collection ?? (goalTotal * 6));
+    profCard.innerHTML = `
+      <div class="flex items-center justify-between gap-2">
+        <span class="font-bold text-xs text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+          <i data-lucide="trending-up" class="w-3.5 h-3.5 text-emerald-500"></i> Rentabilidad Real Hoy
+        </span>
+        <span class="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">Proy. sem: <b class="text-slate-900 dark:text-white">${money(weekProj)}</b></span>
+      </div>
+      <div class="grid grid-cols-3 divide-x divide-slate-200/70 dark:divide-white/10 text-center bg-slate-900/[0.03] dark:bg-white/[0.04] rounded-2xl py-2.5">
+        <div class="px-1.5">
+          <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Capital recup.</p>
+          <p class="text-xs font-black text-slate-900 dark:text-white mt-0.5 tabular-nums">${money(capRec)}</p>
+        </div>
+        <div class="px-1.5">
+          <p class="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">Interés ganado</p>
+          <p class="text-xs font-black text-emerald-600 dark:text-emerald-400 mt-0.5 tabular-nums">+${money(intEarn)}</p>
+        </div>
+        <div class="px-1.5">
+          <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Ganancia neta</p>
+          <p class="text-xs font-black ${netProf >= 0 ? 'text-sky-600 dark:text-sky-400' : 'text-rose-600 dark:text-rose-400'} mt-0.5 tabular-nums">${netProf >= 0 ? '+' : ''}${money(netProf)}</p>
+        </div>
+      </div>
+    `;
+  }
+
+  // Préstamos Pendientes de Aprobación (tope autónomo de cobrador)
+  const pendingBox = document.getElementById('admPendingLoansBox');
+  const pendingLoans = ov.pendingLoans || [];
+  if (pendingBox) {
+    if (pendingLoans.length > 0) {
+      pendingBox.classList.remove('hidden');
+      pendingBox.innerHTML = `
+        <div class="bg-amber-500/[0.08] border border-amber-500/30 rounded-2xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-extrabold text-xs text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+              <i data-lucide="shield-alert" class="w-4 h-4 text-amber-500"></i> Préstamos por aprobar (${pendingLoans.length})
+            </span>
+          </div>
+          <div class="space-y-2">
+            ${pendingLoans
+              .map(
+                (pl) => `
+              <div class="bg-white dark:bg-[#121214] rounded-xl p-2.5 border border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${esc(pl.client_name || 'Cliente')}</p>
+                  <p class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">Capital <b class="text-amber-600 dark:text-amber-400 tabular-nums">${money(pl.principal)}</b> (Total ${money(pl.total)}) · ${esc(pl.collector_name || 'Cobrador')}</p>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" onclick="window.handleAdminLoanApproval('${esc(pl.id)}', 'approved')" class="px-2.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10.5px]">Aprobar</button>
+                  <button type="button" onclick="window.handleAdminLoanApproval('${esc(pl.id)}', 'rejected')" class="px-2.5 py-1.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300 font-bold text-[10.5px]">Rechazar</button>
+                </div>
+              </div>`
+              )
+              .join('')}
+          </div>
+        </div>
+      `;
+    } else {
+      pendingBox.classList.add('hidden');
+      pendingBox.innerHTML = '';
+    }
+  }
 
   // Payment Mix (matching Collector 3-column Cierre de Caja card)
   const mixCard = document.getElementById('admPaymentMixCard');
@@ -2457,161 +2605,203 @@ function renderAdminOverviewFromCache() {
   icons();
 }
 
-function renderAdminKpiDetailDrawer() {
-  const box = document.getElementById('admKpiDetailBox');
-  if (!box) return;
-  if (!adminActiveKpiDrawer || !adminOverviewCache) {
-    box.classList.add('hidden');
-    box.innerHTML = '';
-    return;
+window.handleAdminLoanApproval = async function (loanId, decision) {
+  const isApprove = decision === 'approved';
+  const proceed = async () => {
+    try {
+      await cfRequest(`/api/admin/loans/${encodeURIComponent(loanId)}/approval`, {
+        method: 'POST',
+        body: { decision },
+      });
+      toast(isApprove ? 'Préstamo aprobado y activo.' : 'Préstamo rechazado y archivado.');
+      if (hostHooks?.syncFromCloud) await hostHooks.syncFromCloud(false);
+      await loadAdminOverviewData();
+      renderAdminCarteraList();
+    } catch (err) {
+      toast(err.message || 'No se pudo procesar la aprobación.', 'error');
+    }
+  };
+  if (!isApprove && typeof window.askConfirmAction === 'function') {
+    window.askConfirmAction('¿Rechazar y archivar este préstamo pendiente de aprobación?', proceed);
+  } else {
+    proceed();
   }
+};
+
+function openAdminKpiFloatingModal(key, ev = null) {
+  if (!adminOverviewCache) return;
+  const titleEl = document.getElementById('kpiDrawerTitle');
+  const bodyEl = document.getElementById('kpiDrawerBody');
+  if (!titleEl || !bodyEl) return;
+
   const ov = adminOverviewCache;
   const data = hostHooks?.getAppData ? hostHooks.getAppData() : { clients: [], loans: [], payments: [] };
-  const todayStr = ov.date || todayPeruYmd();
-  box.classList.remove('hidden');
+  const todayStr = ov.today || ov.date || todayPeruYmd();
 
-  if (adminActiveKpiDrawer === 'collected') {
-    const todayPays = (data.payments || []).filter((p) => p.date === todayStr).slice(0, 15);
+  if (key === 'collected') {
+    const todayPays = (data.payments || []).filter((p) => p.date === todayStr).slice(0, 25);
     const cliMap = new Map((data.clients || []).map((c) => [c.id, c]));
-    box.innerHTML = `
-      <div class="flex items-center justify-between gap-2">
-        <p class="font-extrabold text-sm text-emerald-700 dark:text-emerald-300">Detalle de Cobros de Hoy (${todayPays.length})</p>
+    titleEl.textContent = `Cobros de Hoy (${todayPays.length})`;
+    bodyEl.innerHTML = `
+      <div class="flex items-center justify-between gap-2 pb-1">
+        <span class="text-xs font-bold text-slate-500">Total cobrado hoy: <b class="text-emerald-600 dark:text-emerald-400 tabular-nums">${money(ov.kpis?.collected_today || 0)}</b></span>
         <button type="button" id="btnKpiExportCsv" class="px-3 py-1 rounded-full bg-slate-100 dark:bg-white/10 text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
           <i data-lucide="download" class="w-3 h-3"></i> CSV
         </button>
       </div>
-      <div class="space-y-1.5 max-h-52 overflow-y-auto">
+      <div class="space-y-1.5">
         ${
           todayPays.length
             ? todayPays
                 .map((p) => {
                   const cl = cliMap.get(p.clientId);
-                  return `<div onclick="window.openClientDetail && window.openClientDetail('${esc(p.clientId)}')" class="cursor-pointer flex items-center justify-between gap-2 bg-slate-50 dark:bg-white/5 px-3 py-2 rounded-xl">
+                  return `<div onclick="window.closeKpiDetail && window.closeKpiDetail(); window.openClientDetail && window.openClientDetail('${esc(p.clientId)}')" class="cursor-pointer flex items-center justify-between gap-2 bg-slate-50 dark:bg-white/5 px-3 py-2.5 rounded-2xl border border-slate-200/60 dark:border-white/10 active:scale-[0.98] transition">
                     <div class="min-w-0">
                       <p class="text-xs font-bold text-slate-900 dark:text-white truncate">${esc(cl?.name || 'Cliente')}</p>
-                      <p class="text-[10px] text-slate-500">${esc(p.time || '')} · ${esc(p.method)}</p>
+                      <p class="text-[10.5px] text-slate-500">${esc(p.time || '')} · ${esc(p.method)}</p>
                     </div>
                     <span class="text-xs font-black text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">${money(p.amount)}</span>
                   </div>`;
                 })
                 .join('')
-            : '<p class="text-xs text-slate-400 text-center py-2">Sin pagos registrados hoy.</p>'
+            : '<p class="text-xs text-slate-400 text-center py-4">Sin pagos registrados hoy.</p>'
         }
       </div>
     `;
-    box.querySelector('#btnKpiExportCsv')?.addEventListener('click', exportAdminPaymentsCsv);
-  } else if (adminActiveKpiDrawer === 'lent') {
+    bodyEl.querySelector('#btnKpiExportCsv')?.addEventListener('click', exportAdminPaymentsCsv);
+  } else if (key === 'lent') {
     const todayLoans = (data.loans || []).filter((l) => l.startDate === todayStr);
     const activeLoans = (data.loans || []).filter((l) => l.status === 'activo');
     const streetBal = activeLoans.reduce((s, l) => s + Math.max(0, Number(l.total || 0) - Number(l.paidAmount || 0)), 0);
     const cliMap = new Map((data.clients || []).map((c) => [c.id, c]));
-    box.innerHTML = `
-      <div class="flex items-center justify-between gap-2">
-        <p class="font-extrabold text-sm text-amber-700 dark:text-amber-300">Colocación y Cartera Activa</p>
-        <span class="text-[11px] font-bold text-slate-500">En calle: <b class="text-slate-900 dark:text-white tabular-nums">${money(streetBal)}</b></span>
+    titleEl.textContent = 'Colocación y Cartera Activa';
+    bodyEl.innerHTML = `
+      <div class="grid grid-cols-2 gap-2 pb-1">
+        <div class="bg-amber-500/10 border border-amber-500/20 rounded-2xl p-2.5 text-center">
+          <p class="text-[10px] font-bold text-amber-700 dark:text-amber-300">Desembolsado hoy</p>
+          <p class="text-sm font-black text-slate-900 dark:text-white tabular-nums">${money(ov.kpis?.lent_today || 0)}</p>
+        </div>
+        <div class="bg-slate-50 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 rounded-2xl p-2.5 text-center">
+          <p class="text-[10px] font-bold text-slate-500">Total en calle</p>
+          <p class="text-sm font-black text-slate-900 dark:text-white tabular-nums">${money(streetBal)}</p>
+        </div>
       </div>
-      <div class="space-y-1.5 max-h-52 overflow-y-auto">
+      <div class="space-y-1.5">
         ${
           todayLoans.length
             ? todayLoans
                 .map((l) => {
                   const cl = cliMap.get(l.clientId);
-                  return `<div onclick="window.openClientDetail && window.openClientDetail('${esc(l.clientId)}')" class="cursor-pointer flex items-center justify-between gap-2 bg-slate-50 dark:bg-white/5 px-3 py-2 rounded-xl">
+                  return `<div onclick="window.closeKpiDetail && window.closeKpiDetail(); window.openClientDetail && window.openClientDetail('${esc(l.clientId)}')" class="cursor-pointer flex items-center justify-between gap-2 bg-slate-50 dark:bg-white/5 px-3 py-2.5 rounded-2xl border border-slate-200/60 dark:border-white/10 active:scale-[0.98] transition">
                     <div class="min-w-0">
                       <p class="text-xs font-bold text-slate-900 dark:text-white truncate">${esc(cl?.name || 'Cliente')}</p>
-                      <p class="text-[10px] text-slate-500">Cuota ${money(l.dailyQuota)} · Total ${money(l.total)}</p>
+                      <p class="text-[10.5px] text-slate-500">Cuota ${money(l.dailyQuota)} · Total ${money(l.total)}</p>
                     </div>
                     <span class="text-xs font-black text-amber-600 dark:text-amber-400 tabular-nums shrink-0">${money(l.principal)}</span>
                   </div>`;
                 })
                 .join('')
-            : `<p class="text-xs text-slate-400 text-center py-2">Sin desembolsos nuevos hoy (${activeLoans.length} préstamos activos en calle).</p>`
+            : `<p class="text-xs text-slate-400 text-center py-4">Sin desembolsos nuevos hoy (${activeLoans.length} préstamos activos en calle).</p>`
         }
       </div>
     `;
-  } else if (adminActiveKpiDrawer === 'cash') {
+  } else if (key === 'cash') {
     const exps = ov.expenses || [];
-    box.innerHTML = `
-      <div class="flex items-center justify-between gap-2">
-        <p class="font-extrabold text-sm text-slate-900 dark:text-white">Gastos Operativos y Caja de Hoy</p>
+    titleEl.textContent = 'Gastos y Caja Neta de Hoy';
+    bodyEl.innerHTML = `
+      <div class="flex items-center justify-between gap-2 pb-1">
+        <span class="text-xs font-bold text-slate-500">Caja neta: <b class="text-sky-600 dark:text-sky-400 tabular-nums">${money(ov.kpis?.net_cash_today || 0)}</b></span>
         <button type="button" id="btnKpiOpenClosure" class="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">Cuadrar caja</button>
       </div>
-      <form id="admInlineExpenseForm" class="flex gap-2">
+      <form id="admInlineExpenseForm" class="flex gap-2 pb-1">
         <input id="admInlineExpCat" type="text" required placeholder="Concepto (ej. Gasolina)"
           class="flex-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
         <input id="admInlineExpAmt" type="number" step="0.50" min="0.50" required placeholder="S/"
           class="w-24 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white" />
         <button type="submit" class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs shrink-0">+ Gasto</button>
       </form>
-      <div class="space-y-1.5 max-h-40 overflow-y-auto">
+      <div class="space-y-1.5">
         ${
           exps.length
             ? exps
                 .map(
-                  (e) => `<div class="flex items-center justify-between gap-2 bg-slate-50 dark:bg-white/5 px-3 py-2 rounded-xl">
+                  (e) => `<div class="flex items-center justify-between gap-2 bg-slate-50 dark:bg-white/5 px-3 py-2.5 rounded-2xl border border-slate-200/60 dark:border-white/10">
                     <span class="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">${esc(e.category)}</span>
                     <span class="text-xs font-black text-rose-600 dark:text-rose-400 tabular-nums shrink-0">-${money(e.amount)}</span>
                   </div>`
                 )
                 .join('')
-            : '<p class="text-xs text-slate-400 text-center py-1">Sin gastos registrados hoy.</p>'
+            : '<p class="text-xs text-slate-400 text-center py-3">Sin gastos registrados hoy.</p>'
         }
       </div>
     `;
-    box.querySelector('#admInlineExpenseForm')?.addEventListener('submit', async (e) => {
+    bodyEl.querySelector('#admInlineExpenseForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
         await cfRequest('/api/admin/expenses', {
           method: 'POST',
           body: {
-            category: box.querySelector('#admInlineExpCat').value.trim(),
-            amount: Number(box.querySelector('#admInlineExpAmt').value || 0),
+            category: bodyEl.querySelector('#admInlineExpCat').value.trim(),
+            amount: Number(bodyEl.querySelector('#admInlineExpAmt').value || 0),
           },
         });
         toast('Gasto registrado.');
-        loadAdminOverviewData();
+        await loadAdminOverviewData();
+        openAdminKpiFloatingModal('cash');
       } catch (err) {
         toast(err.message, 'error');
       }
     });
-    box.querySelector('#btnKpiOpenClosure')?.addEventListener('click', openAdminQuickClosureSheet);
-  } else if (adminActiveKpiDrawer === 'mora') {
+    bodyEl.querySelector('#btnKpiOpenClosure')?.addEventListener('click', () => {
+      window.closeKpiDetail?.();
+      openAdminQuickClosureSheet();
+    });
+  } else if (key === 'mora') {
     const overdueClients = (data.clients || [])
       .map((c) => ({ c, fin: getClientStatusForAdmin(c, data.loans || []) }))
       .filter((x) => x.fin.status === 'mora')
       .sort((a, b) => b.fin.overdueDays - a.fin.overdueDays);
-    box.innerHTML = `
-      <div class="flex items-center justify-between gap-2">
-        <p class="font-extrabold text-sm text-rose-600 dark:text-rose-400">Clientes en Mora (${overdueClients.length})</p>
-        <button type="button" id="btnKpiGoCarteraMora" class="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">Ver en Cartera</button>
+    titleEl.textContent = `Clientes en Mora (${overdueClients.length})`;
+    bodyEl.innerHTML = `
+      <div class="flex items-center justify-between gap-2 pb-1">
+        <span class="text-xs font-bold text-rose-600 dark:text-rose-400">Tasa de morosidad: ${Number(ov.kpis?.delinquency_rate || 0).toFixed(1)}%</span>
+        <button type="button" id="btnKpiGoCarteraMora" class="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">Filtrar Cartera</button>
       </div>
-      <div class="space-y-1.5 max-h-52 overflow-y-auto">
+      <div class="space-y-1.5">
         ${
           overdueClients.length
             ? overdueClients
-                .slice(0, 12)
+                .slice(0, 20)
                 .map(
-                  ({ c, fin }) => `<div onclick="window.openClientDetail && window.openClientDetail('${esc(c.id)}')" class="cursor-pointer flex items-center justify-between gap-2 bg-rose-500/5 border border-rose-500/15 px-3 py-2 rounded-xl">
+                  ({ c, fin }) => `<div onclick="window.closeKpiDetail && window.closeKpiDetail(); window.openClientDetail && window.openClientDetail('${esc(c.id)}')" class="cursor-pointer flex items-center justify-between gap-2 bg-rose-500/[0.06] border border-rose-500/20 px-3 py-2.5 rounded-2xl active:scale-[0.98] transition">
                     <div class="min-w-0">
                       <p class="text-xs font-bold text-slate-900 dark:text-white truncate">${esc(c.name)}</p>
-                      <p class="text-[10px] text-rose-600 dark:text-rose-400 font-semibold">${fin.overdueDays} día(s) de atraso</p>
+                      <p class="text-[10.5px] text-rose-600 dark:text-rose-400 font-semibold">${fin.overdueDays} día(s) de atraso</p>
                     </div>
                     <span class="text-xs font-black text-slate-900 dark:text-white tabular-nums shrink-0">${money(fin.remaining)}</span>
                   </div>`
                 )
                 .join('')
-            : '<p class="text-xs text-emerald-600 dark:text-emerald-400 text-center py-2 font-bold">¡Excelente! No hay clientes en mora.</p>'
+            : '<p class="text-xs text-emerald-600 dark:text-emerald-400 text-center py-4 font-bold">¡Excelente! No hay clientes en mora.</p>'
         }
       </div>
     `;
-    box.querySelector('#btnKpiGoCarteraMora')?.addEventListener('click', () => {
+    bodyEl.querySelector('#btnKpiGoCarteraMora')?.addEventListener('click', () => {
+      window.closeKpiDetail?.();
       adminCarteraStatusFilter = 'mora';
+      setAdminCarteraSubtab('cartera');
       switchAdminEmpresaTab('cartera', true);
       syncCarteraStatusChipsUI();
       renderAdminCarteraList();
     });
   }
+
   icons();
+  if (typeof window.openModalAtOrigin === 'function') {
+    window.openModalAtOrigin('modalKpiDetail', ev);
+  } else {
+    document.getElementById('modalKpiDetail')?.classList.remove('hidden');
+  }
 }
 
 function openAdminQuickClosureSheet() {
@@ -2842,43 +3032,13 @@ function renderAdminCarteraCollectorFilter() {
   const sel = document.getElementById('admCarteraCollectorSelect');
   if (sel) {
     sel.innerHTML =
-      `<option value="todos">Cobrador: Todos (${clients.length})</option>` +
+      `<option value="todos">Todos (${clients.length})</option>` +
       adminCollectorsCache
         .map((c) => `<option value="${esc(c.id)}">${esc(c.full_name)} (${counts.get(c.id) || 0})</option>`)
         .join('') +
-      `<option value="unassigned">Sin asignar (${unassignedCount})</option>`;
+      (unassignedCount > 0 ? `<option value="unassigned">Sin asignar (${unassignedCount})</option>` : '');
     sel.value = adminCarteraCollectorFilter;
   }
-
-  const wrap = document.getElementById('admCarteraCollectorChips');
-  if (!wrap) return;
-  const chips = [
-    { id: 'todos', label: 'Todos', count: clients.length },
-    ...adminCollectorsCache.map((c) => ({
-      id: c.id,
-      label: String(c.full_name || c.username).split(/\s+/)[0],
-      count: counts.get(c.id) || 0,
-    })),
-    ...(unassignedCount > 0 ? [{ id: 'unassigned', label: 'Sin asignar', count: unassignedCount }] : []),
-  ];
-  wrap.innerHTML = chips
-    .map((ch) => {
-      const active = adminCarteraCollectorFilter === ch.id;
-      return `<button type="button" data-adm-ccol="${esc(ch.id)}" class="wa-chip ${active ? 'active' : ''}">
-        <span>${esc(ch.label)}</span><span class="wa-chip-count">${ch.count}</span>
-      </button>`;
-    })
-    .join('');
-
-  wrap.querySelectorAll('[data-adm-ccol]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      adminCarteraCollectorFilter = btn.dataset.admCcol;
-      if (sel) sel.value = adminCarteraCollectorFilter;
-      renderAdminCarteraCollectorFilter();
-      if (adminCarteraSubtab === 'calendario') renderAdminCarteraCalendar();
-      else renderAdminCarteraList();
-    });
-  });
 }
 
 function syncCarteraStatusChipsUI() {
@@ -3199,25 +3359,149 @@ function toggleAdminMapExpanded(forceState = null) {
   }, 80);
 }
 
+let adminMapHasAutoFitted = false;
+let adminSelfMarker = null;
+let adminSelfCoords = null;
+let adminShowClientPins = false;
+let adminClientMarkers = [];
+
+function clearAdminClientMarkers() {
+  adminClientMarkers.forEach((m) => {
+    try {
+      m.remove();
+    } catch {}
+  });
+  adminClientMarkers = [];
+}
+
+function drawAdminClientMarkers() {
+  clearAdminClientMarkers();
+  if (!adminShowClientPins || !adminMapInstance || !window.maplibregl) return;
+  const maplibregl = window.maplibregl;
+  const data = hostHooks?.getAppData ? hostHooks.getAppData() : { clients: [], loans: [] };
+  const clients = (data.clients || []).filter((c) => Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng)));
+  const loans = data.loans || [];
+
+  for (const c of clients) {
+    const fin = getClientStatusForAdmin(c, loans);
+    const color = fin.status === 'mora' ? '#e11d48' : fin.status === 'al_dia' ? '#10b981' : '#64748b';
+    const el = document.createElement('div');
+    el.style.cssText = `width:14px;height:14px;border-radius:9999px;background:${color};border:2.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.35);cursor:pointer;`;
+    el.title = c.name || 'Cliente';
+
+    const waDigits = cleanPhoneWa(c.phone);
+    const waBtn = waDigits
+      ? `<a href="https://wa.me/${waDigits}" target="_blank" rel="noopener" class="bg-emerald-600 text-white font-bold py-1 px-2.5 rounded-full text-[10px]">WhatsApp</a>`
+      : '';
+    const popupHtml = `
+      <div class="min-w-[180px] space-y-1.5 text-xs">
+        <p class="font-extrabold text-slate-900 dark:text-white">${esc(c.name)}</p>
+        <p class="text-[10.5px] text-slate-500 dark:text-slate-300">${esc(c.address || 'Sin dirección')}</p>
+        <p class="text-[10.5px] font-bold ${fin.status === 'mora' ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'}">
+          ${fin.status === 'mora' ? `En mora (${fin.overdueDays}d) · ${money(fin.remaining)}` : fin.status === 'al_dia' ? `Al día · Saldo ${money(fin.remaining)}` : 'Sin deuda activa'}
+        </p>
+        <div class="flex items-center gap-1.5 pt-1">
+          <button type="button" onclick="window.openClientDetail && window.openClientDetail('${esc(c.id)}')" class="flex-1 bg-slate-800 dark:bg-white/15 text-white font-bold py-1 px-2 rounded-full text-[10px]">Ver ficha</button>
+          ${waBtn}
+        </div>
+      </div>
+    `;
+    const popup = new maplibregl.Popup({ offset: 12, closeButton: false, className: 'lg-map-popup' }).setHTML(popupHtml);
+    const marker = new maplibregl.Marker({ element: el }).setLngLat([Number(c.lng), Number(c.lat)]).setPopup(popup).addTo(adminMapInstance);
+    adminClientMarkers.push(marker);
+  }
+}
+
+function renderAdminSelfMarker() {
+  if (!adminMapInstance || !window.maplibregl || !adminSelfCoords) return;
+  const maplibregl = window.maplibregl;
+  if (adminSelfMarker) {
+    try {
+      adminSelfMarker.setLngLat([adminSelfCoords.lng, adminSelfCoords.lat]);
+      return;
+    } catch {}
+  }
+  const el = document.createElement('div');
+  el.className = 'flex items-center gap-1 px-2 py-0.5 rounded-full shadow-lg border-2 border-white';
+  el.style.cssText = 'background:#0284c7;color:#fff;font-size:10px;font-weight:800;white-space:nowrap;';
+  el.innerHTML = `<span style="width:7px;height:7px;border-radius:9999px;background:#bae6fd;display:inline-block;"></span><span>Tú</span>`;
+  adminSelfMarker = new maplibregl.Marker({ element: el, anchor: 'center' })
+    .setLngLat([adminSelfCoords.lng, adminSelfCoords.lat])
+    .addTo(adminMapInstance);
+}
+
+function centerAdminOnOwnGps(flyTo = true) {
+  if (!navigator.geolocation) {
+    if (flyTo) toast('Tu navegador no permite geolocalización.', 'error');
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      const lat = Number(pos.coords.latitude);
+      const lng = Number(pos.coords.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      adminSelfCoords = { lat, lng };
+      if (!storage.hasExplicitMapCity()) {
+        const nearest = detectNearestPeruCity(lat, lng);
+        storage.setPreferredMapCity(nearest.name);
+      }
+      initOrResizeAdminMap();
+      renderAdminSelfMarker();
+      if (flyTo && adminMapInstance) {
+        adminMapInstance.flyTo({ center: [lng, lat], zoom: 15, essential: true });
+      }
+    },
+    () => {
+      if (flyTo) toast('Activa el permiso de ubicación para centrar el mapa en ti.', 'error');
+    },
+    { enableHighAccuracy: true, maximumAge: 20000, timeout: 8000 }
+  );
+}
+
+function toggleAdminMapClientsLayer() {
+  adminShowClientPins = !adminShowClientPins;
+  const btn = document.getElementById('btnAdmMapToggleClients');
+  if (btn) {
+    btn.className = adminShowClientPins
+      ? 'pointer-events-auto px-2.5 py-1 rounded-full bg-amber-500 text-white border border-amber-400 text-[10.5px] font-bold flex items-center gap-1 shadow-sm active:scale-95 transition'
+      : 'pointer-events-auto px-2.5 py-1 rounded-full bg-white/90 dark:bg-slate-950/85 backdrop-blur-md border border-slate-200/70 dark:border-white/15 text-[10.5px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 shadow-sm active:scale-95 transition';
+  }
+  drawAdminClientMarkers();
+  if (adminShowClientPins) {
+    toast(`Mostrando ${adminClientMarkers.length} cliente(s) con GPS en el mapa.`, 'info');
+  }
+}
+
 function initOrResizeAdminMap() {
   const container = document.getElementById('adminLiveMapCanvas');
   const maplibregl = window.maplibregl;
   if (!container || !maplibregl) return;
 
   const user = getStoredUser();
-  const cityMeta = findCityMeta(user?.companyCity || 'Lima');
-  const initLng = Number.isFinite(Number(user?.companyCityLng)) ? Number(user.companyCityLng) : cityMeta.lng;
-  const initLat = Number.isFinite(Number(user?.companyCityLat)) ? Number(user.companyCityLat) : cityMeta.lat;
+  const cityMeta = findCityMeta(storage.getPreferredMapCity(user));
+  const firstColLoc = adminLocationsCache.find((l) => Number.isFinite(Number(l.lat)) && Number.isFinite(Number(l.lng)));
+  const initLng = adminSelfCoords?.lng ?? (firstColLoc ? Number(firstColLoc.lng) : cityMeta.lng);
+  const initLat = adminSelfCoords?.lat ?? (firstColLoc ? Number(firstColLoc.lat) : cityMeta.lat);
 
   if (!adminMapInstance) {
     adminMapCurrentTheme = document.documentElement.classList.contains('dark');
+    adminMapHasAutoFitted = false;
     adminMapInstance = new maplibregl.Map({
       container,
       style: getAdminMapStyleUrl(),
       center: [initLng, initLat],
-      zoom: 12.5,
+      zoom: 13,
       attributionControl: false,
     });
+    adminMapInstance.on('load', () => {
+      try {
+        adminMapInstance.resize();
+      } catch {}
+      renderAdminSelfMarker();
+      if (adminShowClientPins) drawAdminClientMarkers();
+    });
+    // Silently locate Admin's own GPS on first map open (so they see where they are relative to team & clients)
+    centerAdminOnOwnGps(false);
   } else {
     requestAnimationFrame(() => {
       try {
@@ -3378,6 +3662,9 @@ function drawAdminLiveMarkers(focusUserId = null, fit = false) {
   if (!map || !maplibregl) return;
 
   clearAdminCollectorMarkers();
+  renderAdminSelfMarker();
+  if (adminShowClientPins) drawAdminClientMarkers();
+
   const bounds = new maplibregl.LngLatBounds();
   let focusCoords = null;
   let markersAdded = 0;
@@ -3425,10 +3712,23 @@ function drawAdminLiveMarkers(focusUserId = null, fit = false) {
     adminCollectorMarkers.push(marker);
   });
 
+  if (adminSelfCoords) {
+    bounds.extend([adminSelfCoords.lng, adminSelfCoords.lat]);
+  }
+
   if (focusCoords) {
     map.flyTo({ center: focusCoords, zoom: 16, essential: true });
-  } else if (fit && markersAdded > 0) {
-    map.fitBounds(bounds, { padding: 50, maxZoom: 15, animate: true });
+    adminMapHasAutoFitted = true;
+  } else if (fit || !adminMapHasAutoFitted) {
+    if (markersAdded > 0) {
+      map.fitBounds(bounds, { padding: 55, maxZoom: 15, animate: true });
+    } else if (adminSelfCoords) {
+      map.flyTo({ center: [adminSelfCoords.lng, adminSelfCoords.lat], zoom: 14, essential: true });
+    } else {
+      const cm = findCityMeta(storage.getPreferredMapCity(getStoredUser()));
+      map.flyTo({ center: [cm.lng, cm.lat], zoom: 13, essential: true });
+    }
+    adminMapHasAutoFitted = true;
   }
 }
 
@@ -3440,7 +3740,8 @@ async function refreshAdminLiveMap(showFeedback = false, focusUserId = null) {
   try {
     const res = await cfRequest('/api/admin/locations', { timeoutMs: 8000 });
     adminLocationsCache = res.locations || [];
-    drawAdminLiveMarkers(focusUserId, showFeedback || Boolean(focusUserId));
+    const shouldFit = showFeedback || Boolean(focusUserId) || !adminMapHasAutoFitted;
+    drawAdminLiveMarkers(focusUserId, shouldFit);
     renderAdminMapDynamicResults();
 
     const liveCount = adminLocationsCache.filter((l) => l.is_live).length;
@@ -4316,6 +4617,15 @@ window.openEditCollectorSheet = function (collectorId) {
           </div>
         </div>
 
+        <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center justify-between">
+            <span>Tope autónomo de préstamo (S/)</span>
+            <span class="text-[10px] font-normal text-slate-400">Vacío = sin límite</span>
+          </label>
+          <input id="edColMaxAutoLoan" type="number" min="0" step="50" value="${c.max_auto_loan_amount != null ? Number(c.max_auto_loan_amount) : ''}" placeholder="Ej: 1000 (mayores requieren tu aprobación)"
+            class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white" />
+        </div>
+
         <label class="flex items-center gap-2 text-[11px] font-semibold text-amber-700 dark:text-amber-300 cursor-pointer">
           <input id="edColResetPin" type="checkbox" class="w-4 h-4 accent-amber-500 rounded" />
           <span>Borrar PIN actual (obligar a crear nuevo PIN)</span>
@@ -4350,9 +4660,16 @@ window.openEditCollectorSheet = function (collectorId) {
         const phone = body.querySelector('#edColPhone').value.trim();
         const username = body.querySelector('#edColUsername').value.trim();
         const newPin = body.querySelector('#edColNewPin').value.trim();
+        const rawCap = body.querySelector('#edColMaxAutoLoan').value.trim();
         const pw = pwInput.value;
 
-        const payload = { fullName, phone, username, status: body.querySelector('#edColStatus').value };
+        const payload = {
+          fullName,
+          phone,
+          username,
+          status: body.querySelector('#edColStatus').value,
+          maxAutoLoanAmount: rawCap === '' || Number(rawCap) <= 0 ? null : Number(rawCap),
+        };
         if (pw) payload.newPassword = pw;
         if (newPin) payload.newPin = newPin;
         else if (body.querySelector('#edColResetPin').checked) payload.resetPin = true;
@@ -4422,6 +4739,78 @@ window.openReassignSingleClientSheet = function (clientId) {
 };
 
 /* ==================== SUPERADMIN DASHBOARD (WITH CITY SELECTOR & CREDENTIAL MANAGER) ==================== */
+
+function openUnifiedActivityDrawer() {
+  const nubeSec = document.getElementById('tab-nube');
+  const mainV = document.getElementById('activityMainView');
+  const setV = document.getElementById('activitySettingsView');
+  if (setV) setV.classList.add('hidden');
+  if (mainV) mainV.classList.remove('hidden');
+  if (nubeSec) {
+    nubeSec.classList.remove('hidden', 'activity-closing');
+    void nubeSec.offsetWidth;
+    nubeSec.classList.add('activity-opening');
+  }
+  refreshSecuritySettingsUI();
+  const user = getStoredUser();
+  if (user?.role === 'superadmin') {
+    loadSuperadminActivity().then(() => renderSuperadminActivityInUnifiedDrawer()).catch(() => renderSuperadminActivityInUnifiedDrawer());
+  } else if (typeof window.renderMenuActivityHistory === 'function') {
+    window.renderMenuActivityHistory();
+  }
+  const footerSync = document.getElementById('activityFooterSyncLabel');
+  if (footerSync) footerSync.textContent = navigator.onLine ? 'Estado: Sinc. OK' : 'Estado: Sin conexión';
+  icons();
+}
+
+function renderSuperadminActivityInUnifiedDrawer() {
+  const user = getStoredUser();
+  if (!user || user.role !== 'superadmin') return;
+  const listEl = document.getElementById('activityHistoryList');
+  if (!listEl) return;
+  const q = String(document.getElementById('activitySearchInput')?.value || '').trim().toLowerCase();
+  const items = (supActivityCache || []).filter((a) => {
+    if (!q) return true;
+    return `${a.action || ''} ${a.detail || ''} ${a.company_name || ''} ${a.username || ''} ${a.full_name || ''}`.toLowerCase().includes(q);
+  });
+  if (!items.length) {
+    listEl.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">Sin eventos globales registrados aún.</div>`;
+    return;
+  }
+  const byMonth = new Map();
+  for (const a of items) {
+    const dt = new Date(Number(a.created_at || Date.now()));
+    const monthKey = dt.toLocaleDateString('es-PE', { month: 'long', year: 'numeric' });
+    const capMonth = monthKey.charAt(0).toUpperCase() + monthKey.slice(1);
+    if (!byMonth.has(capMonth)) byMonth.set(capMonth, []);
+    byMonth.get(capMonth).push({ a, dt });
+  }
+  let html = '';
+  for (const [monthLabel, rows] of byMonth.entries()) {
+    html += `<div class="activity-month-divider sticky top-0 z-10 py-1.5 px-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-[#F4F6F9]/90 dark:bg-black/90 backdrop-blur-md">${esc(monthLabel)}</div>`;
+    html += rows
+      .map(({ a, dt }) => {
+        const dayStr = dt.toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric' });
+        const timeStr = dt.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
+        const act = String(a.action || 'EVENTO');
+        const isDanger = /SUSPEND|DESACTIV|REVOC|ELIMIN|ANUL|DUPLICAD|LISTA_NEGRA/i.test(act);
+        const badgeCls = isDanger
+          ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
+          : 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300';
+        return `
+          <div class="p-3 rounded-2xl bg-white dark:bg-[#121214] border border-slate-200/70 dark:border-white/10 space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-2 py-0.5 rounded-full text-[9.5px] font-extrabold ${badgeCls}">${esc(act)}</span>
+              <span class="text-[10.5px] font-semibold text-slate-400 tabular-nums shrink-0">${esc(dayStr)} · ${esc(timeStr)}</span>
+            </div>
+            <p class="text-xs font-bold text-slate-900 dark:text-white leading-snug">${esc(a.detail || 'Acción registrada')}</p>
+            <p class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">${esc(a.full_name || a.username || 'Sistema')}${a.company_name ? ` · ${esc(a.company_name)}` : ' · Global SaaS'}</p>
+          </div>`;
+      })
+      .join('');
+  }
+  listEl.innerHTML = html;
+}
 
 function openUnifiedSettingsDrawer() {
   const nubeSec = document.getElementById('tab-nube');
@@ -4731,12 +5120,6 @@ window.openEditCompanySheet = function (companyId) {
           <input id="edCmpName" type="text" required value="${esc(cmp.name)}"
             class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
         </div>
-        <div class="space-y-1">
-          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Ciudad de la empresa (mapa offline inicial)</label>
-          <select id="edCmpCity" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white">
-            ${cityOptionsHtml(cmp.city || 'Lima')}
-          </select>
-        </div>
         <div class="grid grid-cols-2 gap-2.5">
           <div class="space-y-1">
             <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Límite de cobradores</label>
@@ -4792,16 +5175,11 @@ window.openEditCompanySheet = function (companyId) {
       });
       body.querySelector('#editCompanyForm').addEventListener('submit', async (e) => {
         e.preventDefault();
-        const cityName = body.querySelector('#edCmpCity').value;
-        const cm = findCityMeta(cityName);
         try {
           await cfRequest(`/api/super/companies/${encodeURIComponent(cmp.id)}`, {
             method: 'PATCH',
             body: {
               name: body.querySelector('#edCmpName').value.trim(),
-              city: cm.name,
-              cityLat: cm.lat,
-              cityLng: cm.lng,
               maxCollectors: Number(body.querySelector('#edCmpMaxCol').value || 10),
               storageLimitMb: Number(body.querySelector('#edCmpMaxMb').value || 500),
               status: body.querySelector('#edCmpStatus').value,
@@ -5205,13 +5583,41 @@ function bindOverlayEvents() {
     toast(e.target.checked ? 'Descarga inteligente de mapas activada.' : 'Descarga inteligente desactivada.', 'info');
   });
 
+  document.getElementById('settingsOfflineCitySelect')?.addEventListener('change', (e) => {
+    const city = storage.setPreferredMapCity(e.target.value);
+    toast(`Ciudad predeterminada actualizada a ${city}.`, 'info');
+  });
+
+  document.getElementById('btnSettingsDetectCityGps')?.addEventListener('click', () => {
+    if (!navigator.geolocation) return toast('Tu dispositivo no soporta geolocalización.', 'error');
+    const btn = document.getElementById('btnSettingsDetectCityGps');
+    if (btn) btn.disabled = true;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        if (btn) btn.disabled = false;
+        const nearest = detectNearestPeruCity(pos.coords.latitude, pos.coords.longitude);
+        storage.setPreferredMapCity(nearest.name);
+        const sel = document.getElementById('settingsOfflineCitySelect');
+        if (sel) sel.value = nearest.name;
+        toast(`Ciudad detectada por GPS: ${nearest.name}.`);
+      },
+      () => {
+        if (btn) btn.disabled = false;
+        toast('No se pudo obtener tu ubicación GPS.', 'error');
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  });
+
   document.getElementById('btnSettingsDownloadCityMap')?.addEventListener('click', async () => {
     if (!navigator.onLine) return toast('Conéctate a internet para descargar el mapa de tu ciudad.', 'error');
     const user = getStoredUser();
-    const cityName = user?.companyCity || 'Lima';
+    const selVal = document.getElementById('settingsOfflineCitySelect')?.value;
+    const cityName = selVal || storage.getPreferredMapCity(user);
+    storage.setPreferredMapCity(cityName);
     const meta = findCityMeta(cityName);
-    const lat = Number.isFinite(Number(user?.companyCityLat)) ? Number(user.companyCityLat) : meta.lat;
-    const lng = Number.isFinite(Number(user?.companyCityLng)) ? Number(user.companyCityLng) : meta.lng;
+    const lat = meta.lat;
+    const lng = meta.lng;
     const btn = document.getElementById('btnSettingsDownloadCityMap');
     const orig = btn.innerHTML;
     btn.disabled = true;
@@ -5286,22 +5692,19 @@ function bindOverlayEvents() {
     renderAdminCarteraCalendar();
   });
 
-  document.getElementById('btnAdmOpenSettings')?.addEventListener('click', openUnifiedSettingsDrawer);
+  initAdminDockGesture();
+
+  document.getElementById('btnAdmOpenSettings')?.addEventListener('click', openUnifiedActivityDrawer);
 
   window.addEventListener('online', () => syncAdminSyncBadge(false));
   window.addEventListener('offline', () => syncAdminSyncBadge(false));
 
-  document.getElementById('btnAdmRefreshAll')?.addEventListener('click', async () => {
-    if (!navigator.onLine) return toast('Estás en modo offline. Los cambios se subirán al reconectar.', 'info');
-    toast('Actualizando datos de empresa...', 'info');
-    if (hostHooks?.syncFromCloud) await hostHooks.syncFromCloud(false);
-    await refreshAdminEmpresaViews();
-    toast('Datos actualizados.');
-  });
-
-  document.getElementById('btnAdmToggleTheme')?.addEventListener('click', () => {
-    if (typeof window.toggleTheme === 'function') window.toggleTheme();
-    syncAdminThemeIcon();
+  document.getElementById('btnAdmRefreshAll')?.addEventListener('click', () => {
+    if (typeof window.openSyncHistoryModal === 'function') {
+      window.openSyncHistoryModal();
+    } else if (navigator.onLine) {
+      refreshAdminEmpresaViews();
+    }
   });
 
   document.getElementById('btnToggleNewCollectorForm')?.addEventListener('click', () => {
@@ -5340,6 +5743,8 @@ function bindOverlayEvents() {
   document.querySelectorAll('.adm-mapmode-btn').forEach((btn) => {
     btn.addEventListener('click', () => setAdminMapMode(btn.dataset.admMapmode));
   });
+  document.getElementById('btnAdmMapMyGps')?.addEventListener('click', () => centerAdminOnOwnGps(true));
+  document.getElementById('btnAdmMapToggleClients')?.addEventListener('click', () => toggleAdminMapClientsLayer());
   document.getElementById('btnAdmToggleMapExpand')?.addEventListener('click', () => toggleAdminMapExpanded());
   document.getElementById('btnAdmMapManualRefresh')?.addEventListener('click', () => refreshAdminLiveMap(true));
   document.getElementById('admMapSearchInput')?.addEventListener('input', (e) => {
@@ -5418,13 +5823,15 @@ function bindOverlayEvents() {
     }
   });
 
-  // Superadmin events (including Actividad & Configuración)
-  document.getElementById('btnSupOpenSettings')?.addEventListener('click', openUnifiedSettingsDrawer);
+  // Superadmin events (including Activity-first -> Configuración & Sync History modal)
+  document.getElementById('btnSupOpenActivity')?.addEventListener('click', openUnifiedActivityDrawer);
   document.getElementById('btnSupActivityOpenSettings')?.addEventListener('click', openUnifiedSettingsDrawer);
-  document.getElementById('btnSupRefreshAll')?.addEventListener('click', async () => {
-    toast('Actualizando panel global...', 'info');
-    await refreshSuperadminData();
-    toast('Panel global actualizado.');
+  document.getElementById('btnSupRefreshAll')?.addEventListener('click', () => {
+    if (typeof window.openSyncHistoryModal === 'function') {
+      window.openSyncHistoryModal();
+    } else {
+      refreshSuperadminData();
+    }
   });
   document.getElementById('btnSupQuickTheme')?.addEventListener('click', () => {
     if (typeof window.toggleTheme === 'function') window.toggleTheme();
@@ -5454,8 +5861,6 @@ function bindOverlayEvents() {
     const btn = document.getElementById('btnSupCreateCompany');
     btn.disabled = true;
     try {
-      const cityName = document.getElementById('supCmpCity').value || 'Lima';
-      const cm = findCityMeta(cityName);
       const adminFullName = document.getElementById('supAdmName').value.trim();
       const adminPhone = document.getElementById('supAdmPhone').value.trim();
       const adminUsername = document.getElementById('supAdmUser').value.trim();
@@ -5465,9 +5870,6 @@ function bindOverlayEvents() {
         method: 'POST',
         body: {
           name: document.getElementById('supCmpName').value.trim(),
-          city: cm.name,
-          cityLat: cm.lat,
-          cityLng: cm.lng,
           adminFullName,
           adminPhone,
           adminUsername,

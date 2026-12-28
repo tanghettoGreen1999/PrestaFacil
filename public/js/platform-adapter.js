@@ -14,6 +14,7 @@ const GPS_QUEUE_STORE = 'gps_queue';
 
 const API_BASE_KEY = 'pf_api_base_url';
 const SMART_MAP_KEY = 'pf_smart_map_download_v1';
+const PREFERRED_CITY_KEY = 'pf_preferred_map_city_v1';
 const CITY_MAP_DONE_PREFIX = 'pf_city_tiles_done_v1_';
 const ROUTE_MAP_DAY_KEY = 'pf_route_tiles_day_v1';
 export const MAP_TILE_CACHE_NAME = 'prestafacil-map-tiles-v1';
@@ -44,6 +45,22 @@ export const PERU_CITIES = [
 export function findCityMeta(cityName) {
   const norm = String(cityName || '').trim().toLowerCase();
   return PERU_CITIES.find((c) => c.name.toLowerCase() === norm) || PERU_CITIES[0];
+}
+
+export function detectNearestPeruCity(lat, lng) {
+  if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) return PERU_CITIES[0];
+  let best = PERU_CITIES[0];
+  let bestDist = Infinity;
+  for (const c of PERU_CITIES) {
+    const dLat = c.lat - Number(lat);
+    const dLng = c.lng - Number(lng);
+    const distSq = dLat * dLat + dLng * dLng;
+    if (distSq < bestDist) {
+      bestDist = distSq;
+      best = c;
+    }
+  }
+  return best;
 }
 
 /* ==================== 1. PLATFORM DETECTION & API BASE ==================== */
@@ -308,6 +325,34 @@ function lat2tile(lat, zoom) {
 }
 
 export const storage = {
+  getPreferredMapCity(user = null) {
+    try {
+      const saved = localStorage.getItem(PREFERRED_CITY_KEY);
+      if (saved && saved.trim()) return saved.trim();
+    } catch {}
+    if (user && user.companyCity && String(user.companyCity).trim()) {
+      return String(user.companyCity).trim();
+    }
+    return 'Lima';
+  },
+
+  setPreferredMapCity(cityName) {
+    const clean = String(cityName || '').trim();
+    if (!clean) return 'Lima';
+    try {
+      localStorage.setItem(PREFERRED_CITY_KEY, clean);
+    } catch {}
+    return clean;
+  },
+
+  hasExplicitMapCity() {
+    try {
+      return Boolean(localStorage.getItem(PREFERRED_CITY_KEY));
+    } catch {
+      return false;
+    }
+  },
+
   getSmartMapDownloadEnabled() {
     try {
       const raw = localStorage.getItem(SMART_MAP_KEY);
@@ -413,21 +458,21 @@ export const storage = {
   },
 
   /**
-   * Triggers initial offline map download for the company's configured city ONLY ONCE on first login.
+   * Triggers initial offline map download for the user's preferred city ONLY ONCE per city.
    */
   async maybeTriggerInitialCityDownload(user, onStatus = null) {
-    if (!user || !user.companyId || !navigator.onLine || !this.getSmartMapDownloadEnabled()) return false;
-    const cityName = user.companyCity || 'Lima';
+    if (!user || !navigator.onLine || !this.getSmartMapDownloadEnabled()) return false;
+    const cityName = this.getPreferredMapCity(user);
     const cityMeta = findCityMeta(cityName);
-    const lat = Number.isFinite(Number(user.companyCityLat)) ? Number(user.companyCityLat) : cityMeta.lat;
-    const lng = Number.isFinite(Number(user.companyCityLng)) ? Number(user.companyCityLng) : cityMeta.lng;
-    const doneKey = `${CITY_MAP_DONE_PREFIX}${user.companyId}_${cityName.toLowerCase()}`;
+    const lat = cityMeta.lat;
+    const lng = cityMeta.lng;
+    const doneKey = `${CITY_MAP_DONE_PREFIX}${user.id || user.companyId || 'local'}_${cityName.toLowerCase()}`;
 
     try {
       if (localStorage.getItem(doneKey) === '1') return false;
     } catch {}
 
-    if (typeof onStatus === 'function') onStatus(`Descargando mapa inicial de ${cityName} para uso sin conexión...`);
+    if (typeof onStatus === 'function') onStatus(`Descargando mapa offline de ${cityName}...`);
     const res = await this.downloadAreaTiles({
       centerLat: lat,
       centerLng: lng,

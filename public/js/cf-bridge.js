@@ -3,8 +3,8 @@
  * Hybrid-ready for Web/PWA (iOS Safari + Desktop) and Android Capacitor APK without third-party cookie dependency.
  */
 
-import { platform, gps, storage, media, PERU_CITIES, findCityMeta } from './platform-adapter.js';
-export { platform, gps, storage, media, PERU_CITIES, findCityMeta };
+import { platform, gps, storage, media, PERU_CITIES, findCityMeta, detectNearestPeruCity } from './platform-adapter.js';
+export { platform, gps, storage, media, PERU_CITIES, findCityMeta, detectNearestPeruCity };
 
 const TOKEN_KEY = 'pf_cf_token_v6';
 const USER_KEY = 'pf_cf_user_v6';
@@ -144,6 +144,9 @@ export function mapD1SyncToAppData(syncRes, trashRes = null) {
       lng: c.lng !== null && c.lng !== undefined ? Number(c.lng) : null,
       notes: c.notes || '',
       assignedCollectorId: c.assigned_collector_id || null,
+      isBlacklisted: Boolean(c.is_blacklisted),
+      blacklistReason: c.blacklist_reason || '',
+      blacklistedAt: c.blacklisted_at ? Number(c.blacklisted_at) : null,
       photos,
       videoMediaId,
       hasConfirmationVideo: Boolean(videoMediaId),
@@ -168,6 +171,7 @@ export function mapD1SyncToAppData(syncRes, trashRes = null) {
       startDate: l.start_date,
       schedule,
       status: l.status || 'activo',
+      approvalStatus: l.approval_status || 'approved',
       createdAt: Number(l.created_at || Date.now()),
     };
   });
@@ -194,6 +198,8 @@ export function mapD1SyncToAppData(syncRes, trashRes = null) {
     date: v.visit_date,
     time: v.visit_time || '12:00',
     note: v.note || '',
+    reason: v.reason || '',
+    promiseDate: v.promise_date || '',
     createdAt: Number(v.created_at || Date.now()),
   }));
 
@@ -229,6 +235,7 @@ export function mapD1SyncToAppData(syncRes, trashRes = null) {
     payments,
     visits,
     trash,
+    lastModified: Number(syncRes.lastModified || Date.now()),
     storageUsedBytes: Number(syncRes.storageUsedBytes || 0),
     storageLimitMb: Number(syncRes.storageLimitMb || 500),
   };
@@ -315,6 +322,7 @@ export async function pushCloudMutation(op, colName, id, item, mutationId = null
       try {
         await cfRequest(`/api/app/clients/${encodeURIComponent(item.id)}`, { method: 'PATCH', body: payload });
       } catch (err) {
+        if (err.status === 409) throw err; // Duplicate DNI in same company must bubble up!
         if (err.status === 403 || err.status === 404) {
           await cfRequest('/api/app/clients', { method: 'POST', body: payload });
         } else {
@@ -338,7 +346,7 @@ export async function pushCloudMutation(op, colName, id, item, mutationId = null
         return { ok: true, skippedPaidUpdate: true };
       }
       try {
-        await cfRequest('/api/app/loans', {
+        const res = await cfRequest('/api/app/loans', {
           method: 'POST',
           body: {
             id: item.id,
@@ -350,7 +358,10 @@ export async function pushCloudMutation(op, colName, id, item, mutationId = null
           },
         });
         item._syncedOnce = true;
+        if (res?.approvalStatus) item.approvalStatus = res.approvalStatus;
+        return { ok: true, approvalStatus: res?.approvalStatus || 'approved', requiresApproval: Boolean(res?.requiresApproval) };
       } catch (err) {
+        if (err.status === 403) throw err; // Blacklisted client or forbidden — do not silently ignore!
         // Ignore if loan already exists (e.g., from syncDoc('loans', loan) called right alongside syncDoc('payments', pay))
         if (err.status === 409 || String(err.message || '').includes('UNIQUE')) {
           return { ok: true };
@@ -366,7 +377,6 @@ export async function pushCloudMutation(op, colName, id, item, mutationId = null
           throw err;
         }
       }
-      return { ok: true };
     }
 
     if (colName === 'payments') {
@@ -396,6 +406,8 @@ export async function pushCloudMutation(op, colName, id, item, mutationId = null
           date: item.date,
           time: item.time,
           note: item.note || '',
+          reason: item.reason || '',
+          promiseDate: item.promiseDate || '',
           mutationId: mutId,
         },
       });

@@ -47,6 +47,19 @@ async function getAuthorizedClient(env, session, clientId) {
   return client;
 }
 
+function normalizeDni(val) {
+  return String(val || '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase()
+    .slice(0, 20);
+}
+
+function normalizePhoneDigits(val) {
+  const digits = String(val || '').replace(/\D/g, '');
+  if (!digits) return '';
+  return digits.length > 9 ? digits.slice(-9) : digits;
+}
+
 async function resolveSafeId(env, table, rawId, prefix) {
   const cleaned = cleanText(rawId, 64);
   if (cleaned && /^[a-zA-Z0-9_-]{4,64}$/.test(cleaned)) {
@@ -68,9 +81,36 @@ export async function handleAppRoutes(path, method, request, env, session) {
   const now = Date.now();
   const url = new URL(request.url);
 
-  // GET /api/app/sync — Offline-first snapshot strictly scoped to company & collector route
+  // GET /api/app/sync — Offline-first snapshot strictly scoped to company & collector route (+ incremental ?since= optimization)
   if (path === '/api/app/sync' && method === 'GET') {
     const isCollector = session.role === 'collector';
+    const sinceParam = Number(url.searchParams.get('since') || 0);
+    let lastModified = now;
+
+    try {
+      const modRow = await env.DB.prepare(
+        `SELECT MAX(ts) AS last_mod FROM (
+           SELECT MAX(COALESCE(updated_at, created_at, 0)) AS ts FROM clients WHERE company_id = ?
+           UNION ALL
+           SELECT MAX(COALESCE(updated_at, created_at, 0)) AS ts FROM loans WHERE company_id = ?
+           UNION ALL
+           SELECT MAX(COALESCE(created_at, 0)) AS ts FROM payments WHERE company_id = ?
+           UNION ALL
+           SELECT MAX(COALESCE(created_at, 0)) AS ts FROM visits WHERE company_id = ?
+           UNION ALL
+           SELECT MAX(COALESCE(created_at, 0)) AS ts FROM media_files WHERE company_id = ?
+         )`
+      )
+        .bind(companyId, companyId, companyId, companyId, companyId)
+        .first();
+      lastModified = Number(modRow?.last_mod || 0);
+      if (Number.isFinite(sinceParam) && sinceParam > 0 && lastModified > 0 && lastModified <= sinceParam) {
+        return json({ ok: true, unchanged: true, serverTime: now, today, lastModified });
+      }
+    } catch {
+      lastModified = now;
+    }
+
     const [clientsRes, loansRes, paymentsRes, visitsRes, mediaRes, storageRow, todayMethodsRes] = await Promise.all([
       isCollector
         ? env.DB.prepare(
@@ -151,7 +191,9 @@ export async function handleAppRoutes(path, method, request, env, session) {
 
     return json({
       ok: true,
+      unchanged: false,
       serverTime: now,
+      lastModified: Math.max(lastModified, 1),
       today,
       storageUsedBytes: Number(storageRow?.total_bytes || 0),
       storageLimitMb: Number(session.storage_limit_mb || 500),
@@ -457,7 +499,129 @@ export async function handleAppRoutes(path, method, request, env, session) {
     });
   }
 
-  // POST /api/app/clients — Collector always creates assigned to self
+  // Helper: find duplicate client by normalized DNI or phone strictly within session.company_id
+  async function findCompanyClientConflict(rawDni, rawPhone, excludeClientId = null) {
+    const normDni = normalizeDni(rawDni);
+    const normPhone = normalizePhoneDigits(rawPhone);
+    let dniMatch = null;
+    let phoneMatch = null;
+
+    if (normDni.length >= 6) {
+      const rows = await env.DB.prepare(
+        `SELECT c.id, c.dni, c.first_name, c.last_name, c.assigned_collector_id, c.deleted_at,
+                u.full_name AS collector_name, u.username AS collector_username
+         FROM clients c
+         LEFT JOIN users u ON u.id = c.assigned_collector_id AND u.company_id = c.company_id
+         WHERE c.company_id = ? AND c.dni IS NOT NULL AND c.dni != ''`
+      )
+        .bind(companyId)
+        .all();
+      for (const r of rows.results || []) {
+        if (excludeClientId && r.id === excludeClientId) continue;
+        if (normalizeDni(r.dni) === normDni) {
+          dniMatch = r;
+          break;
+        }
+      }
+      if (dniMatch) {
+        let blacklistInfo = { is_blacklisted: 0, blacklist_reason: null };
+        try {
+          const bl = await env.DB.prepare('SELECT is_blacklisted, blacklist_reason FROM clients WHERE id = ? AND company_id = ?')
+            .bind(dniMatch.id, companyId)
+            .first();
+          if (bl) blacklistInfo = bl;
+        } catch {}
+        const activeLoanRow = await env.DB.prepare(
+          `SELECT COUNT(*) AS cnt FROM loans WHERE company_id = ? AND client_id = ? AND status = 'activo' AND deleted_at IS NULL`
+        )
+          .bind(companyId, dniMatch.id)
+          .first();
+        dniMatch = {
+          ...dniMatch,
+          is_blacklisted: Number(blacklistInfo.is_blacklisted || 0) === 1,
+          blacklist_reason: blacklistInfo.blacklist_reason || null,
+          has_active_loan: Number(activeLoanRow?.cnt || 0) > 0,
+        };
+      }
+    }
+
+    if (!dniMatch && normPhone.length >= 7) {
+      const pRows = await env.DB.prepare(
+        `SELECT c.id, c.phone, c.assigned_collector_id, u.full_name AS collector_name
+         FROM clients c
+         LEFT JOIN users u ON u.id = c.assigned_collector_id AND u.company_id = c.company_id
+         WHERE c.company_id = ? AND c.deleted_at IS NULL AND c.phone IS NOT NULL AND c.phone != ''`
+      )
+        .bind(companyId)
+        .all();
+      for (const r of pRows.results || []) {
+        if (excludeClientId && r.id === excludeClientId) continue;
+        if (normalizePhoneDigits(r.phone) === normPhone) {
+          phoneMatch = r;
+          break;
+        }
+      }
+    }
+
+    return { dniMatch, phoneMatch };
+  }
+
+  // GET /api/app/clients/check-duplicate?dni=&phone=&excludeId=
+  if (path === '/api/app/clients/check-duplicate' && method === 'GET') {
+    const rawDni = url.searchParams.get('dni') || '';
+    const rawPhone = url.searchParams.get('phone') || '';
+    const excludeId = cleanText(url.searchParams.get('excludeId') || '', 64) || null;
+    const { dniMatch, phoneMatch } = await findCompanyClientConflict(rawDni, rawPhone, excludeId);
+
+    if (dniMatch) {
+      const isOwnRoute = dniMatch.assigned_collector_id === session.user_id;
+      const collectorLabel = dniMatch.collector_name || dniMatch.collector_username || 'otro cobrador';
+      const statusText = dniMatch.is_blacklisted
+        ? 'BLOQUEADO (Lista negra de empresa)'
+        : dniMatch.deleted_at
+          ? 'En papelera de la empresa'
+          : dniMatch.has_active_loan
+            ? 'Con préstamo activo'
+            : 'Registrado sin préstamo activo';
+      return json({
+        ok: true,
+        duplicate: true,
+        dniExists: true,
+        sameCollector: isOwnRoute,
+        conflictType: 'dni',
+        isOwnRoute,
+        isBlacklisted: dniMatch.is_blacklisted,
+        blacklistReason: dniMatch.blacklist_reason,
+        isInTrash: Boolean(dniMatch.deleted_at),
+        hasActiveLoan: dniMatch.has_active_loan,
+        assignedCollectorName: collectorLabel,
+        message: dniMatch.is_blacklisted
+          ? `Cliente bloqueado en la lista negra de tu empresa${dniMatch.blacklist_reason ? ` (${dniMatch.blacklist_reason})` : ''}. No se permite registrarlo.`
+          : isOwnRoute
+            ? `Este DNI ya está registrado en tu propia ruta (${statusText}).`
+            : `Este DNI ya pertenece a tu empresa (asignado a ${collectorLabel} · ${statusText}). No puedes duplicarlo; solicita reasignación al Administrador.`,
+      });
+    }
+
+    if (phoneMatch) {
+      const isOwnRoute = phoneMatch.assigned_collector_id === session.user_id;
+      return json({
+        ok: true,
+        duplicate: false,
+        dniExists: false,
+        phoneWarning: true,
+        phoneMatches: true,
+        assignedCollectorName: phoneMatch.collector_name || 'otro cobrador',
+        message: isOwnRoute
+          ? 'Advertencia: este número de teléfono ya figura en otro cliente de tu ruta.'
+          : `Advertencia antifraude: este teléfono ya figura en otro cliente de tu empresa (ruta de ${phoneMatch.collector_name || 'otro cobrador'}). Verifica el DNI antes de prestar.`,
+      });
+    }
+
+    return json({ ok: true, duplicate: false, dniExists: false, phoneWarning: false, phoneMatches: false });
+  }
+
+  // POST /api/app/clients — Collector always creates assigned to self; strictly prevents duplicate DNI within same company
   if (path === '/api/app/clients' && method === 'POST') {
     const body = await readJson(request);
     const mutationId = cleanText(body.mutationId, 80) || null;
@@ -470,13 +634,40 @@ export async function handleAppRoutes(path, method, request, env, session) {
     const lastName = cleanText(body.lastName, 80);
     if (!firstName || !lastName) return badRequest('Nombres y apellidos son obligatorios.');
 
-    const dni = cleanText(body.dni, 20);
+    const dni = normalizeDni(body.dni);
     const phone = cleanText(body.phone, 24);
     const address = cleanText(body.address, 200);
     const notes = cleanText(body.notes, 500);
     const hasCoords = body.lat !== undefined && body.lng !== undefined && body.lat !== '' && body.lng !== '';
     const lat = hasCoords && isValidCoord(body.lat, body.lng) ? Number(body.lat) : null;
     const lng = hasCoords && isValidCoord(body.lat, body.lng) ? Number(body.lng) : null;
+
+    // Intra-company duplicate DNI check (companies remain 100% isolated from each other)
+    if (dni.length >= 6) {
+      const { dniMatch } = await findCompanyClientConflict(dni, null, null);
+      if (dniMatch) {
+        const collectorLabel = dniMatch.collector_name || dniMatch.collector_username || 'otro cobrador';
+        await logAudit(
+          env,
+          companyId,
+          session.user_id,
+          'INTENTO_CLIENTE_DUPLICADO',
+          `DNI ${dni} (${firstName} ${lastName}) ya pertenece a ruta de ${collectorLabel}${dniMatch.is_blacklisted ? ' [LISTA NEGRA]' : ''}`
+        );
+        return json(
+          {
+            ok: false,
+            code: 'DUPLICATE_CLIENT_DNI',
+            isBlacklisted: dniMatch.is_blacklisted,
+            assignedCollectorName: collectorLabel,
+            error: dniMatch.is_blacklisted
+              ? `Cliente con DNI ${dni} bloqueado en Lista Negra de la empresa.`
+              : `El DNI ${dni} ya existe en tu empresa (ruta de ${collectorLabel}). No pueden compartir ni duplicar clientes; solicita reasignación al Administrador.`,
+          },
+          409
+        );
+      }
+    }
 
     let assignedCollectorId = session.user_id;
     if (session.role === 'admin' && body.assignedCollectorId) {
@@ -513,6 +704,21 @@ export async function handleAppRoutes(path, method, request, env, session) {
     const lastName = body.lastName !== undefined ? cleanText(body.lastName, 80) : existing.last_name;
     if (!firstName || !lastName) return badRequest('Nombres y apellidos no pueden quedar vacíos.');
 
+    const nextDni = body.dni !== undefined ? normalizeDni(body.dni) : existing.dni;
+    if (nextDni && nextDni.length >= 6 && normalizeDni(nextDni) !== normalizeDni(existing.dni)) {
+      const { dniMatch } = await findCompanyClientConflict(nextDni, null, clientId);
+      if (dniMatch) {
+        return json(
+          {
+            ok: false,
+            code: 'DUPLICATE_CLIENT_DNI',
+            error: `El DNI ${nextDni} ya pertenece a otro cliente de tu empresa (${dniMatch.collector_name || 'otra ruta'}).`,
+          },
+          409
+        );
+      }
+    }
+
     let lat = existing.lat;
     let lng = existing.lng;
     if (body.lat !== undefined && body.lng !== undefined) {
@@ -529,7 +735,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
       .bind(
         firstName,
         lastName,
-        body.dni !== undefined ? cleanText(body.dni, 20) : existing.dni,
+        nextDni,
         body.phone !== undefined ? cleanText(body.phone, 24) : existing.phone,
         body.address !== undefined ? cleanText(body.address, 200) : existing.address,
         lat,
@@ -591,28 +797,74 @@ export async function handleAppRoutes(path, method, request, env, session) {
 
     const client = await getAuthorizedClient(env, session, clientId);
     if (!client) return forbidden('Cliente no pertenece a tu empresa o ruta.');
+    if (Number(client.is_blacklisted || 0) === 1) {
+      return forbidden(
+        `No se puede otorgar préstamo: cliente bloqueado en Lista Negra de la empresa${client.blacklist_reason ? ` (${client.blacklist_reason})` : ''}.`
+      );
+    }
+
+    // Check optional collector autonomous loan limit (configured by Admin)
+    let approvalStatus = 'approved';
+    if (session.role === 'collector') {
+      try {
+        const uRow = await env.DB.prepare('SELECT max_auto_loan_amount FROM users WHERE id = ? AND company_id = ?')
+          .bind(session.user_id, companyId)
+          .first();
+        const cap = Number(uRow?.max_auto_loan_amount || 0);
+        if (cap > 0 && principal > cap) {
+          approvalStatus = 'pending';
+        }
+      } catch {}
+    }
 
     const total = roundMoney(principal * (1 + interest / 100));
     const dailyQuota = roundMoney(total / 24);
     const schedule = generate24Schedule(startDate);
     const id = await resolveSafeId(env, 'loans', body.id, 'ln');
 
-    await env.DB.prepare(
-      `INSERT INTO loans (id, company_id, client_id, principal, interest, total, daily_quota, paid_amount, start_date, schedule_json, status, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'activo', ?, ?, ?)`
-    )
-      .bind(id, companyId, clientId, principal, interest, total, dailyQuota, startDate, JSON.stringify(schedule), session.user_id, now, now)
-      .run();
+    try {
+      await env.DB.prepare(
+        `INSERT INTO loans (id, company_id, client_id, principal, interest, total, daily_quota, paid_amount, start_date, schedule_json, status, approval_status, approved_by, approved_at, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'activo', ?, ?, ?, ?, ?, ?)`
+      )
+        .bind(
+          id,
+          companyId,
+          clientId,
+          principal,
+          interest,
+          total,
+          dailyQuota,
+          startDate,
+          JSON.stringify(schedule),
+          approvalStatus,
+          approvalStatus === 'approved' ? session.user_id : null,
+          approvalStatus === 'approved' ? now : null,
+          session.user_id,
+          now,
+          now
+        )
+        .run();
+    } catch {
+      // Fallback for pre-migration DB without approval_status column
+      approvalStatus = 'approved';
+      await env.DB.prepare(
+        `INSERT INTO loans (id, company_id, client_id, principal, interest, total, daily_quota, paid_amount, start_date, schedule_json, status, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'activo', ?, ?, ?)`
+      )
+        .bind(id, companyId, clientId, principal, interest, total, dailyQuota, startDate, JSON.stringify(schedule), session.user_id, now, now)
+        .run();
+    }
 
     await recordMutation(env, companyId, mutationId, 'loan', id);
     await logAudit(
       env,
       companyId,
       session.user_id,
-      'CREAR_PRESTAMO',
-      `${client.first_name} ${client.last_name}: Capital S/${principal.toFixed(2)} + ${interest}% = S/${total.toFixed(2)} (S/${dailyQuota.toFixed(2)}/d)`
+      approvalStatus === 'pending' ? 'PRESTAMO_PENDIENTE_APROBACION' : 'CREAR_PRESTAMO',
+      `${client.first_name} ${client.last_name}: Capital S/${principal.toFixed(2)} + ${interest}% = S/${total.toFixed(2)} (S/${dailyQuota.toFixed(2)}/d)${approvalStatus === 'pending' ? ' [Requiere aprobación Admin]' : ''}`
     );
-    return json({ ok: true, id, total, dailyQuota, schedule }, 201);
+    return json({ ok: true, id, total, dailyQuota, schedule, approvalStatus, requiresApproval: approvalStatus === 'pending' }, 201);
   }
 
   // PATCH / DELETE /api/app/loans/:id
@@ -722,7 +974,9 @@ export async function handleAppRoutes(path, method, request, env, session) {
 
     const clientId = cleanText(body.clientId, 64);
     const loanId = cleanText(body.loanId, 64);
-    const note = cleanText(body.note, 250) || 'Visita sin pago';
+    const reason = cleanText(body.reason, 60) || null;
+    const promiseDate = isValidDateStr(body.promiseDate) ? body.promiseDate : null;
+    const note = cleanText(body.note, 250) || (reason ? `${reason}${promiseDate ? ` (Promesa: ${promiseDate})` : ''}` : 'Visita sin pago');
     const visitDate = isValidDateStr(body.visitDate || body.date) ? (body.visitDate || body.date) : today;
     const visitTime = /^\d{2}:\d{2}$/.test(String(body.visitTime || body.time || ''))
       ? String(body.visitTime || body.time)
@@ -735,18 +989,27 @@ export async function handleAppRoutes(path, method, request, env, session) {
     const visitId = await resolveSafeId(env, 'visits', body.id, 'vis');
     try {
       await env.DB.prepare(
-        `INSERT INTO visits (id, company_id, loan_id, client_id, collector_id, visit_date, visit_time, note, mutation_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO visits (id, company_id, loan_id, client_id, collector_id, visit_date, visit_time, note, reason, promise_date, mutation_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-        .bind(visitId, companyId, loanId, clientId, session.user_id, visitDate, visitTime, note, mutationId, now)
+        .bind(visitId, companyId, loanId, clientId, session.user_id, visitDate, visitTime, note, reason, promiseDate, mutationId, now)
         .run();
       await recordMutation(env, companyId, mutationId, 'visit', visitId);
-    } catch (err) {
-      // Fallback if D1 hasn't run migration_v6_2 visits table yet
-      await logAudit(env, companyId, session.user_id, 'VISITA_SIN_PAGO', `${client.first_name} ${client.last_name}: ${note}`);
-      return json({ ok: true, id: visitId, fallbackAudit: true }, 201);
+    } catch {
+      try {
+        await env.DB.prepare(
+          `INSERT INTO visits (id, company_id, loan_id, client_id, collector_id, visit_date, visit_time, note, mutation_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+          .bind(visitId, companyId, loanId, clientId, session.user_id, visitDate, visitTime, note, mutationId, now)
+          .run();
+        await recordMutation(env, companyId, mutationId, 'visit', visitId);
+      } catch {
+        await logAudit(env, companyId, session.user_id, 'VISITA_SIN_PAGO', `${client.first_name} ${client.last_name}: ${note}`);
+        return json({ ok: true, id: visitId, fallbackAudit: true }, 201);
+      }
     }
-    return json({ ok: true, id: visitId, visitDate, visitTime }, 201);
+    return json({ ok: true, id: visitId, visitDate, visitTime, reason, promiseDate }, 201);
   }
 
   // POST /api/app/payments

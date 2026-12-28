@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS users (
   pin_locked_until INTEGER,
   pin_updated_at INTEGER,
   password_updated_at INTEGER,
+  max_auto_loan_amount REAL,
   created_by TEXT,
   created_at INTEGER NOT NULL,
   FOREIGN KEY (company_id) REFERENCES companies(id)
@@ -56,6 +57,9 @@ CREATE TABLE IF NOT EXISTS clients (
   lat REAL,
   lng REAL,
   notes TEXT,
+  is_blacklisted INTEGER NOT NULL DEFAULT 0,
+  blacklist_reason TEXT,
+  blacklisted_at INTEGER,
   deleted_at INTEGER,
   deleted_by TEXT,
   created_at INTEGER NOT NULL,
@@ -75,6 +79,9 @@ CREATE TABLE IF NOT EXISTS loans (
   start_date TEXT NOT NULL,
   schedule_json TEXT,
   status TEXT NOT NULL DEFAULT 'activo', -- activo | pagado | refinanciado
+  approval_status TEXT NOT NULL DEFAULT 'approved', -- approved | pending | rejected
+  approved_by TEXT,
+  approved_at INTEGER,
   deleted_at INTEGER,
   deleted_by TEXT,
   created_by TEXT NOT NULL,
@@ -169,6 +176,8 @@ CREATE TABLE IF NOT EXISTS visits (
   visit_date TEXT NOT NULL,
   visit_time TEXT NOT NULL,
   note TEXT,
+  reason TEXT,
+  promise_date TEXT,
   mutation_id TEXT,
   created_at INTEGER NOT NULL,
   FOREIGN KEY (company_id) REFERENCES companies(id)
@@ -197,15 +206,20 @@ CREATE TABLE IF NOT EXISTS collector_location_history (
   FOREIGN KEY (user_id) REFERENCES users(id)
 );
 
--- Índices de aislamiento multi-tenant, papelera, rendimiento e idempotencia
+-- Índices de aislamiento multi-tenant, anti-duplicado, papelera, rendimiento e idempotencia
 CREATE INDEX IF NOT EXISTS idx_users_company ON users(company_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_company ON sessions(company_id);
 CREATE INDEX IF NOT EXISTS idx_clients_company ON clients(company_id);
+CREATE INDEX IF NOT EXISTS idx_clients_company_dni ON clients(company_id, dni);
+CREATE INDEX IF NOT EXISTS idx_clients_company_phone ON clients(company_id, phone);
 CREATE INDEX IF NOT EXISTS idx_clients_collector ON clients(company_id, assigned_collector_id);
+CREATE INDEX IF NOT EXISTS idx_clients_comp_col_del ON clients(company_id, assigned_collector_id, deleted_at);
 CREATE INDEX IF NOT EXISTS idx_clients_deleted ON clients(company_id, deleted_at);
 CREATE INDEX IF NOT EXISTS idx_loans_company ON loans(company_id);
 CREATE INDEX IF NOT EXISTS idx_loans_client ON loans(company_id, client_id);
+CREATE INDEX IF NOT EXISTS idx_loans_comp_status_del ON loans(company_id, status, deleted_at);
+CREATE INDEX IF NOT EXISTS idx_loans_comp_approval ON loans(company_id, approval_status);
 CREATE INDEX IF NOT EXISTS idx_loans_deleted ON loans(company_id, deleted_at);
 CREATE INDEX IF NOT EXISTS idx_payments_company_date ON payments(company_id, paid_date);
 CREATE INDEX IF NOT EXISTS idx_payments_collector_date ON payments(company_id, collector_id, paid_date);

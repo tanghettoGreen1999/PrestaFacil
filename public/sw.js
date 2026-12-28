@@ -1,10 +1,11 @@
-const CACHE_NAME = 'prestafacil-saas-v1.0.0.5';
+const CACHE_NAME = 'prestafacil-saas-v1.0.0.6';
 const CDN_CACHE_NAME = 'prestafacil-cdn-v1';
 const MAP_TILE_CACHE = 'prestafacil-map-tiles-v1';
 
 const APP_SHELL = [
   './',
   './index.html',
+  './version.json',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
@@ -75,6 +76,21 @@ self.addEventListener('fetch', (event) => {
 
   // Never intercept Worker API endpoints
   if (url.pathname.startsWith('/api/')) return;
+
+  // 0. version.json & sw.js — Always Network-first so app updater checks authoritative remote version
+  if (url.origin === self.location.origin && (url.pathname.endsWith('/version.json') || url.pathname.endsWith('/sw.js'))) {
+    event.respondWith(
+      fetch(event.request, { cache: 'no-store' })
+        .then((res) => {
+          if (res && res.ok && url.pathname.endsWith('/version.json')) {
+            caches.open(CACHE_NAME).then((c) => c.put('./version.json', res.clone())).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match(event.request, { ignoreSearch: true }).then((h) => h || new Response('{}', { status: 503 })))
+    );
+    return;
+  }
 
   // 1. Offline Map Tiles (CARTO / OSM) — Cache-first
   if (

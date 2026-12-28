@@ -277,6 +277,60 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     const expensesTodayVal = roundMoney(kpis?.expenses_today || 0);
     const netCashTodayVal = roundMoney(collectedTodayVal - disbursedTodayVal - expensesTodayVal);
 
+    // Real profitability estimation from today's payments joined with each loan's interest ratio
+    let interestEarnedToday = 0;
+    let principalRecoveredToday = 0;
+    try {
+      const profRow = await env.DB.prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN l.total > 0 THEN p.amount * ((l.total - l.principal) / l.total) ELSE 0 END), 0) AS int_earned,
+           COALESCE(SUM(CASE WHEN l.total > 0 THEN p.amount * (l.principal / l.total) ELSE p.amount END), 0) AS prin_rec
+         FROM payments p
+         LEFT JOIN loans l ON l.id = p.loan_id AND l.company_id = p.company_id
+         WHERE p.company_id = ? AND p.paid_date = ?`
+      )
+        .bind(companyId, today)
+        .first();
+      interestEarnedToday = roundMoney(profRow?.int_earned || 0);
+      principalRecoveredToday = roundMoney(profRow?.prin_rec || 0);
+    } catch {
+      interestEarnedToday = roundMoney(collectedTodayVal * 0.167);
+      principalRecoveredToday = roundMoney(collectedTodayVal - interestEarnedToday);
+    }
+    const netProfitToday = roundMoney(interestEarnedToday - expensesTodayVal);
+    const weeklyProjectedCollection = roundMoney(Number(kpis?.daily_goal_total || 0) * 6);
+
+    let pendingLoans = [];
+    let blacklistedCount = 0;
+    try {
+      const [pendRes, blRow] = await Promise.all([
+        env.DB.prepare(
+          `SELECT l.id, l.client_id, l.principal, l.interest, l.total, l.daily_quota, l.start_date, l.created_at,
+                  c.first_name || ' ' || c.last_name AS client_name, u.full_name AS collector_name
+           FROM loans l
+           LEFT JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
+           LEFT JOIN users u ON u.id = l.created_by AND u.company_id = l.company_id
+           WHERE l.company_id = ? AND l.approval_status = 'pending' AND l.deleted_at IS NULL
+           ORDER BY l.created_at DESC LIMIT 20`
+        )
+          .bind(companyId)
+          .all(),
+        env.DB.prepare('SELECT COUNT(*) AS cnt FROM clients WHERE company_id = ? AND is_blacklisted = 1 AND deleted_at IS NULL')
+          .bind(companyId)
+          .first(),
+      ]);
+      pendingLoans = pendRes.results || [];
+      blacklistedCount = Number(blRow?.cnt || 0);
+    } catch {}
+
+    if (pendingLoans.length > 0) {
+      alerts.unshift({
+        level: 'warning',
+        title: `${pendingLoans.length} préstamo(s) esperando tu aprobación`,
+        detail: `Superan el límite autónomo del cobrador · Revisa y aprueba aquí.`,
+      });
+    }
+
     return json({
       ok: true,
       today,
@@ -293,11 +347,18 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         cash_today: methodTotals.Efectivo,
         yape_today: methodTotals.Yape,
         plin_today: methodTotals.Plin,
+        interest_earned_today: interestEarnedToday,
+        principal_recovered_today: principalRecoveredToday,
+        net_profit_today: netProfitToday,
+        weekly_projected_collection: weeklyProjectedCollection,
+        blacklisted_count: blacklistedCount,
+        pending_loans_count: pendingLoans.length,
         overdue_loans_count: overdueLoansCount,
         overdue_balance: roundMoney(overdueBalance),
         delinquency_rate: delinquencyRate,
       },
       alerts,
+      pendingLoans,
       severeOverdueClients: severeOverdueClients.slice(0, 20),
       byCollector,
       ranking: byCollector,
@@ -459,6 +520,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       rows = await env.DB.prepare(
         `SELECT u.id, u.username, u.full_name, u.phone, u.status, u.created_at,
                 u.password_updated_at, u.pin_hash, u.pin_attempts, u.pin_locked_until, u.pin_updated_at,
+                u.max_auto_loan_amount,
                 (SELECT COUNT(*) FROM clients c WHERE c.company_id = u.company_id AND c.assigned_collector_id = u.id AND c.deleted_at IS NULL) AS client_count,
                 (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.company_id = u.company_id AND p.collector_id = u.id AND p.paid_date = ?) AS collected_today,
                 (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.company_id = u.company_id AND p.collector_id = u.id AND p.paid_date = ? AND p.method = 'Efectivo') AS cash_today,
@@ -499,6 +561,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       pin_attempts: Number(r.pin_attempts || 0),
       pin_locked_until: r.pin_locked_until || null,
       pin_updated_at: r.pin_updated_at || null,
+      max_auto_loan_amount: r.max_auto_loan_amount != null ? Number(r.max_auto_loan_amount) : null,
       client_count: Number(r.client_count || 0),
       collected_today: roundMoney(r.collected_today || 0),
       cash_today: roundMoney(r.cash_today || 0),
@@ -516,7 +579,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     let col = null;
     try {
       col = await env.DB.prepare(
-        `SELECT id, username, full_name, phone, status, created_at, password_updated_at, pin_hash, pin_attempts, pin_locked_until, pin_updated_at
+        `SELECT id, username, full_name, phone, status, created_at, password_updated_at, max_auto_loan_amount, pin_hash, pin_attempts, pin_locked_until, pin_updated_at
          FROM users WHERE id = ? AND company_id = ? AND role = 'collector'`
       )
         .bind(colId, companyId)
@@ -645,6 +708,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         status: col.status,
         created_at: col.created_at,
         password_updated_at: col.password_updated_at || col.created_at || null,
+        max_auto_loan_amount: col.max_auto_loan_amount != null ? Number(col.max_auto_loan_amount) : null,
         pin_status: computePinStatus(col, now),
         pin_attempts: Number(col.pin_attempts || 0),
         pin_locked_until: col.pin_locked_until || null,
@@ -703,6 +767,11 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     const password = String(body.password || '');
     const fullName = cleanText(body.fullName, 80);
     const phone = cleanText(body.phone || '', 24);
+    const rawCap = body.maxAutoLoanAmount;
+    const maxAutoLoanAmount =
+      rawCap !== undefined && rawCap !== null && String(rawCap).trim() !== '' && Number(rawCap) > 0
+        ? roundMoney(Number(rawCap))
+        : null;
     if (!username || !fullName || password.length < 6) {
       return badRequest('Nombre completo, usuario válido (3-32 chars) y clave (mín. 6) requeridos.');
     }
@@ -727,20 +796,29 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     const hashed = await hashPassword(password);
     try {
       await env.DB.prepare(
-        `INSERT INTO users (id, company_id, username, password_hash, full_name, phone, role, status, password_updated_at, created_by, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'collector', 'active', ?, ?, ?)`
+        `INSERT INTO users (id, company_id, username, password_hash, full_name, phone, role, status, password_updated_at, max_auto_loan_amount, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'collector', 'active', ?, ?, ?, ?)`
       )
-        .bind(id, companyId, username, hashed, fullName, phone || null, now, session.user_id, now)
+        .bind(id, companyId, username, hashed, fullName, phone || null, now, maxAutoLoanAmount, session.user_id, now)
         .run();
     } catch {
-      await env.DB.prepare(
-        `INSERT INTO users (id, company_id, username, password_hash, full_name, role, status, created_by, created_at)
-         VALUES (?, ?, ?, ?, ?, 'collector', 'active', ?, ?)`
-      )
-        .bind(id, companyId, username, hashed, fullName, session.user_id, now)
-        .run();
+      try {
+        await env.DB.prepare(
+          `INSERT INTO users (id, company_id, username, password_hash, full_name, phone, role, status, password_updated_at, created_by, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'collector', 'active', ?, ?, ?)`
+        )
+          .bind(id, companyId, username, hashed, fullName, phone || null, now, session.user_id, now)
+          .run();
+      } catch {
+        await env.DB.prepare(
+          `INSERT INTO users (id, company_id, username, password_hash, full_name, role, status, created_by, created_at)
+           VALUES (?, ?, ?, ?, ?, 'collector', 'active', ?, ?)`
+        )
+          .bind(id, companyId, username, hashed, fullName, session.user_id, now)
+          .run();
+      }
     }
-    await logAudit(env, companyId, session.user_id, 'CREAR_COBRADOR', `Alta de ${fullName} (@${username})`);
+    await logAudit(env, companyId, session.user_id, 'CREAR_COBRADOR', `Alta de ${fullName} (@${username})${maxAutoLoanAmount ? ` · Tope autónomo S/${maxAutoLoanAmount}` : ''}`);
     return json({ ok: true, id }, 201);
   }
 
@@ -760,6 +838,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     const logParts = [];
     let passwordChanged = false;
     let nextPhone = undefined;
+    let nextMaxAutoLoan = undefined;
 
     if (body.newPassword !== undefined && String(body.newPassword).length > 0) {
       const np = String(body.newPassword);
@@ -815,6 +894,19 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       }
     }
 
+    if (body.maxAutoLoanAmount !== undefined) {
+      const rawCap = body.maxAutoLoanAmount;
+      const parsedCap =
+        rawCap === null || String(rawCap).trim() === '' || Number(rawCap) <= 0
+          ? null
+          : roundMoney(Number(rawCap));
+      const curCap = target.max_auto_loan_amount != null ? Number(target.max_auto_loan_amount) : null;
+      if (parsedCap !== curCap) {
+        nextMaxAutoLoan = parsedCap;
+        logParts.push(`tope_prestamo=${parsedCap == null ? 'sin_limite' : 'S/' + parsedCap}`);
+      }
+    }
+
     if (body.username !== undefined) {
       const nextUser = validateUsername(body.username);
       if (!nextUser) {
@@ -854,11 +946,18 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       logParts.push('PIN reseteado');
     }
 
-    if (!stmts.length && nextPhone === undefined) return badRequest('Sin cambios especificados.');
+    if (!stmts.length && nextPhone === undefined && nextMaxAutoLoan === undefined) return badRequest('Sin cambios especificados.');
     if (stmts.length) await env.DB.batch(stmts);
     if (nextPhone !== undefined) {
       try {
         await env.DB.prepare(`UPDATE users SET phone = ? WHERE id = ? AND company_id = ?`).bind(nextPhone, colId, companyId).run();
+      } catch {}
+    }
+    if (nextMaxAutoLoan !== undefined) {
+      try {
+        await env.DB.prepare(`UPDATE users SET max_auto_loan_amount = ? WHERE id = ? AND company_id = ?`)
+          .bind(nextMaxAutoLoan, colId, companyId)
+          .run();
       } catch {}
     }
     if (passwordChanged) {
@@ -1309,6 +1408,96 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         ...SECURITY_HEADERS,
       },
     });
+  }
+
+  // PATCH /api/admin/clients/:id/blacklist — Company-scoped blacklist toggle
+  const blMatch = path.match(/^\/api\/admin\/clients\/([^/]+)\/blacklist$/);
+  if (blMatch && method === 'PATCH') {
+    const clientId = blMatch[1];
+    const cli = await env.DB.prepare(
+      `SELECT id, first_name, last_name, dni FROM clients WHERE id = ? AND company_id = ? AND deleted_at IS NULL`
+    )
+      .bind(clientId, companyId)
+      .first();
+    if (!cli) return notFound('Cliente no encontrado en tu empresa.');
+
+    const body = await readJson(request);
+    const blacklisted = body.blacklisted === true || body.blacklisted === 1;
+    const reason = blacklisted ? cleanText(body.reason || 'Bloqueado por administración', 240) : null;
+    try {
+      await env.DB.prepare(
+        `UPDATE clients SET is_blacklisted = ?, blacklist_reason = ?, blacklisted_at = ?, updated_at = ?
+         WHERE id = ? AND company_id = ?`
+      )
+        .bind(blacklisted ? 1 : 0, reason, blacklisted ? now : null, now, clientId, companyId)
+        .run();
+    } catch {
+      return badRequest('Ejecuta la migración SQL v1.0.0.6 en Cloudflare D1 para activar la Lista Negra.');
+    }
+    await logAudit(
+      env,
+      companyId,
+      session.user_id,
+      blacklisted ? 'LISTA_NEGRA_AGREGAR' : 'LISTA_NEGRA_QUITAR',
+      `${cli.first_name} ${cli.last_name} (DNI ${cli.dni || '—'})${reason ? ' · ' + reason : ''}`
+    );
+    return json({ ok: true, isBlacklisted: blacklisted, blacklistReason: reason });
+  }
+
+  // POST /api/admin/loans/:id/approval — Approve or reject pending collector loans
+  const loanApprMatch = path.match(/^\/api\/admin\/loans\/([^/]+)\/approval$/);
+  if (loanApprMatch && method === 'POST') {
+    const loanId = loanApprMatch[1];
+    let loan = null;
+    try {
+      loan = await env.DB.prepare(
+        `SELECT l.id, l.principal, l.total, l.status, l.approval_status, c.first_name, c.last_name
+         FROM loans l
+         LEFT JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
+         WHERE l.id = ? AND l.company_id = ? AND l.deleted_at IS NULL`
+      )
+        .bind(loanId, companyId)
+        .first();
+    } catch {
+      return badRequest('Ejecuta la migración SQL v1.0.0.6 en Cloudflare D1 para activar aprobaciones.');
+    }
+    if (!loan) return notFound('Préstamo no encontrado en tu empresa.');
+
+    const body = await readJson(request);
+    const decision = body.decision === 'approved' ? 'approved' : body.decision === 'rejected' ? 'rejected' : '';
+    if (!decision) return badRequest('decision debe ser "approved" o "rejected".');
+
+    if (decision === 'approved') {
+      await env.DB.prepare(
+        `UPDATE loans SET approval_status = 'approved', approved_by = ?, approved_at = ?, updated_at = ?
+         WHERE id = ? AND company_id = ?`
+      )
+        .bind(session.user_id, now, now, loanId, companyId)
+        .run();
+      await logAudit(
+        env,
+        companyId,
+        session.user_id,
+        'APROBAR_PRESTAMO',
+        `Aprobado préstamo S/ ${Number(loan.principal).toFixed(2)} de ${loan.first_name || ''} ${loan.last_name || ''}`.trim()
+      );
+      return json({ ok: true, approvalStatus: 'approved' });
+    } else {
+      await env.DB.prepare(
+        `UPDATE loans SET approval_status = 'rejected', approved_by = ?, approved_at = ?, deleted_at = ?, deleted_by = ?, updated_at = ?
+         WHERE id = ? AND company_id = ?`
+      )
+        .bind(session.user_id, now, now, session.user_id, now, loanId, companyId)
+        .run();
+      await logAudit(
+        env,
+        companyId,
+        session.user_id,
+        'RECHAZAR_PRESTAMO',
+        `Rechazado préstamo S/ ${Number(loan.principal).toFixed(2)} de ${loan.first_name || ''} ${loan.last_name || ''}`.trim()
+      );
+      return json({ ok: true, approvalStatus: 'rejected' });
+    }
   }
 
   return notFound('Ruta admin no encontrada');

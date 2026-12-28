@@ -1641,11 +1641,17 @@
       animation: none !important;
     }
 
-    /* En pestaña GPS normal: la cabecera de marca y el mapa quedan fijos; SOLO se desplaza la lista de clientes */
+    /* En pestaña GPS normal: bloquear scroll externo de página (solo 1 scrollbar interno en la lista) y extender detrás del dock flotante */
+    body.tab-mapa-active {
+      overflow: hidden !important;
+      height: 100dvh !important;
+      padding-bottom: 0 !important;
+    }
+
     #tab-mapa:not(.hidden):not(.map-is-expanded) {
       display: flex !important;
       flex-direction: column !important;
-      height: calc(100dvh - 152px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
+      height: calc(100dvh - 68px - env(safe-area-inset-top)) !important;
       overflow: hidden !important;
       gap: 10px !important;
     }
@@ -1680,7 +1686,7 @@
       overflow-y: auto !important;
       -webkit-overflow-scrolling: touch !important;
       overscroll-behavior: contain !important;
-      padding-bottom: 18px !important;
+      padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important;
     }
 
     #map {
@@ -2502,12 +2508,6 @@
         </div>
       </div>
 
-      <!-- Aviso de ruta GPS activa en Web/iOS (en APK Android usa Foreground Service) -->
-      <div id="webGpsRouteNotice" class="hidden flex items-center gap-2 px-3 py-2 rounded-2xl bg-sky-500/10 border border-sky-500/20 text-[11px] text-sky-800 dark:text-sky-200 leading-snug">
-        <i data-lucide="radio" class="w-3.5 h-3.5 text-sky-500 shrink-0"></i>
-        <span><b>Ruta GPS activa (Web/iOS):</b> mantén la app abierta durante tu recorrido. Si pierdes señal, tus puntos se guardan localmente y se sincronizan al reconectar.</span>
-      </div>
-
       <!-- Lista de clientes (queda flotando encima del mapa cuando está ampliado) -->
       <div id="routeSequenceCard" class="space-y-2">
         <div class="space-y-1.5">
@@ -2887,7 +2887,7 @@
                     <i data-lucide="download-cloud" class="w-4 h-4 text-sky-500 shrink-0"></i> Versión y Actualizaciones
                   </p>
                   <div class="flex items-center gap-2 shrink-0">
-                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.5</span>
+                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.6</span>
                     <i id="actChev-appUpdate" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
                   </div>
                 </button>
@@ -3067,7 +3067,7 @@
     </div>
   </div>
 
-  <div id="modalKpiDetail" onclick="if(event.target===this) closeKpiDetail()" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="modalKpiDetail" onclick="if(event.target===this) closeKpiDetail()" class="hidden fixed inset-0 z-[95] bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[82vh] flex flex-col p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-3 shrink-0">
         <h3 class="font-bold text-base text-slate-800 dark:text-slate-100" id="kpiDrawerTitle">Detalle</h3>
@@ -3077,7 +3077,7 @@
     </div>
   </div>
 
-  <div id="modalSyncHistory" onclick="if(event.target===this) closeModal('modalSyncHistory')" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="modalSyncHistory" onclick="if(event.target===this) closeModal('modalSyncHistory')" class="hidden fixed inset-0 z-[95] bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[80vh] flex flex-col p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-3 shrink-0">
         <div>
@@ -3315,15 +3315,16 @@
         <div class="grid grid-cols-2 gap-2.5">
           <div>
             <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">DNI (8 dígitos) *</label>
-            <input type="text" id="cliDni" required maxlength="12" placeholder="45891234"
+            <input type="text" id="cliDni" required maxlength="12" placeholder="45891234" oninput="scheduleClientDuplicateCheck()"
               class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:border-emerald-500 dark:text-white" />
           </div>
           <div>
             <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Celular / WhatsApp *</label>
-            <input type="tel" id="cliPhone" required placeholder="987654321"
+            <input type="tel" id="cliPhone" required placeholder="987654321" oninput="scheduleClientDuplicateCheck()"
               class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:border-emerald-500 dark:text-white" />
           </div>
         </div>
+        <div id="cliDupCheckBanner" class="hidden rounded-2xl px-3 py-2 text-[11px] font-bold leading-snug border"></div>
 
         <div class="grid grid-cols-2 gap-2.5">
           <div>
@@ -3779,10 +3780,22 @@
           <i data-lucide="check-circle" class="w-4 h-4"></i> Confirmar y Registrar Pago
         </button>
 
-        <div class="pt-2 border-t border-slate-100 dark:border-slate-800">
+        <div class="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">Motivo si no paga hoy:</span>
+            <input type="date" id="visitPromiseDateInput" aria-label="Fecha de promesa de pago"
+              class="px-2 py-0.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 outline-none" />
+          </div>
+          <div class="flex flex-wrap gap-1.5" id="visitReasonChipsRow">
+            <button type="button" onclick="selectVisitReasonChip(this, 'No estaba')" class="visit-reason-chip px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-transparent">No estaba</button>
+            <button type="button" onclick="selectVisitReasonChip(this, 'Cerrado')" class="visit-reason-chip px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-transparent">Cerrado</button>
+            <button type="button" onclick="selectVisitReasonChip(this, 'Promesa de pago')" class="visit-reason-chip px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35">Promesa de pago</button>
+            <button type="button" onclick="selectVisitReasonChip(this, 'Sin efectivo')" class="visit-reason-chip px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-transparent">Sin efectivo</button>
+          </div>
+          <input type="hidden" id="selectedVisitReasonInput" value="Promesa de pago" />
           <button type="button" id="noPayVisitSubmitBtn" onclick="registerNoPayVisit(this)"
             class="w-full bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5">
-            <i data-lucide="calendar-x" class="w-3.5 h-3.5"></i> Registrar Visita sin Pago (Promesa mañana)
+            <i data-lucide="calendar-x" class="w-3.5 h-3.5"></i> Registrar Visita sin Pago
           </button>
         </div>
       </div>
@@ -5210,7 +5223,7 @@
       }
 
       try {
-        await pushCloudMutation('set', colName, cloudPayload.id, item, item.mutationId || `mut_${colName}_${cloudPayload.id}`);
+        const res = await pushCloudMutation('set', colName, cloudPayload.id, item, item.mutationId || `mut_${colName}_${cloudPayload.id}`);
         offlineQueue = offlineQueue.filter(x => !(x.colName === colName && x.id === cloudPayload.id));
         saveOfflineQueue();
         if (!offlineQueue.some(x => x.colName === colName)) {
@@ -5220,16 +5233,23 @@
         addSyncLog(`${lbl} sincronizado con Cloudflare D1`, 'ok');
         isCloudConnected = true;
         updateCloudUI(true);
+        if (colName === 'loans' && res?.requiresApproval) {
+          showToast('Préstamo enviado a aprobación del Administrador (supera tu tope autónomo).', 'info');
+        }
+        return { ok: true, res };
       } catch (err) {
-        if (err && (err.status === 400 || err.status === 403)) {
+        if (err && (err.status === 400 || err.status === 403 || err.status === 409)) {
           offlineQueue = offlineQueue.filter(x => !(x.colName === colName && x.id === cloudPayload.id));
           saveOfflineQueue();
           showToast(err.message || `Error guardando ${lbl}`, 'error');
           addSyncLog(`${lbl}: ${err.message}`, 'error');
+          updateCloudUI(isCloudConnected);
+          return { ok: false, rejected: true, status: err.status, error: err.message, data: err.data };
         } else {
           addSyncLog(`${lbl} guardado en cola para subir`, 'offline');
         }
         updateCloudUI(isCloudConnected);
+        return { ok: true, queued: true };
       }
     }
 
@@ -5262,6 +5282,8 @@
 
     let cloudSyncPollTimer = null;
 
+    let lastSyncModifiedEpoch = 0;
+
     async function syncFromCloudflare(showToastOnDone = false) {
       const user = getStoredUser();
       if (!getToken() || !user || user.role === 'superadmin') return false;
@@ -5273,12 +5295,21 @@
         if (offlineQueue.length > 0) {
           await flushOfflineQueue();
         }
+        const canIncremental = !showToastOnDone && lastSyncModifiedEpoch > 0 && offlineQueue.length === 0 && (appData?.clients?.length || appData?.loans?.length);
+        const syncPath = canIncremental ? `/api/app/sync?since=${encodeURIComponent(lastSyncModifiedEpoch)}` : '/api/app/sync';
         const trashPath = user.role === 'admin' ? '/api/admin/trash' : '/api/app/trash';
-        const [syncRes, trashRes] = await Promise.all([
-          cfRequest('/api/app/sync', { timeoutMs: 7000 }),
-          cfRequest(trashPath, { timeoutMs: 7000 }).catch(() => null),
-        ]);
+
+        const syncRes = await cfRequest(syncPath, { timeoutMs: 7000 });
+        if (syncRes && syncRes.unchanged === true) {
+          isCloudConnected = true;
+          lastSyncTimestamp = `${getLocalTodayStr()} ${new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+          updateCloudUI(true);
+          return true;
+        }
+
+        const trashRes = await cfRequest(trashPath, { timeoutMs: 7000 }).catch(() => null);
         const mapped = mapD1SyncToAppData(syncRes, trashRes);
+        if (mapped.lastModified) lastSyncModifiedEpoch = mapped.lastModified;
 
         // Preserve any locally-queued mutations not yet flushed
         const pendingDels = new Set(offlineQueue.filter(q => q.op === 'delete').map(q => `${q.colName}:${q.id}`));
@@ -6555,14 +6586,7 @@
         void mainV.offsetWidth;
         mainV.classList.add('lg-tab-enter');
       }
-      if (document.body.classList.contains('role-admin-mode')) {
-        const nubeSec = document.getElementById('tab-nube');
-        if (nubeSec && !nubeSec.classList.contains('hidden')) {
-          nubeSec.classList.remove('activity-opening', 'activity-closing');
-          nubeSec.classList.add('hidden');
-          currentActiveTab = lastMainTab || 'inicio';
-        }
-      }
+      if (typeof renderMenuActivityHistory === 'function') renderMenuActivityHistory();
       refreshIcons();
     };
 
@@ -6577,20 +6601,35 @@
 
     window.closeActivityView = function() {
       const nubeSec = document.getElementById('tab-nube');
+      const isRoleShell =
+        document.body.classList.contains('role-admin-mode') ||
+        (document.getElementById('superadminOverlay') && !document.getElementById('superadminOverlay').classList.contains('hidden'));
+
+      const finishClose = () => {
+        if (nubeSec) {
+          nubeSec.classList.remove('activity-closing', 'activity-opening');
+          nubeSec.classList.add('hidden');
+        }
+        const mainV = document.getElementById('activityMainView');
+        const setV = document.getElementById('activitySettingsView');
+        if (setV) setV.classList.add('hidden');
+        if (mainV) mainV.classList.remove('hidden');
+        if (isRoleShell) {
+          currentActiveTab = lastMainTab || 'inicio';
+          document.body.classList.remove('tab-mapa-active');
+        } else {
+          switchTab(lastMainTab || 'inicio', false);
+        }
+      };
+
       if (nubeSec && !nubeSec.classList.contains('hidden')) {
         nubeSec.style.transition = '';
         nubeSec.style.transform = '';
         nubeSec.classList.remove('activity-opening');
         nubeSec.classList.add('activity-closing');
-        setTimeout(() => {
-          nubeSec.classList.remove('activity-closing', 'activity-opening');
-          nubeSec.classList.add('hidden');
-          closeActivitySettings();
-          switchTab(lastMainTab || 'inicio', false);
-        }, 250);
+        setTimeout(finishClose, 250);
       } else {
-        closeActivitySettings();
-        switchTab(lastMainTab || 'inicio', false);
+        finishClose();
       }
     };
 
@@ -6733,6 +6772,7 @@
           fabIcon.setAttribute('data-lucide', 'plus');
         }
 
+        document.body.classList.toggle('tab-mapa-active', tabName === 'mapa');
         if (typeof syncMapExpandedBodyClass === 'function') syncMapExpandedBodyClass();
         if (tabName !== 'nube') window.scrollTo(0, 0);
 
@@ -8175,8 +8215,63 @@
       }
     };
 
+    let cliDupCheckTimer = null;
+    let cliDupBlockedDni = false;
+
+    window.scheduleClientDuplicateCheck = function() {
+      const banner = document.getElementById('cliDupCheckBanner');
+      const submitBtn = document.getElementById('clientFormSubmitBtn');
+      const dni = String(document.getElementById('cliDni')?.value || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+      const phone = String(document.getElementById('cliPhone')?.value || '').replace(/\D/g, '');
+      const excludeId = String(document.getElementById('editingClientId')?.value || '').trim();
+
+      cliDupBlockedDni = false;
+      if (submitBtn && submitBtn.dataset.loading !== '1') submitBtn.disabled = false;
+
+      if (dni.length < 6 && phone.length < 7) {
+        if (banner) banner.classList.add('hidden');
+        return;
+      }
+      if (!navigator.onLine || !getToken()) return;
+
+      if (cliDupCheckTimer) clearTimeout(cliDupCheckTimer);
+      cliDupCheckTimer = setTimeout(async () => {
+        try {
+          const qs = new URLSearchParams();
+          if (dni.length >= 6) qs.set('dni', dni);
+          if (phone.length >= 7) qs.set('phone', phone);
+          if (excludeId) qs.set('excludeId', excludeId);
+          const res = await cfRequest(`/api/app/clients/check-duplicate?${qs.toString()}`, { timeoutMs: 5000, skipAuthRedirect: true });
+          if (!banner) return;
+          if (res?.duplicate || res?.dniExists) {
+            cliDupBlockedDni = true;
+            if (submitBtn) submitBtn.disabled = true;
+            banner.className = 'rounded-2xl px-3 py-2 text-[11px] font-bold leading-snug border bg-rose-500/12 border-rose-500/30 text-rose-700 dark:text-rose-300';
+            banner.textContent = res.message || (res.isBlacklisted
+              ? '⛔ Este DNI está en la Lista Negra de la empresa y no puede registrarse.'
+              : '⛔ Este DNI ya está registrado en tu empresa. Solicita a tu Administrador que revise o reasigne al cliente.');
+            banner.classList.remove('hidden');
+          } else if (res?.phoneWarning || res?.phoneMatches) {
+            cliDupBlockedDni = false;
+            if (submitBtn) submitBtn.disabled = false;
+            banner.className = 'rounded-2xl px-3 py-2 text-[11px] font-bold leading-snug border bg-amber-500/12 border-amber-500/30 text-amber-800 dark:text-amber-300';
+            banner.textContent = res.message || '⚠️ Alerta antifraude: este celular coincide con otro cliente registrado en tu empresa. Verifica la identidad antes de prestar.';
+            banner.classList.remove('hidden');
+          } else {
+            cliDupBlockedDni = false;
+            if (submitBtn) submitBtn.disabled = false;
+            banner.classList.add('hidden');
+          }
+        } catch {}
+      }, 420);
+    };
+
     window.saveClientForm = async function(e) {
       e.preventDefault();
+      if (cliDupBlockedDni) {
+        showToast('Este DNI ya está registrado en la empresa.', 'error');
+        return;
+      }
       const submitBtn = document.getElementById('clientFormSubmitBtn');
       if (submitBtn && submitBtn.dataset.loading === '1') return;
 
@@ -8203,14 +8298,20 @@
             if (vidFile) {
               await saveClientVideoLocal(editingId, vidFile);
             }
-            const prev = sanitizeForCloud('clients', appData.clients[idx]);
+            const prevOriginal = appData.clients[idx];
+            const prev = sanitizeForCloud('clients', prevOriginal);
             const updated = {
               ...prev,
               dni, firstName, lastName, name, phone, address, lat, lng, photos,
               hasConfirmationVideo: Boolean(vidFile || prev.hasConfirmationVideo)
             };
             appData.clients[idx] = updated;
-            await syncDoc('clients', updated);
+            const syncRes = await syncDoc('clients', updated);
+            if (syncRes && syncRes.rejected) {
+              appData.clients[idx] = prevOriginal;
+              await saveLocal();
+              return;
+            }
             if (vidFile && navigator.onLine && getToken()) {
               uploadMediaToR2(editingId, 'confirmationVideo', vidFile, vidFile.name || 'confirmationVideo.mp4', vidMeta).then(r => {
                 if (r?.id) { updated.videoMediaId = r.id; saveLocal(); }
@@ -8222,6 +8323,7 @@
             isClientFormDirty = false;
             tempConfirmationVideoFile = null;
             tempConfirmationVideoMeta = null;
+            document.getElementById('cliDupCheckBanner')?.classList.add('hidden');
             closeModal('modalClientForm');
             showToast('Datos del cliente actualizados.');
             renderAll();
@@ -8244,7 +8346,12 @@
         };
 
         appData.clients.unshift(newClient);
-        await syncDoc('clients', newClient);
+        const syncRes = await syncDoc('clients', newClient);
+        if (syncRes && syncRes.rejected) {
+          appData.clients = appData.clients.filter(c => c.id !== newClientId);
+          await saveLocal();
+          return;
+        }
         if (newVidFile && navigator.onLine && getToken()) {
           uploadMediaToR2(newClientId, 'confirmationVideo', newVidFile, newVidFile.name || 'confirmationVideo.mp4', newVidMeta).then(r => {
             if (r?.id) { newClient.videoMediaId = r.id; saveLocal(); }
@@ -8256,6 +8363,7 @@
         isClientFormDirty = false;
         tempConfirmationVideoFile = null;
         tempConfirmationVideoMeta = null;
+        document.getElementById('cliDupCheckBanner')?.classList.add('hidden');
         closeModal('modalClientForm');
         e.target.reset();
         showToast('Cliente guardado con su expediente.');
@@ -8652,6 +8760,17 @@
       });
     };
 
+    window.selectVisitReasonChip = function(btnEl, reasonText) {
+      const hidden = document.getElementById('selectedVisitReasonInput');
+      if (hidden) hidden.value = reasonText || 'Promesa de pago';
+      document.querySelectorAll('.visit-reason-chip').forEach((b) => {
+        const active = b === btnEl;
+        b.className = active
+          ? 'visit-reason-chip px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35'
+          : 'visit-reason-chip px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-transparent';
+      });
+    };
+
     window.registerNoPayVisit = async function(btnEl = null) {
       const btn = btnEl || document.getElementById('noPayVisitSubmitBtn');
       if (btn && btn.dataset.loading === '1') return;
@@ -8660,20 +8779,25 @@
       if (!loan) return;
       setButtonLoading(btn, true, 'Guardando visita...');
       try {
-        const note = document.getElementById('payNoteInput').value.trim() || 'No se encontraba / Promesa mañana';
+        const reason = document.getElementById('selectedVisitReasonInput')?.value?.trim() || 'Promesa de pago';
+        const promiseDate = document.getElementById('visitPromiseDateInput')?.value?.trim() || '';
+        const customNote = document.getElementById('payNoteInput').value.trim();
+        const note = customNote || (promiseDate ? `${reason} (promesa: ${promiseDate})` : reason);
         const newVisit = {
           id: 'v_' + Date.now(),
           loanId: loan.id,
           clientId: loan.clientId,
           date: getLocalTodayStr(),
           time: new Date().toTimeString().slice(0, 5),
+          reason,
+          promiseDate,
           note,
           createdAt: Date.now()
         };
         appData.visits.unshift(newVisit);
         await syncDoc('visits', newVisit);
         closeModal('modalConfirmPayment');
-        showToast('Visita sin pago registrada en el historial.', 'info');
+        showToast(`Visita registrada: ${reason}${promiseDate ? ` · ${promiseDate}` : ''}`, 'info');
       } finally {
         setButtonLoading(btn, false);
       }
@@ -8866,6 +8990,31 @@
       }
     };
 
+    window.toggleClientBlacklistFromDetail = async function(clientId) {
+      const c = appData.clients.find(x => x.id === clientId);
+      if (!c) return;
+      const nextVal = !c.isBlacklisted;
+      let reason = '';
+      if (nextVal) {
+        reason = window.prompt('Motivo para agregar a Lista Negra de la empresa (ej. Incumplimiento reiterado):', c.blacklistReason || 'Morosidad reiterada');
+        if (reason === null) return;
+      }
+      try {
+        await cfRequest(`/api/admin/clients/${encodeURIComponent(clientId)}/blacklist`, {
+          method: 'PATCH',
+          body: { blacklisted: nextVal, reason: reason.trim() },
+        });
+        c.isBlacklisted = nextVal;
+        c.blacklistReason = nextVal ? reason.trim() : '';
+        await saveLocal();
+        showToast(nextVal ? 'Cliente agregado a Lista Negra de la empresa.' : 'Cliente removido de Lista Negra.', nextVal ? 'info' : 'ok');
+        openClientDetail(clientId, null, true);
+        if (typeof window.renderAdminCarteraList === 'function') window.renderAdminCarteraList();
+      } catch (err) {
+        showToast(err.message || 'No se pudo actualizar Lista Negra.', 'error');
+      }
+    };
+
     window.openClientDetail = function(clientId, preselectLoanId = null, keepCollapseState = false) {
       const isDifferentClient = selectedClientIdForDetail !== clientId;
       selectedClientIdForDetail = clientId;
@@ -8882,6 +9031,19 @@
         expandedLoanIdInClientModal = null;
       }
 
+      const currentUserRole = getStoredUser()?.role;
+      const isBlacklisted = Boolean(c.isBlacklisted);
+      const blacklistBtnHtml = currentUserRole === 'admin'
+        ? `<button type="button" onclick="toggleClientBlacklistFromDetail('${escapeHTML(c.id)}')" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full border transition active:scale-95 ${
+            isBlacklisted
+              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+              : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/25'
+          }">${isBlacklisted ? 'Quitar de Lista Negra' : 'Lista Negra'}</button>`
+        : '';
+      const blacklistAlertHtml = isBlacklisted
+        ? `<p class="mt-1 px-2.5 py-1 rounded-xl bg-rose-500/12 border border-rose-500/30 text-[10.5px] font-bold text-rose-700 dark:text-rose-300">⛔ Lista Negra de empresa${c.blacklistReason ? `: ${escapeHTML(c.blacklistReason)}` : ''}</p>`
+        : '';
+
       document.getElementById('detAvatar').src = safeImageSrc(c.photos?.photoProfile);
       document.getElementById('detName').textContent = fullName;
       document.getElementById('detMeta').innerHTML = `
@@ -8891,7 +9053,11 @@
           <span><b>Cel:</b> ${escapeHTML(c.phone || '—')}</span>
         </p>
         <p class="break-words"><b>Dir:</b> ${escapeHTML(c.address || 'Sin dirección')}</p>
-        <div class="pt-0.5"><span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${getClientScore(c.id).color}">${escapeHTML(getClientScore(c.id).label)}</span></div>
+        <div class="pt-0.5 flex flex-wrap items-center gap-1.5">
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${getClientScore(c.id).color}">${escapeHTML(getClientScore(c.id).label)}</span>
+          ${blacklistBtnHtml}
+        </div>
+        ${blacklistAlertHtml}
       `;
 
       const detCallBtn = document.getElementById('detCallBtn');
@@ -8901,8 +9067,8 @@
       const primaryActiveLoan = clientLoans.find(l => l.status === 'activo');
       const primaryBtn = document.getElementById('detPrimaryCtaBtn');
       const primaryLbl = document.getElementById('detPrimaryCtaLabel');
-      if (primaryActiveLoan) {
-        primaryCtaActiveLoanId = primaryActiveLoan.id;
+      if (primaryActiveLoan || isBlacklisted) {
+        primaryCtaActiveLoanId = primaryActiveLoan ? primaryActiveLoan.id : null;
         if (primaryBtn) primaryBtn.classList.add('hidden');
       } else {
         primaryCtaActiveLoanId = null;
@@ -11433,11 +11599,37 @@
       win.document.close();
     };
 
-    /* ==================== ACTUALIZAR APLICACIÓN (VERIFICACIÓN REAL SIN SALTAR A INICIO) ==================== */
-    const APP_VERSION = 'v1.0.0.5';
+    /* ==================== ACTUALIZAR APLICACIÓN (VERIFICACIÓN REAL POR SEMVER SIN FALSOS POSITIVOS) ==================== */
+    const APP_VERSION = 'v1.0.0.6';
     let pendingRemoteVersion = null;
 
+    function compareSemverVersions(a, b) {
+      const pa = String(a || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+      const pb = String(b || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+      const len = Math.max(pa.length, pb.length);
+      for (let i = 0; i < len; i++) {
+        const va = pa[i] || 0;
+        const vb = pb[i] || 0;
+        if (va > vb) return 1;
+        if (va < vb) return -1;
+      }
+      return 0;
+    }
+
     const APP_CHANGELOG = [
+      {
+        version: 'v1.0.0.6',
+        date: '28 Dic 2026',
+        title: 'Prestafácil SaaS v1.0.0.6 — Anti-duplicados por Empresa, GPS Corregido, KPIs Flotantes, Rentabilidad y Actualizador Real',
+        items: [
+          'Actualizador corregido con version.json y comparación semver real: nunca vuelve a pedir actualizar si ya tienes la última versión y conserva tus mapas offline al actualizar.',
+          'Protección estricta anti-duplicados por empresa (DNI único por compañía con aviso antifraude por teléfono, manteniendo aislamiento total entre distintas empresas).',
+          'GPS Cobrador corregido: sin doble scrollbar, sin franja negra sobre el dock y sin banner informativo molesto.',
+          'En Vivo Empresa corregido: inicia centrado en tu ciudad/equipo (nunca en África), con botón Mi ubicación GPS en tiempo real y capa opcional de Clientes.',
+          'Identidad y gestos unificados: dock de Empresa con lente deslizable táctil, botón Sinc. OK con historial de sincronización, Actividad + Configuración unificados en Cobrador, Empresa y Superadmin, y ciudad de mapas offline editable por cada usuario.',
+          'Cartera Empresa simplificada (sin desorden de chips de cobradores), KPIs flotantes con animación spring, Rentabilidad real (capital vs. interés ganado), Score de puntualidad (A+/B/C), Lista Negra por empresa, tope autónomo de préstamos con aprobación en 1 toque y motivos de visita / promesas de pago.'
+        ]
+      },
       {
         version: 'v1.0.0.5',
         date: '28 Dic 2026',
@@ -11608,45 +11800,55 @@
       }
       if (btnEl) setButtonLoading(btnEl, true, 'Buscando...');
       try {
-        let foundNew = false;
-        let remoteVer = APP_VERSION;
+        let remoteVer = null;
 
-        if ('serviceWorker' in navigator) {
-          const regs = await navigator.serviceWorker.getRegistrations();
-          for (const reg of regs) {
-            try {
-              await reg.update();
-              if (reg.waiting || reg.installing) foundNew = true;
-            } catch (e) {}
-          }
-        }
-
+        // 1. Fuente autoritativa: ./version.json sin caché
         try {
-          const res = await fetch(`./sw.js?t=${Date.now()}`, { cache: 'no-store' });
-          if (res.ok) {
-            const text = await res.text();
-            const match = text.match(/prestafacil-cache-(v[\d.]+)/);
-            if (match && match[1]) {
-              remoteVer = match[1];
-              if (remoteVer !== APP_VERSION) foundNew = true;
+          const vRes = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' });
+          if (vRes.ok) {
+            const vData = await vRes.json().catch(() => null);
+            if (vData && typeof vData.version === 'string' && vData.version.trim()) {
+              remoteVer = vData.version.trim();
             }
           }
         } catch (e) {}
 
+        // 2. Respaldo: leer CACHE_NAME en ./sw.js con regex real (prestafacil-saas-vX.Y.Z)
+        if (!remoteVer) {
+          try {
+            const res = await fetch(`./sw.js?t=${Date.now()}`, { cache: 'no-store' });
+            if (res.ok) {
+              const text = await res.text();
+              const match = text.match(/prestafacil-saas-(v[\d.]+)/);
+              if (match && match[1]) {
+                remoteVer = match[1];
+              }
+            }
+          } catch (e) {}
+        }
+
+        const foundNew = Boolean(remoteVer && compareSemverVersions(remoteVer, APP_VERSION) > 0);
         const statusTxt = document.getElementById('appUpdateStatusText');
         const applyBtn = document.getElementById('applyAppUpdateBtn');
         const applyLbl = document.getElementById('applyAppUpdateLabel');
 
         if (foundNew) {
           pendingRemoteVersion = remoteVer;
+          if ('serviceWorker' in navigator) {
+            const regs = await navigator.serviceWorker.getRegistrations().catch(() => []);
+            for (const reg of regs) {
+              try { await reg.update(); } catch (e) {}
+            }
+          }
           if (statusTxt) statusTxt.textContent = `Hay una nueva versión disponible (${remoteVer}). Toca el botón verde para instalarla.`;
           if (applyLbl) applyLbl.textContent = `Actualizar a ${remoteVer} ahora`;
           if (applyBtn) applyBtn.classList.remove('hidden');
           showToast(`Nueva actualización disponible (${remoteVer})`, 'success');
         } else {
+          pendingRemoteVersion = null;
           if (statusTxt) statusTxt.textContent = `Tu aplicación está al día (${APP_VERSION}). No hay actualizaciones pendientes.`;
           if (applyBtn) applyBtn.classList.add('hidden');
-          showToast(`Ya tienes la última actualización (${APP_VERSION})`, 'info');
+          showToast(`Ya tienes la última versión (${APP_VERSION})`, 'info');
         }
       } finally {
         if (btnEl) setButtonLoading(btnEl, false);
@@ -11654,11 +11856,17 @@
     };
 
     window.applyPendingAppUpdate = async function(btnEl = null) {
+      if (!pendingRemoteVersion || compareSemverVersions(pendingRemoteVersion, APP_VERSION) <= 0) {
+        showToast(`Ya tienes la última versión (${APP_VERSION}).`, 'info');
+        document.getElementById('applyAppUpdateBtn')?.classList.add('hidden');
+        return;
+      }
       if (btnEl) setButtonLoading(btnEl, true, 'Instalando...');
       try {
         if ('caches' in window) {
           const keys = await caches.keys();
-          await Promise.all(keys.map(k => caches.delete(k)));
+          // Preservar mapas offline descargados por el usuario!
+          await Promise.all(keys.filter(k => k !== 'prestafacil-map-tiles-v1').map(k => caches.delete(k)));
         }
         if ('serviceWorker' in navigator) {
           const regs = await navigator.serviceWorker.getRegistrations();
@@ -11666,7 +11874,7 @@
             try { await reg.update(); } catch (e) {}
           }
         }
-        showToast(`Actualizando a ${pendingRemoteVersion || 'nueva versión'}...`, 'success');
+        showToast(`Actualizando a ${pendingRemoteVersion}...`, 'success');
         setTimeout(() => window.location.reload(), 650);
       } catch (e) {
         if (btnEl) setButtonLoading(btnEl, false);
@@ -12622,14 +12830,11 @@
       }
       startCloudAutoSyncLoop();
 
-      const webNotice = document.getElementById('webGpsRouteNotice');
       if (user.role === 'admin') {
         stopCollectorGpsHeartbeat();
-        if (webNotice) webNotice.classList.add('hidden');
         await enterAdminEmpresaMode();
       } else {
         exitAdminEmpresaMode();
-        if (webNotice) webNotice.classList.toggle('hidden', platform.isNativeAndroid());
         startCollectorGpsHeartbeat(() => lastUserCoords);
         if (navigator.onLine) {
           setTimeout(() => {
@@ -12638,7 +12843,7 @@
         }
       }
 
-      if (navigator.onLine && user.companyId) {
+      if (navigator.onLine && user.role !== 'superadmin') {
         setTimeout(() => {
           storage.maybeTriggerInitialCityDownload(user, (msg) => showToast(msg, 'info')).catch(() => {});
         }, 1800);
