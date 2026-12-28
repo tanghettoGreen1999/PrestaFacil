@@ -1,5 +1,6 @@
 /**
- * D1 Database helpers: sessions, multi-tenant guards, Peru dates, 24-day schedule, audit & idempotency
+ * D1 Database helpers: sessions, multi-tenant guards, Peru dates, 24-day schedule,
+ * PIN status computation, audit logging & idempotency
  */
 
 import { makeId, sha256Hex, toHex, extractToken, SESSION_TTL_MS } from './crypto.js';
@@ -32,6 +33,12 @@ export function generate24Schedule(startDateStr) {
   return schedule;
 }
 
+export function computePinStatus(userRow, now = Date.now()) {
+  if (!userRow || !userRow.pin_hash) return 'none';
+  if (userRow.pin_locked_until && Number(userRow.pin_locked_until) > now) return 'locked';
+  return 'active';
+}
+
 export async function getSession(request, env) {
   const token = extractToken(request);
   if (!token) return null;
@@ -39,6 +46,7 @@ export async function getSession(request, env) {
   const row = await env.DB.prepare(
     `SELECT s.token_hash, s.user_id, s.company_id, s.role, s.expires_at,
             u.username, u.full_name, u.status AS user_status,
+            u.password_hash, u.pin_hash, u.pin_attempts, u.pin_locked_until, u.pin_updated_at,
             c.name AS company_name, c.status AS company_status,
             c.max_collectors, c.storage_limit_mb
      FROM sessions s
@@ -96,9 +104,7 @@ export async function ensureMutationsTable(env) {
       )`
     ).run();
     mutationsTableReady = true;
-  } catch {
-    // Ignore if D1 read-only or already handled
-  }
+  } catch {}
 }
 
 export async function checkMutation(env, companyId, mutationId) {
@@ -121,9 +127,7 @@ export async function recordMutation(env, companyId, mutationId, entityType, ent
       `INSERT OR IGNORE INTO mutations (company_id, mutation_id, entity_type, entity_id, created_at)
        VALUES (?, ?, ?, ?, ?)`
     ).bind(companyId, mutationId, entityType, entityId, Date.now()).run();
-  } catch {
-    // Non-fatal
-  }
+  } catch {}
 }
 
 /**

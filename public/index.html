@@ -20,6 +20,43 @@
   <div id="toastBox" role="status" aria-live="polite"></div>
   <div id="printReportArea" aria-hidden="true"></div>
 
+  <!-- ==================== 4-DIGIT PIN / BIOMETRY LOCK SCREEN ==================== -->
+  <div id="lockScreen" class="lock-screen hidden" role="dialog" aria-modal="true" aria-label="Pantalla bloqueada">
+    <div class="lock-header">
+      <div id="lockAvatar" class="lock-avatar">PF</div>
+      <h2 id="lockUserName" style="margin-top:6px;">Usuario</h2>
+      <p id="lockCompanyName" class="xs muted">Prestafácil SaaS</p>
+      <div id="lockPinDots" class="pin-dots" aria-hidden="true">
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+      </div>
+      <p id="lockStatusMsg" class="xs muted" style="margin-top:8px; min-height:18px;">Ingresa tu PIN de 4 dígitos</p>
+    </div>
+
+    <div id="lockKeypad" class="pin-keypad">
+      <button type="button" class="pin-key num" data-pin-digit="1">1</button>
+      <button type="button" class="pin-key num" data-pin-digit="2">2</button>
+      <button type="button" class="pin-key num" data-pin-digit="3">3</button>
+      <button type="button" class="pin-key num" data-pin-digit="4">4</button>
+      <button type="button" class="pin-key num" data-pin-digit="5">5</button>
+      <button type="button" class="pin-key num" data-pin-digit="6">6</button>
+      <button type="button" class="pin-key num" data-pin-digit="7">7</button>
+      <button type="button" class="pin-key num" data-pin-digit="8">8</button>
+      <button type="button" class="pin-key num" data-pin-digit="9">9</button>
+      <button type="button" id="lockBioBtn" class="pin-key ghost invisible" aria-label="Desbloquear con biometría">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" style="width:26px;height:26px;"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg>
+      </button>
+      <button type="button" class="pin-key num" data-pin-digit="0">0</button>
+      <button type="button" id="lockDelBtn" class="pin-key ghost" aria-label="Borrar dígito">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" style="width:24px;height:24px;"><path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><line x1="18" y1="9" x2="12" y2="15"/><line x1="12" y1="9" x2="18" y2="15"/></svg>
+      </button>
+    </div>
+
+    <button type="button" id="lockUsePasswordBtn" class="btn-ghost btn-sm">Cambiar cuenta o usar contraseña</button>
+  </div>
+
   <!-- ==================== LOGIN ==================== -->
   <main id="view-login" class="login-screen">
     <form id="loginForm" class="login-card">
@@ -45,7 +82,10 @@
 
       <div class="row-between" style="margin-top:18px; padding-top:14px; border-top:1px solid var(--border-card);">
         <span class="xs subtle">Cloudflare D1 · R2 Privado</span>
-        <button type="button" class="btn-ghost btn-sm" data-theme-toggle>Tema OLED</button>
+        <button type="button" class="btn-ghost btn-sm" data-theme-toggle>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          <span>OLED</span>
+        </button>
       </div>
     </form>
   </main>
@@ -62,8 +102,7 @@
           </div>
         </div>
         <div class="header-actions">
-          <button type="button" class="btn-secondary btn-icon" data-theme-toggle aria-label="Cambiar tema">🌗</button>
-          <button type="button" class="btn-secondary btn-sm" data-logout>Salir</button>
+          <button type="button" class="profile-avatar-btn" data-open-profile data-profile-avatar aria-label="Menú de perfil">SU</button>
         </div>
       </header>
 
@@ -134,8 +173,7 @@
           </div>
         </div>
         <div class="header-actions">
-          <button type="button" class="btn-secondary btn-icon" data-theme-toggle aria-label="Cambiar tema">🌗</button>
-          <button type="button" class="btn-secondary btn-sm" data-logout>Salir</button>
+          <button type="button" class="profile-avatar-btn" data-open-profile data-profile-avatar aria-label="Menú de perfil y configuración">AD</button>
         </div>
       </header>
 
@@ -228,10 +266,11 @@
       <!-- TAB: AUDITORÍA -->
       <div id="admin-tab-auditoria" data-panel="admin" class="hidden">
         <div class="row-between" style="margin-bottom:12px;">
-          <h3>Exportación y reportes</h3>
-          <div class="row">
-            <button type="button" class="btn-secondary btn-sm" id="btnAdminExportCsv">Exportar CSV</button>
-            <button type="button" class="btn-primary btn-sm" id="btnAdminExportPdf">Exportar PDF</button>
+          <h3>Reportes y migración</h3>
+          <div class="row" style="flex-wrap:wrap;">
+            <button type="button" class="btn-secondary btn-sm" id="btnOpenJsonImport">Importar .json</button>
+            <button type="button" class="btn-secondary btn-sm" id="btnAdminExportCsv">CSV</button>
+            <button type="button" class="btn-primary btn-sm" id="btnAdminExportPdf">PDF</button>
           </div>
         </div>
 
@@ -259,10 +298,11 @@
             <option value="GASTO_OPERATIVO">Gastos</option>
             <option value="REASIGNAR_RUTA">Reasignación</option>
             <option value="REASIGNAR_RUTA_MASIVA">Reasignación masiva</option>
+            <option value="RESETEAR_PIN">Reseteo de PIN</option>
+            <option value="IMPORTAR_RESPALDO_JSON">Importación JSON</option>
+            <option value="RESTAURAR_PAPELERA">Restauración</option>
             <option value="ANULAR_PAGO">Anulaciones</option>
             <option value="REFINANCIAR">Refinanciamientos</option>
-            <option value="CREAR_COBRADOR">Alta cobrador</option>
-            <option value="DESACTIVAR_COBRADOR">Baja cobrador</option>
           </select>
         </div>
         <div id="adminAuditList" class="stack-sm"></div>
@@ -308,14 +348,12 @@
         </div>
         <div class="header-actions">
           <button type="button" class="sync-pill" data-sync-trigger><span class="sync-dot"></span>En línea</button>
-          <button type="button" class="btn-secondary btn-icon" data-theme-toggle aria-label="Cambiar tema">🌗</button>
-          <button type="button" class="btn-secondary btn-sm" data-logout>Salir</button>
+          <button type="button" class="profile-avatar-btn" data-open-profile data-profile-avatar aria-label="Menú de perfil y configuración">CO</button>
         </div>
       </header>
 
       <!-- TAB: INICIO -->
       <div id="col-tab-inicio" data-panel="col">
-        <!-- Daily Goal Card (Solid Surface) -->
         <div class="card" style="margin-bottom:12px;">
           <div class="row-between">
             <div>
@@ -336,7 +374,6 @@
           <div class="kpi-tile"><span class="kpi-label">Clientes</span><div id="colKpiClients" class="kpi-val">0</div></div>
         </div>
 
-        <!-- Daily Cash Breakdown + Closure Trigger -->
         <div class="card card-compact" style="margin-bottom:14px;">
           <div class="row-between" style="margin-bottom:8px;">
             <strong class="small">Cierre de caja</strong>
@@ -351,13 +388,13 @@
           </div>
         </div>
 
-        <!-- Inline Quick Search + Voice Mic above Agenda -->
         <div class="search-bar" style="margin-bottom:10px;">
           <input id="colAgendaSearchInput" placeholder="Buscar cliente en la agenda de hoy..." />
-          <button type="button" class="btn-secondary btn-icon voice-btn" id="btnVoiceAgendaSearch" title="Dictado por voz" aria-label="Buscar en agenda por voz">🎤</button>
+          <button type="button" class="btn-secondary btn-icon voice-btn" id="btnVoiceAgendaSearch" title="Dictado por voz" aria-label="Buscar en agenda por voz">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+          </button>
         </div>
 
-        <!-- Agenda Filter Chips with Live Counters -->
         <div class="chip-row" style="margin-bottom:10px;">
           <button type="button" class="chip active" data-cfilter="pendientes"><span>Pendientes</span><span id="chipCnt-pendientes" class="chip-count">0</span></button>
           <button type="button" class="chip" data-cfilter="cercanos"><span>Cercanos GPS</span></button>
@@ -394,7 +431,7 @@
         <div id="colLoansList" class="stack"></div>
       </div>
 
-      <!-- TAB: RUTA GPS -->
+      <!-- TAB: RUTA GPS (UNIFIED SVG CONTROLS + 2D/3D + RECENTER + NEXT STOP) -->
       <div id="col-tab-mapa" data-panel="col" class="hidden">
         <div id="collectorMapShell" class="map-shell">
           <div id="collectorLiveMap" class="map-canvas"></div>
@@ -404,21 +441,43 @@
               <div id="mapNavMeta" class="step-meta num">—</div>
             </div>
             <div class="map-controls">
-              <button type="button" class="map-ctrl-btn" id="btnMapFullscreen" title="Pantalla completa" aria-label="Pantalla completa">⛶</button>
-              <button type="button" class="map-ctrl-btn" id="btnMapCompass" title="Brújula GPS" aria-label="Brújula">
-                <span id="mapCompassArrow" class="map-compass-arrow">🧭</span>
+              <button type="button" class="map-ctrl-btn" id="btnMapFullscreen" title="Pantalla completa" aria-label="Pantalla completa">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
               </button>
-              <button type="button" class="map-ctrl-btn" id="btnMapWake" title="Mantener pantalla encendida" aria-label="Wake Lock">☀</button>
-              <button type="button" class="map-ctrl-btn active" id="btnMapVoice" title="Guía por voz" aria-label="Guía por voz">🔊</button>
-              <button type="button" class="map-ctrl-btn" id="btnMapRecenter" title="Mi ubicación" aria-label="Centrar GPS">◎</button>
+              <button type="button" class="map-ctrl-btn" id="btnMap3D" title="Alternar 2D / 3D" aria-label="Vista 2D o 3D">
+                <span class="cap" style="font-weight:900;">3D</span>
+              </button>
+              <button type="button" class="map-ctrl-btn" id="btnMapCompass" title="Brújula GPS" aria-label="Brújula">
+                <span id="mapCompassArrow" class="map-compass-arrow">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+                </span>
+              </button>
+              <button type="button" class="map-ctrl-btn" id="btnMapWake" title="Mantener pantalla encendida" aria-label="Wake Lock">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+              </button>
+              <button type="button" class="map-ctrl-btn active" id="btnMapVoice" title="Guía por voz" aria-label="Guía por voz">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              </button>
+              <button type="button" class="map-ctrl-btn" id="btnMapRecenter" title="Mi ubicación" aria-label="Centrar GPS">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/></svg>
+              </button>
             </div>
           </div>
+
+          <button type="button" id="btnMapManualRecenter" class="map-recenter-pill hidden">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" style="width:15px;height:15px;"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+            <span>Centrar</span>
+          </button>
+
           <div class="map-hud-bottom">
             <div id="mapTargetCard" class="map-target-card hidden"></div>
           </div>
         </div>
 
-        <div class="section-header"><h3>Clientes con GPS cercanos</h3></div>
+        <div class="section-header">
+          <h3>Paradas GPS cercanas</h3>
+          <button type="button" class="btn-primary btn-sm" id="btnMapNextStop">Siguiente parada</button>
+        </div>
         <div id="colMapNearbyList" class="stack-sm"></div>
       </div>
 
@@ -426,11 +485,12 @@
       <div id="col-tab-buscar" data-panel="col" class="hidden">
         <div class="search-bar" style="margin-bottom:12px;">
           <input id="universalSearchInput" placeholder="Buscar cliente, DNI, teléfono o nota..." />
-          <button type="button" class="btn-secondary btn-icon voice-btn" id="btnVoiceSearch" title="Dictado por voz" aria-label="Dictado por voz">🎤</button>
+          <button type="button" class="btn-secondary btn-icon voice-btn" id="btnVoiceSearch" title="Dictado por voz" aria-label="Dictado por voz">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+          </button>
         </div>
         <div id="universalSearchResults" class="stack-sm"></div>
 
-        <!-- Integrated Credit Emulator -->
         <div id="emulatorSection" class="card" style="margin-top:18px;">
           <div class="row-between" style="margin-bottom:10px;">
             <div>
@@ -454,7 +514,6 @@
       </div>
     </div>
 
-    <!-- Collector FAB Speed Dial -->
     <div id="fabBackdrop" class="fab-backdrop"></div>
     <div id="collectorFab" class="fab-container">
       <div class="fab-menu">
@@ -468,7 +527,6 @@
       </button>
     </div>
 
-    <!-- Collector Bottom Dock (5 Tabs + 1:1 Draggable Lens) -->
     <nav id="dock-col" class="bottom-dock" role="tablist" aria-label="Navegación Cobrador">
       <div class="dock-lens" aria-hidden="true"></div>
       <button type="button" class="dock-btn active" role="tab" data-dock="col" data-tab="inicio">
@@ -494,9 +552,223 @@
     </nav>
   </section>
 
-  <!-- ==================== BOTTOM SHEETS (LIQUID GLASS + 1:1 DRAG) ==================== -->
+  <!-- ==================== BOTTOM SHEETS ==================== -->
 
-  <!-- 1. 2-Tap Payment Sheet with 3-Column Context Strip -->
+  <!-- PROFILE MENU SHEET (Perfil | Actividad | Papelera | Ajustes) -->
+  <div id="sheetProfile" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
+      <div class="sheet-head">
+        <h3>Mi cuenta</h3>
+        <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetProfile" aria-label="Cerrar">✕</button>
+      </div>
+
+      <div id="profileSegControl" class="seg-control" role="tablist" style="margin-bottom:14px;">
+        <div class="seg-lens" aria-hidden="true"></div>
+        <button type="button" class="seg-btn active" role="tab" data-seg="perfil">Perfil</button>
+        <button type="button" class="seg-btn" role="tab" data-seg="actividad">Actividad</button>
+        <button type="button" class="seg-btn" role="tab" data-seg="papelera">Papelera</button>
+        <button type="button" class="seg-btn" role="tab" data-seg="ajustes">Ajustes</button>
+      </div>
+
+      <!-- Panel: Perfil -->
+      <div id="profPanel-perfil" class="stack">
+        <div class="card card-compact row" style="gap:12px;">
+          <div id="profAvatarLarge" class="dossier-avatar" style="cursor:default;">PF</div>
+          <div style="min-width:0; flex:1;">
+            <strong id="profFullName">—</strong>
+            <p id="profUserMeta" class="xs muted">—</p>
+            <div style="margin-top:4px;"><span id="profRoleBadge" class="badge ok">—</span></div>
+          </div>
+        </div>
+        <div id="profPendingBanner" class="alert-item warning hidden small"></div>
+        <div class="stack-sm">
+          <button type="button" id="btnProfileLockNow" class="btn-secondary btn-full hidden">Bloquear pantalla con PIN</button>
+          <button type="button" id="btnProfForceSync" class="btn-secondary btn-full">Sincronizar datos ahora</button>
+          <button type="button" id="btnProfileLogout" class="btn-danger btn-full">Cerrar sesión</button>
+        </div>
+      </div>
+
+      <!-- Panel: Actividad -->
+      <div id="profPanel-actividad" class="hidden stack">
+        <div class="form-grid">
+          <select id="profActTypeSel">
+            <option value="todos">Todo tipo</option>
+            <option value="pago">Pagos</option>
+            <option value="prestamo">Préstamos</option>
+            <option value="cliente">Clientes</option>
+            <option value="auditoria">Auditoría</option>
+          </select>
+          <div id="profActCollectorWrap" class="hidden">
+            <select id="profActCollectorSel"></select>
+          </div>
+        </div>
+        <div id="profActivityList" class="stack-sm"></div>
+      </div>
+
+      <!-- Panel: Papelera -->
+      <div id="profPanel-papelera" class="hidden stack">
+        <p class="xs muted">Elementos archivados disponibles para recuperación segura (auditado).</p>
+        <div id="profTrashList" class="stack-sm"></div>
+      </div>
+
+      <!-- Panel: Ajustes -->
+      <div id="profPanel-ajustes" class="hidden stack">
+        <div class="card card-compact row-between">
+          <div>
+            <strong class="small">Apariencia</strong>
+            <p class="xs muted">Modo Claro solar o Negro OLED</p>
+          </div>
+          <button type="button" id="btnProfThemeToggle" class="btn-secondary btn-sm">Cambiar</button>
+        </div>
+
+        <div class="card card-compact">
+          <div class="row-between">
+            <strong class="small">Transparencia Liquid Glass</strong>
+            <span id="profGlassVal" class="badge info num">75%</span>
+          </div>
+          <input type="range" id="profGlassSlider" min="0" max="100" step="5" value="75" style="margin-top:6px;" />
+          <div class="row-between cap subtle"><span>0% Sólido</span><span>100% Cristal</span></div>
+        </div>
+
+        <div class="card card-compact stack-sm">
+          <div class="row-between">
+            <div>
+              <strong class="small">PIN de 4 dígitos</strong>
+              <p class="xs muted">Desbloqueo rápido con PBKDF2</p>
+            </div>
+            <span id="profPinBadge" class="badge">Sin PIN</span>
+          </div>
+          <div class="row">
+            <button type="button" id="btnProfSetPin" class="btn-primary btn-sm" style="flex:1;">Crear PIN</button>
+            <button type="button" id="btnProfDisablePin" class="btn-danger btn-sm hidden">Desactivar</button>
+          </div>
+        </div>
+
+        <div class="card card-compact row-between">
+          <div style="flex:1;">
+            <strong class="small">Biometría (Face ID / Huella)</strong>
+            <p id="profBioHint" class="xs muted">Verificando compatibilidad...</p>
+          </div>
+          <button type="button" id="btnProfToggleBio" class="btn-secondary btn-sm">Activar</button>
+        </div>
+
+        <div class="card card-compact row-between">
+          <div>
+            <strong class="small">Bloqueo por inactividad</strong>
+            <p class="xs muted">Pide PIN/Biometría automáticamente</p>
+          </div>
+          <select id="profInactivitySelect" style="width:auto; min-width:130px;">
+            <option value="0">Desactivado</option>
+            <option value="1">1 minuto</option>
+            <option value="3">3 minutos</option>
+            <option value="5">5 minutos</option>
+            <option value="10">10 minutos</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ADMIN FICHA DE COBRADOR SHEET -->
+  <div id="sheetCollectorDetail" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
+      <div class="sheet-head">
+        <div>
+          <h3 id="colDetName">Cobrador</h3>
+          <p id="colDetUser" class="xs muted">@usuario</p>
+        </div>
+        <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetCollectorDetail" aria-label="Cerrar">✕</button>
+      </div>
+
+      <div id="colDetBadges" class="row" style="margin-bottom:10px; gap:6px;"></div>
+
+      <!-- Today Summary -->
+      <div class="pay-summary-strip">
+        <div><span class="cap muted">Cobrado hoy</span><div id="colDetToday" class="small num text-accent" style="font-weight:900;">S/ 0.00</div></div>
+        <div><span class="cap muted">Meta ruta</span><div id="colDetGoal" class="small num" style="font-weight:900;">S/ 0.00</div></div>
+        <div><span class="cap muted">Efectividad</span><div id="colDetEff" class="small num" style="font-weight:900;">0%</div></div>
+      </div>
+      <div class="row-between xs muted num" style="margin-bottom:12px;">
+        <span id="colDetPaymentsCnt">0 pagos</span>
+        <span>Ef <b id="colDetEf">S/ 0</b> · Yp <b id="colDetYa">S/ 0</b> · Pl <b id="colDetPl">S/ 0</b></span>
+      </div>
+
+      <!-- Security & Account Controls -->
+      <div class="row" style="margin-bottom:10px; flex-wrap:wrap; gap:6px;">
+        <button type="button" id="colDetResetPinBtn" class="btn-warning btn-sm">Resetear PIN</button>
+        <button type="button" id="colDetChangePassBtn" class="btn-secondary btn-sm">Cambiar clave</button>
+        <button type="button" id="colDetToggleStatusBtn" class="btn-danger btn-sm">Desactivar</button>
+      </div>
+
+      <!-- GPS Card -->
+      <div class="card card-compact row-between" style="margin-bottom:10px;">
+        <div id="colDetGpsInfo" style="flex:1;"></div>
+        <button type="button" id="colDetFocusMapBtn" class="btn-info btn-sm">Ver en Mapa</button>
+      </div>
+
+      <!-- Quick Admin Operations -->
+      <div class="row" style="margin-bottom:12px; gap:8px;">
+        <button type="button" id="colDetClosureBtn" class="btn-primary btn-sm" style="flex:1;">Cuadrar caja</button>
+        <button type="button" id="colDetTransferBtn" class="btn-secondary btn-sm" style="flex:1;">Reasignar ruta</button>
+      </div>
+
+      <!-- Subtabs: Clientes | Pagos | Auditoría -->
+      <div id="colDetSeg" class="seg-control" role="tablist" style="margin-bottom:10px;">
+        <div class="seg-lens" aria-hidden="true"></div>
+        <button type="button" class="seg-btn active" role="tab" data-seg="clientes">Clientes</button>
+        <button type="button" class="seg-btn" role="tab" data-seg="pagos">Pagos</button>
+        <button type="button" class="seg-btn" role="tab" data-seg="auditoria">Auditoría</button>
+      </div>
+
+      <div id="colDetPanel-clientes">
+        <div class="chip-row" style="margin-bottom:8px;">
+          <button type="button" class="chip active" data-coldet-filter="todos">Todos</button>
+          <button type="button" class="chip" data-coldet-filter="al_dia">Al día</button>
+          <button type="button" class="chip chip-danger" data-coldet-filter="mora">Mora</button>
+          <button type="button" class="chip" data-coldet-filter="pagado">Pagado</button>
+        </div>
+        <div id="colDetClientsList" class="stack-sm"></div>
+      </div>
+
+      <div id="colDetPanel-pagos" class="hidden">
+        <div id="colDetPaysList" class="stack-sm"></div>
+      </div>
+
+      <div id="colDetPanel-auditoria" class="hidden">
+        <div id="colDetAuditsList" class="stack-sm"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ADMIN SECURE JSON BACKUP IMPORTER SHEET -->
+  <div id="sheetJsonImport" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
+      <div class="sheet-head">
+        <div>
+          <h3>Importar respaldo .json</h3>
+          <p class="xs muted">Migración idempotente · Solo Administrador</p>
+        </div>
+        <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetJsonImport" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="stack" style="gap:12px;">
+        <div class="field">
+          <label for="importFileInput">1. Selecciona el archivo de respaldo (.json)</label>
+          <input id="importFileInput" type="file" accept=".json,application/json" />
+        </div>
+        <div class="field">
+          <label for="importTargetCollector">Asignar clientes importados a cobrador (opcional)</label>
+          <select id="importTargetCollector"></select>
+        </div>
+        <div id="importPreviewBox" class="card card-compact hidden"></div>
+        <button type="button" id="btnImportCommit" class="btn-primary btn-full" disabled>2. Confirmar importación idempotente</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1. 2-Tap Payment Sheet -->
   <div id="sheetPay" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet-panel">
       <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
@@ -509,18 +781,9 @@
       </div>
 
       <div class="pay-summary-strip">
-        <div>
-          <span class="cap muted">Cuota N°</span>
-          <div id="paySumQuotaNum" class="small num" style="font-weight:900;">1 / 24</div>
-        </div>
-        <div>
-          <span class="cap muted">Cuota diaria</span>
-          <div id="paySumDaily" class="small num" style="font-weight:900;">S/ 0.00</div>
-        </div>
-        <div>
-          <span class="cap muted">Saldo</span>
-          <div id="paySumRemaining" class="small num text-danger" style="font-weight:900;">S/ 0.00</div>
-        </div>
+        <div><span class="cap muted">Cuota N°</span><div id="paySumQuotaNum" class="small num" style="font-weight:900;">1 / 24</div></div>
+        <div><span class="cap muted">Cuota diaria</span><div id="paySumDaily" class="small num" style="font-weight:900;">S/ 0.00</div></div>
+        <div><span class="cap muted">Saldo</span><div id="paySumRemaining" class="small num text-danger" style="font-weight:900;">S/ 0.00</div></div>
       </div>
       <div class="progress-track" style="height:6px; margin-bottom:10px;">
         <div id="paySumBar" class="progress-fill" style="width:0%"></div>
@@ -566,7 +829,7 @@
     </div>
   </div>
 
-  <!-- 3. iOS Contact Card Client Dossier (Segmented: Préstamos | Expediente R2 | Historial) -->
+  <!-- 3. iOS Contact Card Client Dossier -->
   <div id="sheetClientDossier" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet-panel">
       <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
@@ -609,9 +872,9 @@
 
       <div class="row-between" style="margin-bottom:10px;">
         <span id="dosGpsBadge" class="badge info num">Sin GPS</span>
+        <button type="button" id="dosTrashClientBtn" class="btn-ghost btn-sm text-danger">Mover a papelera</button>
       </div>
 
-      <!-- 3-Way iOS Segmented Control -->
       <div id="dosSegControl" class="seg-control" role="tablist" style="margin-bottom:12px;">
         <div class="seg-lens" aria-hidden="true"></div>
         <button type="button" class="seg-btn active" role="tab" data-seg="prestamos"><span>Préstamos</span><span id="dosCntLoans" class="seg-count">0</span></button>
@@ -619,13 +882,11 @@
         <button type="button" class="seg-btn" role="tab" data-seg="historial"><span>Historial</span><span id="dosCntHistory" class="seg-count">0</span></button>
       </div>
 
-      <!-- Panel 1: Préstamos & 24-Quota Calendar -->
       <div id="dosPanel-prestamos">
         <p id="dosQuotaHint" class="xs muted">Toca cualquier cuota para ver fecha y puntualidad.</p>
         <div id="dosLoansBox"></div>
       </div>
 
-      <!-- Panel 2: Private R2 Expediente -->
       <div id="dosPanel-expediente" class="hidden">
         <p class="xs muted">Fotos comprimidas automáticamente en Canvas antes de subir a R2 privado.</p>
         <input id="dosHiddenFile" type="file" class="hidden" />
@@ -633,7 +894,6 @@
         <div id="dosVideoBar" class="media-video-bar"></div>
       </div>
 
-      <!-- Panel 3: Paginated History & Client Notes -->
       <div id="dosPanel-historial" class="hidden">
         <div class="stack-sm" style="margin-bottom:14px;">
           <label for="dosNotesInput" class="xs muted" style="font-weight:700;">Notas del cliente</label>
@@ -718,7 +978,7 @@
     </div>
   </div>
 
-  <!-- 7. Collector Cash Closure Summary Sheet (Hoy | Semana | Mes + WhatsApp) -->
+  <!-- 7. Collector Cash Closure Summary Sheet -->
   <div id="sheetCollectorClosure" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet-panel">
       <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
@@ -792,7 +1052,9 @@
           <label for="newColPass">Contraseña (mín. 6) *</label>
           <div class="input-group">
             <input id="newColPass" required minlength="6" placeholder="••••••••" />
-            <button type="button" class="btn-secondary btn-icon" id="btnGenColPass" title="Generar">⚡</button>
+            <button type="button" class="btn-secondary btn-icon" id="btnGenColPass" title="Generar clave" aria-label="Generar clave">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            </button>
           </div>
         </div>
         <button type="submit" id="newColSubmitBtn" class="btn-primary btn-full">Crear cobrador</button>
@@ -836,7 +1098,9 @@
           <label for="supAdminPass">Contraseña inicial (mín. 6) *</label>
           <div class="input-group">
             <input id="supAdminPass" required minlength="6" placeholder="••••••••" />
-            <button type="button" class="btn-secondary btn-icon" id="btnGenSupPass" title="Generar">⚡</button>
+            <button type="button" class="btn-secondary btn-icon" id="btnGenSupPass" title="Generar clave" aria-label="Generar clave">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            </button>
           </div>
         </div>
         <button type="submit" id="supCmpSubmitBtn" class="btn-primary btn-full">Crear empresa</button>
@@ -879,7 +1143,9 @@
           <label for="newAdminPass">Contraseña (mín. 6) *</label>
           <div class="input-group">
             <input id="newAdminPass" required minlength="6" />
-            <button type="button" class="btn-secondary btn-icon" id="btnGenNewAdmPass" title="Generar">⚡</button>
+            <button type="button" class="btn-secondary btn-icon" id="btnGenNewAdmPass" title="Generar clave" aria-label="Generar clave">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            </button>
           </div>
         </div>
         <button type="submit" id="newAdminSubmitBtn" class="btn-primary btn-full">Crear administrador</button>

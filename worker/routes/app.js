@@ -1,6 +1,7 @@
 /**
  * Field Operations routes (/api/app/*) — Collector & Admin
- * Strict company_id isolation + collector route RBAC + idempotency + private R2 media
+ * Strict company_id isolation + STRICT collector route RBAC (only assigned clients)
+ * + Private R2 media guard + Collector Activity & Safe Soft-Delete Trash
  */
 
 import { makeId } from '../lib/crypto.js';
@@ -31,14 +32,16 @@ import {
 } from '../lib/db.js';
 
 /**
- * Checks whether the current user can access a given client row
+ * STRICT multi-tenant + route guard:
+ * - Admin: any non-deleted client within session.company_id
+ * - Collector: ONLY non-deleted clients explicitly assigned to session.user_id
  */
 async function getAuthorizedClient(env, session, clientId) {
-  const client = await env.DB.prepare('SELECT * FROM clients WHERE id = ? AND company_id = ?')
+  const client = await env.DB.prepare('SELECT * FROM clients WHERE id = ? AND company_id = ? AND deleted_at IS NULL')
     .bind(clientId, session.company_id)
     .first();
   if (!client) return null;
-  if (session.role === 'collector' && client.assigned_collector_id && client.assigned_collector_id !== session.user_id) {
+  if (session.role === 'collector' && client.assigned_collector_id !== session.user_id) {
     return null;
   }
   return client;
@@ -53,40 +56,41 @@ export async function handleAppRoutes(path, method, request, env, session) {
   const companyId = session.company_id;
   if (!companyId) return forbidden('Usuario sin empresa asociada.');
   const today = getPeruDateStr();
+  const now = Date.now();
   const url = new URL(request.url);
 
-  // GET /api/app/sync — Offline-first snapshot strictly scoped to company (and collector route)
+  // GET /api/app/sync — Offline-first snapshot strictly scoped to company & collector route
   if (path === '/api/app/sync' && method === 'GET') {
     const isCollector = session.role === 'collector';
     const [clientsRes, loansRes, paymentsRes, mediaRes, storageRow, todayMethodsRes] = await Promise.all([
       isCollector
         ? env.DB.prepare(
             `SELECT * FROM clients
-             WHERE company_id = ? AND (assigned_collector_id = ? OR assigned_collector_id IS NULL)
+             WHERE company_id = ? AND assigned_collector_id = ? AND deleted_at IS NULL
              ORDER BY updated_at DESC`
           )
             .bind(companyId, session.user_id)
             .all()
-        : env.DB.prepare('SELECT * FROM clients WHERE company_id = ? ORDER BY updated_at DESC')
+        : env.DB.prepare('SELECT * FROM clients WHERE company_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC')
             .bind(companyId)
             .all(),
       isCollector
         ? env.DB.prepare(
             `SELECT l.* FROM loans l
              JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
-             WHERE l.company_id = ? AND (c.assigned_collector_id = ? OR c.assigned_collector_id IS NULL)
+             WHERE l.company_id = ? AND c.assigned_collector_id = ? AND l.deleted_at IS NULL AND c.deleted_at IS NULL
              ORDER BY l.created_at DESC`
           )
             .bind(companyId, session.user_id)
             .all()
-        : env.DB.prepare('SELECT * FROM loans WHERE company_id = ? ORDER BY created_at DESC')
+        : env.DB.prepare('SELECT * FROM loans WHERE company_id = ? AND deleted_at IS NULL ORDER BY created_at DESC')
             .bind(companyId)
             .all(),
       isCollector
         ? env.DB.prepare(
             `SELECT p.* FROM payments p
-             LEFT JOIN clients c ON c.id = p.client_id AND c.company_id = p.company_id
-             WHERE p.company_id = ? AND (p.collector_id = ? OR c.assigned_collector_id = ? OR c.assigned_collector_id IS NULL)
+             JOIN clients c ON c.id = p.client_id AND c.company_id = p.company_id
+             WHERE p.company_id = ? AND (p.collector_id = ? OR c.assigned_collector_id = ?) AND c.deleted_at IS NULL
              ORDER BY p.created_at DESC LIMIT 1200`
           )
             .bind(companyId, session.user_id, session.user_id)
@@ -99,7 +103,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
             `SELECT m.id, m.client_id, m.field_name, m.mime_type, m.size_bytes, m.created_at
              FROM media_files m
              JOIN clients c ON c.id = m.client_id AND c.company_id = m.company_id
-             WHERE m.company_id = ? AND (c.assigned_collector_id = ? OR c.assigned_collector_id IS NULL)
+             WHERE m.company_id = ? AND c.assigned_collector_id = ? AND c.deleted_at IS NULL
              ORDER BY m.created_at DESC`
           )
             .bind(companyId, session.user_id)
@@ -125,7 +129,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
 
     return json({
       ok: true,
-      serverTime: Date.now(),
+      serverTime: now,
       today,
       storageUsedBytes: Number(storageRow?.total_bytes || 0),
       storageLimitMb: Number(session.storage_limit_mb || 500),
@@ -135,6 +139,139 @@ export async function handleAppRoutes(path, method, request, env, session) {
       payments: paymentsRes.results || [],
       media: mediaRes.results || [],
     });
+  }
+
+  // GET /api/app/activity — Collector's OWN recent movements ONLY
+  if (path === '/api/app/activity' && method === 'GET') {
+    const typeFilter = cleanText(url.searchParams.get('type') || 'todos', 32);
+    const [paysRes, loansRes, clientsRes] = await Promise.all([
+      env.DB.prepare(
+        `SELECT p.id, p.amount, p.method, p.paid_date, p.paid_time, p.created_at,
+                c.first_name || ' ' || c.last_name AS client_name
+         FROM payments p
+         LEFT JOIN clients c ON c.id = p.client_id AND c.company_id = p.company_id
+         WHERE p.company_id = ? AND p.collector_id = ?
+         ORDER BY p.created_at DESC LIMIT 30`
+      ).bind(companyId, session.user_id).all(),
+      env.DB.prepare(
+        `SELECT l.id, l.principal, l.total, l.status, l.created_at,
+                c.first_name || ' ' || c.last_name AS client_name
+         FROM loans l
+         JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
+         WHERE l.company_id = ? AND l.created_by = ? AND c.assigned_collector_id = ? AND l.deleted_at IS NULL
+         ORDER BY l.created_at DESC LIMIT 20`
+      ).bind(companyId, session.user_id, session.user_id).all(),
+      env.DB.prepare(
+        `SELECT id, first_name || ' ' || last_name AS client_name, dni, created_at
+         FROM clients
+         WHERE company_id = ? AND assigned_collector_id = ? AND deleted_at IS NULL
+         ORDER BY created_at DESC LIMIT 20`
+      ).bind(companyId, session.user_id).all(),
+    ]);
+
+    const items = [];
+    if (typeFilter === 'todos' || typeFilter === 'pago') {
+      for (const p of paysRes.results || []) {
+        items.push({
+          type: 'pago',
+          id: p.id,
+          title: `Cobro S/ ${Number(p.amount).toFixed(2)} (${p.method})`,
+          subtitle: `${p.client_name || 'Cliente'} · ${p.paid_date} ${p.paid_time || ''}`,
+          created_at: p.created_at,
+        });
+      }
+    }
+    if (typeFilter === 'todos' || typeFilter === 'prestamo') {
+      for (const l of loansRes.results || []) {
+        items.push({
+          type: 'prestamo',
+          id: l.id,
+          title: `Préstamo S/ ${Number(l.principal).toFixed(2)}`,
+          subtitle: `${l.client_name || 'Cliente'} · Total S/ ${Number(l.total).toFixed(2)}`,
+          created_at: l.created_at,
+        });
+      }
+    }
+    if (typeFilter === 'todos' || typeFilter === 'cliente') {
+      for (const c of clientsRes.results || []) {
+        items.push({
+          type: 'cliente',
+          id: c.id,
+          title: `Cliente agregado: ${c.client_name}`,
+          subtitle: `DNI ${c.dni || '—'}`,
+          created_at: c.created_at,
+        });
+      }
+    }
+
+    items.sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
+    return json({ ok: true, items: items.slice(0, 40) });
+  }
+
+  // GET /api/app/trash & POST /api/app/trash/restore (Collector sees ONLY own soft-deleted items)
+  if (path === '/api/app/trash' && method === 'GET') {
+    const isCollector = session.role === 'collector';
+    const [clientsRes, loansRes] = await Promise.all([
+      isCollector
+        ? env.DB.prepare(
+            `SELECT id, first_name, last_name, dni, deleted_at FROM clients
+             WHERE company_id = ? AND assigned_collector_id = ? AND deleted_by = ? AND deleted_at IS NOT NULL
+             ORDER BY deleted_at DESC LIMIT 30`
+          ).bind(companyId, session.user_id, session.user_id).all()
+        : env.DB.prepare(
+            `SELECT id, first_name, last_name, dni, deleted_at FROM clients
+             WHERE company_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 50`
+          ).bind(companyId).all(),
+      isCollector
+        ? env.DB.prepare(
+            `SELECT l.id, l.principal, l.total, l.deleted_at, c.first_name || ' ' || c.last_name AS client_name
+             FROM loans l LEFT JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
+             WHERE l.company_id = ? AND l.deleted_by = ? AND l.deleted_at IS NOT NULL
+             ORDER BY l.deleted_at DESC LIMIT 30`
+          ).bind(companyId, session.user_id).all()
+        : env.DB.prepare(
+            `SELECT l.id, l.principal, l.total, l.deleted_at, c.first_name || ' ' || c.last_name AS client_name
+             FROM loans l LEFT JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
+             WHERE l.company_id = ? AND l.deleted_at IS NOT NULL ORDER BY l.deleted_at DESC LIMIT 50`
+          ).bind(companyId).all(),
+    ]);
+    return json({ ok: true, clients: clientsRes.results || [], loans: loansRes.results || [] });
+  }
+
+  if (path === '/api/app/trash/restore' && method === 'POST') {
+    const body = await readJson(request);
+    const entityType = cleanText(body.entityType, 20);
+    const entityId = cleanText(body.entityId, 64);
+    if (!['client', 'loan'].includes(entityType) || !entityId) {
+      return badRequest('entityType y entityId requeridos.');
+    }
+
+    if (entityType === 'client') {
+      const cli = await env.DB.prepare('SELECT * FROM clients WHERE id = ? AND company_id = ? AND deleted_at IS NOT NULL')
+        .bind(entityId, companyId)
+        .first();
+      if (!cli) return notFound('Cliente no encontrado en papelera.');
+      if (session.role === 'collector' && (cli.assigned_collector_id !== session.user_id || cli.deleted_by !== session.user_id)) {
+        return forbidden('No tienes permisos para restaurar este cliente.');
+      }
+      await env.DB.prepare('UPDATE clients SET deleted_at = NULL, deleted_by = NULL, updated_at = ? WHERE id = ? AND company_id = ?')
+        .bind(now, entityId, companyId)
+        .run();
+      await logAudit(env, companyId, session.user_id, 'RESTAURAR_PAPELERA', `Cliente restaurado: ${cli.first_name} ${cli.last_name}`);
+    } else {
+      const ln = await env.DB.prepare('SELECT * FROM loans WHERE id = ? AND company_id = ? AND deleted_at IS NOT NULL')
+        .bind(entityId, companyId)
+        .first();
+      if (!ln) return notFound('Préstamo no encontrado en papelera.');
+      if (session.role === 'collector' && ln.deleted_by !== session.user_id) {
+        return forbidden('No tienes permisos para restaurar este préstamo.');
+      }
+      await env.DB.prepare('UPDATE loans SET deleted_at = NULL, deleted_by = NULL, updated_at = ? WHERE id = ? AND company_id = ?')
+        .bind(now, entityId, companyId)
+        .run();
+      await logAudit(env, companyId, session.user_id, 'RESTAURAR_PAPELERA', `Préstamo restaurado: ${ln.id}`);
+    }
+    return json({ ok: true });
   }
 
   // POST /api/app/location — Live GPS ping
@@ -156,12 +293,12 @@ export async function handleAppRoutes(path, method, request, env, session) {
          accuracy = excluded.accuracy,
          updated_at = excluded.updated_at`
     )
-      .bind(session.user_id, companyId, lat, lng, accuracy, Date.now())
+      .bind(session.user_id, companyId, lat, lng, accuracy, now)
       .run();
     return json({ ok: true });
   }
 
-  // GET /api/app/clients/:id/history — Paginated payment history for client dossier
+  // GET /api/app/clients/:id/history — Paginated payment history
   const cliHistMatch = path.match(/^\/api\/app\/clients\/([^/]+)\/history$/);
   if (cliHistMatch && method === 'GET') {
     const clientId = cliHistMatch[1];
@@ -197,7 +334,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
     });
   }
 
-  // POST /api/app/clients — Create client with mutationId idempotency
+  // POST /api/app/clients — Collector always creates assigned to self
   if (path === '/api/app/clients' && method === 'POST') {
     const body = await readJson(request);
     const mutationId = cleanText(body.mutationId, 80) || null;
@@ -229,7 +366,6 @@ export async function handleAppRoutes(path, method, request, env, session) {
     }
 
     const id = makeId('cli');
-    const now = Date.now();
     await env.DB.prepare(
       `INSERT INTO clients (id, company_id, assigned_collector_id, dni, first_name, last_name, phone, address, lat, lng, notes, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -242,10 +378,10 @@ export async function handleAppRoutes(path, method, request, env, session) {
     return json({ ok: true, id }, 201);
   }
 
-  // PATCH /api/app/clients/:id — Edit client, notes, GPS coords
-  const cliPatchMatch = path.match(/^\/api\/app\/clients\/([^/]+)$/);
-  if (cliPatchMatch && method === 'PATCH') {
-    const clientId = cliPatchMatch[1];
+  // PATCH / DELETE (Soft-delete to Papelera) /api/app/clients/:id
+  const cliMatch = path.match(/^\/api\/app\/clients\/([^/]+)$/);
+  if (cliMatch && method === 'PATCH') {
+    const clientId = cliMatch[1];
     const existing = await getAuthorizedClient(env, session, clientId);
     if (!existing) return forbidden('Cliente no encontrado o fuera de tu ruta.');
 
@@ -276,7 +412,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
         lat,
         lng,
         body.notes !== undefined ? cleanText(body.notes, 500) : existing.notes,
-        Date.now(),
+        now,
         clientId,
         companyId
       )
@@ -285,7 +421,32 @@ export async function handleAppRoutes(path, method, request, env, session) {
     return json({ ok: true, id: clientId });
   }
 
-  // POST /api/app/loans — Create 24-day loan (no Sundays) with idempotency
+  if (cliMatch && method === 'DELETE') {
+    const clientId = cliMatch[1];
+    const existing = await getAuthorizedClient(env, session, clientId);
+    if (!existing) return forbidden('Cliente no encontrado o fuera de tu ruta.');
+
+    // Collectors can only hide an own client created today with ZERO loans/payments (protects company ledger)
+    if (session.role === 'collector') {
+      const createdDate = getPeruDateStr(Number(existing.created_at || 0));
+      const counts = await env.DB.prepare(
+        `SELECT
+          (SELECT COUNT(*) FROM loans WHERE company_id = ? AND client_id = ? AND deleted_at IS NULL) AS loans_cnt,
+          (SELECT COUNT(*) FROM payments WHERE company_id = ? AND client_id = ?) AS pays_cnt`
+      ).bind(companyId, clientId, companyId, clientId).first();
+      if (createdDate !== today || Number(counts?.loans_cnt || 0) > 0 || Number(counts?.pays_cnt || 0) > 0) {
+        return forbidden('Solo puedes mover a papelera clientes creados hoy sin préstamos ni pagos. Solicítalo al administrador.');
+      }
+    }
+
+    await env.DB.prepare('UPDATE clients SET deleted_at = ?, deleted_by = ?, updated_at = ? WHERE id = ? AND company_id = ?')
+      .bind(now, session.user_id, now, clientId, companyId)
+      .run();
+    await logAudit(env, companyId, session.user_id, 'MOVER_PAPELERA', `Cliente archivado: ${existing.first_name} ${existing.last_name}`);
+    return json({ ok: true });
+  }
+
+  // POST /api/app/loans
   if (path === '/api/app/loans' && method === 'POST') {
     const body = await readJson(request);
     const mutationId = cleanText(body.mutationId, 80) || null;
@@ -312,7 +473,6 @@ export async function handleAppRoutes(path, method, request, env, session) {
     const dailyQuota = roundMoney(total / 24);
     const schedule = generate24Schedule(startDate);
     const id = makeId('ln');
-    const now = Date.now();
 
     await env.DB.prepare(
       `INSERT INTO loans (id, company_id, client_id, principal, interest, total, daily_quota, paid_amount, start_date, schedule_json, status, created_by, created_at, updated_at)
@@ -332,12 +492,30 @@ export async function handleAppRoutes(path, method, request, env, session) {
     return json({ ok: true, id, total, dailyQuota, schedule }, 201);
   }
 
-  // POST /api/app/loans/:id/refinance — Refinance active loan
+  // DELETE /api/app/loans/:id (Admin soft-delete to Papelera)
+  const loanDelMatch = path.match(/^\/api\/app\/loans\/([^/]+)$/);
+  if (loanDelMatch && method === 'DELETE') {
+    if (session.role !== 'admin') {
+      return forbidden('Solo el administrador puede archivar préstamos.');
+    }
+    const loanId = loanDelMatch[1];
+    const loan = await env.DB.prepare('SELECT * FROM loans WHERE id = ? AND company_id = ? AND deleted_at IS NULL')
+      .bind(loanId, companyId)
+      .first();
+    if (!loan) return notFound('Préstamo no encontrado.');
+    await env.DB.prepare('UPDATE loans SET deleted_at = ?, deleted_by = ?, updated_at = ? WHERE id = ? AND company_id = ?')
+      .bind(now, session.user_id, now, loanId, companyId)
+      .run();
+    await logAudit(env, companyId, session.user_id, 'MOVER_PAPELERA', `Préstamo archivado: ${loanId} (S/ ${Number(loan.principal).toFixed(2)})`);
+    return json({ ok: true });
+  }
+
+  // POST /api/app/loans/:id/refinance
   const refMatch = path.match(/^\/api\/app\/loans\/([^/]+)\/refinance$/);
   if (refMatch && method === 'POST') {
     const oldLoanId = refMatch[1];
     const body = await readJson(request);
-    const oldLoan = await env.DB.prepare('SELECT * FROM loans WHERE id = ? AND company_id = ?')
+    const oldLoan = await env.DB.prepare('SELECT * FROM loans WHERE id = ? AND company_id = ? AND deleted_at IS NULL')
       .bind(oldLoanId, companyId)
       .first();
     if (!oldLoan || oldLoan.status !== 'activo') return badRequest('Préstamo activo no encontrado.');
@@ -359,7 +537,6 @@ export async function handleAppRoutes(path, method, request, env, session) {
     const startDate = isValidDateStr(body.startDate) ? body.startDate : today;
     const schedule = generate24Schedule(startDate);
     const newId = makeId('ln');
-    const now = Date.now();
 
     await env.DB.batch([
       env.DB.prepare(`UPDATE loans SET status = 'refinanciado', updated_at = ? WHERE id = ? AND company_id = ?`)
@@ -393,7 +570,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
     return json({ ok: true, id: newId, total: newTotal, dailyQuota: newDaily, schedule }, 201);
   }
 
-  // POST /api/app/payments — Idempotent payment via UNIQUE(company_id, mutation_id)
+  // POST /api/app/payments
   if (path === '/api/app/payments' && method === 'POST') {
     const body = await readJson(request);
     const loanId = cleanText(body.loanId, 64);
@@ -408,7 +585,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
     if (!isPositiveAmount(amount)) return badRequest('El monto del cobro debe ser mayor a 0.');
     if (!methodPay) return badRequest('Medio de pago inválido (Efectivo, Yape o Plin).');
 
-    const loan = await env.DB.prepare('SELECT * FROM loans WHERE id = ? AND company_id = ?')
+    const loan = await env.DB.prepare('SELECT * FROM loans WHERE id = ? AND company_id = ? AND deleted_at IS NULL')
       .bind(loanId, companyId)
       .first();
     if (!loan) return forbidden('Préstamo no encontrado en tu empresa.');
@@ -438,7 +615,6 @@ export async function handleAppRoutes(path, method, request, env, session) {
     }
 
     const payId = makeId('pay');
-    const now = Date.now();
     const newPaid = roundMoney(Number(loan.paid_amount) + amount);
     const newStatus = newPaid >= Number(loan.total) - 0.01 ? 'pagado' : 'activo';
 
@@ -466,7 +642,6 @@ export async function handleAppRoutes(path, method, request, env, session) {
         ).bind(newPaid, newStatus, now, loanId, companyId),
       ]);
     } catch (err) {
-      // Handle concurrent duplicate mutationId hitting UNIQUE constraint in D1
       if (mutationId && String(err?.message || '').toLowerCase().includes('unique')) {
         const dup = await env.DB.prepare('SELECT id FROM payments WHERE company_id = ? AND mutation_id = ?')
           .bind(companyId, mutationId)
@@ -544,7 +719,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
           : 'activo';
 
     await env.DB.prepare('UPDATE loans SET paid_amount = ?, status = ?, updated_at = ? WHERE id = ? AND company_id = ?')
-      .bind(totalPaid, newStatus, Date.now(), p.loan_id, companyId)
+      .bind(totalPaid, newStatus, now, p.loan_id, companyId)
       .run();
     await logAudit(env, companyId, session.user_id, 'EDITAR_PAGO', `Pago ${payId}: S/${Number(p.amount).toFixed(2)} -> S/${newAmt.toFixed(2)} (${newMethod})`);
 
@@ -577,13 +752,13 @@ export async function handleAppRoutes(path, method, request, env, session) {
           : 'activo';
 
     await env.DB.prepare('UPDATE loans SET paid_amount = ?, status = ?, updated_at = ? WHERE id = ? AND company_id = ?')
-      .bind(totalPaid, newStatus, Date.now(), p.loan_id, companyId)
+      .bind(totalPaid, newStatus, now, p.loan_id, companyId)
       .run();
     await logAudit(env, companyId, session.user_id, 'ANULAR_PAGO', `Pago ${payId} anulado (S/ ${Number(p.amount).toFixed(2)})`);
     return json({ ok: true });
   }
 
-  // POST /api/app/media/upload — Private R2 upload enforcing tenant quota & MIME validation
+  // POST /api/app/media/upload
   if (path === '/api/app/media/upload' && method === 'POST') {
     let form;
     try {
@@ -620,7 +795,6 @@ export async function handleAppRoutes(path, method, request, env, session) {
     }
     if (file.size <= 0) return badRequest('El archivo está vacío.');
 
-    // Enforce company storage_limit_mb
     const [usageRow, existingSlot] = await Promise.all([
       env.DB.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS total_bytes FROM media_files WHERE company_id = ?')
         .bind(companyId)
@@ -646,7 +820,6 @@ export async function handleAppRoutes(path, method, request, env, session) {
       customMetadata: { companyId, clientId, fieldName, uploadedBy: session.user_id },
     });
 
-    // Replace existing slot if present so expediente stays clean
     const stmts = [];
     if (existingSlot) {
       stmts.push(env.DB.prepare('DELETE FROM media_files WHERE id = ? AND company_id = ?').bind(existingSlot.id, companyId));
@@ -655,7 +828,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
       env.DB.prepare(
         `INSERT INTO media_files (id, company_id, client_id, field_name, r2_key, mime_type, size_bytes, uploaded_by, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).bind(mediaId, companyId, clientId, fieldName, r2Key, contentType, file.size, session.user_id, Date.now())
+      ).bind(mediaId, companyId, clientId, fieldName, r2Key, contentType, file.size, session.user_id, now)
     );
     await env.DB.batch(stmts);
 
@@ -668,7 +841,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
     return json({ ok: true, id: mediaId, fieldName, mimeType: contentType, sizeBytes: file.size, url: `/api/app/media/${mediaId}` }, 201);
   }
 
-  // GET / DELETE /api/app/media/:id — Authenticated R2 delivery with HTTP Range support
+  // GET / DELETE /api/app/media/:id — Strict company_id + collector assignment check
   const mediaMatch = path.match(/^\/api\/app\/media\/([^/]+)$/);
   if (mediaMatch && method === 'GET') {
     const mediaId = mediaMatch[1];
@@ -725,6 +898,8 @@ export async function handleAppRoutes(path, method, request, env, session) {
       .bind(mediaId, companyId)
       .first();
     if (!meta) return notFound('Archivo no encontrado.');
+    const client = await getAuthorizedClient(env, session, meta.client_id);
+    if (!client) return forbidden('No tienes permisos sobre este cliente.');
     if (session.role !== 'admin' && meta.uploaded_by !== session.user_id) {
       return forbidden('Solo el administrador o quien subió el archivo puede eliminarlo.');
     }

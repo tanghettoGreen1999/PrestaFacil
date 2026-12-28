@@ -1,4 +1,4 @@
-const CACHE_NAME = 'prestafacil-saas-v6.1';
+const CACHE_NAME = 'prestafacil-saas-v6.2';
 const APP_SHELL = [
   './',
   './index.html',
@@ -11,8 +11,10 @@ const APP_SHELL = [
   './js/db.js',
   './js/api.js',
   './js/ui.js',
+  './js/lock.js',
   './js/ticket.js',
   './js/map.js',
+  './js/views/profile.js',
   './js/views/dossier.js',
   './js/views/collector.js',
   './js/views/admin.js',
@@ -40,10 +42,8 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  // Never cache authenticated API calls or private R2 media in Service Worker cache
   if (url.pathname.startsWith('/api/') || event.request.method !== 'GET') return;
 
-  // Network-first with offline shell fallback for same-origin static assets
   if (url.origin === self.location.origin) {
     event.respondWith(
       fetch(event.request)

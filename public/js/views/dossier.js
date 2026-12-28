@@ -385,6 +385,26 @@ export function initDossierHandlers() {
     activeDossier.onEditClient(client);
   });
 
+  // Soft-delete client to Papelera (RBAC enforced on Worker)
+  document.getElementById('dosTrashClientBtn')?.addEventListener('click', async () => {
+    if (!activeDossier) return;
+    const ok = await openConfirmSheet({
+      title: 'Mover cliente a Papelera',
+      message: 'El cliente se ocultará de la vista activa y podrá recuperarse desde Perfil → Papelera.',
+      confirmLabel: 'Mover a Papelera',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await apiFetch(`/api/app/clients/${encodeURIComponent(activeDossier.clientId)}`, { method: 'DELETE' });
+      closeSheet('sheetClientDossier');
+      toast('Cliente movido a Papelera.', 'ok');
+      await activeDossier.onMutated?.();
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  });
+
   const fileInput = document.getElementById('dosHiddenFile');
   let pendingUploadField = null;
 

@@ -453,22 +453,28 @@ function renderMapTargetCard(client, userPos) {
   const card = document.getElementById('mapTargetCard');
   if (!card || !client) return;
   const activeLoan = state.loans.find((l) => l.client_id === client.id && l.status === 'activo');
+  const fullName = `${client.first_name} ${client.last_name}`.trim();
   const dist =
     userPos && Number.isFinite(Number(client.lat))
       ? formatDistance(haversineMeters(userPos.lat, userPos.lng, Number(client.lat), Number(client.lng)))
       : '';
+  const waHref = client.phone ? buildWaUrl(client.phone, `Hola ${fullName}, ya estoy cerca de tu dirección.`) : '';
+  const callHref = client.phone ? `tel:${client.phone.replace(/[^\d+]/g, '')}` : '';
+
   card.classList.remove('hidden');
   card.innerHTML = `
     <div class="row-between">
-      <div>
-        <strong>${escapeHTML(client.first_name)} ${escapeHTML(client.last_name)}</strong>
+      <div style="min-width:0; flex:1;">
+        <strong>${escapeHTML(fullName)}</strong>
         <p class="xs muted">${escapeHTML(client.address || 'Sin dirección')}${dist ? ` · ${escapeHTML(dist)}` : ''}</p>
       </div>
       <button type="button" class="btn-ghost btn-icon" id="btnCloseMapTarget" aria-label="Cerrar">✕</button>
     </div>
-    <div class="row" style="margin-top:10px; flex-wrap:wrap;">
-      <button type="button" class="btn-primary btn-sm" style="flex:1;" id="btnStartOsrmRoute">Ir (OSRM)</button>
-      ${activeLoan ? `<button type="button" class="btn-secondary btn-sm" data-open-pay="${escapeHTML(activeLoan.id)}">Cobrar</button>` : ''}
+    <div class="row" style="margin-top:10px; flex-wrap:wrap; gap:6px;">
+      ${activeLoan ? `<button type="button" class="btn-primary btn-sm" style="flex:1;" data-open-pay="${escapeHTML(activeLoan.id)}">Cobrar</button>` : ''}
+      <button type="button" class="btn-info btn-sm" id="btnStartOsrmRoute">Ir (OSRM)</button>
+      ${callHref ? `<a class="btn-secondary btn-sm btn-link" href="${callHref}">Llamar</a>` : ''}
+      ${waHref ? `<a class="btn-secondary btn-sm btn-link" href="${waHref}" target="_blank" rel="noopener">WA</a>` : ''}
       <button type="button" class="btn-secondary btn-sm" data-col-dossier="${escapeHTML(client.id)}">Ficha</button>
     </div>
   `;
@@ -787,10 +793,13 @@ export function initCollectorHandlers(switchCollectorTab) {
 
   // Map HUD Controls
   document.getElementById('btnMapFullscreen')?.addEventListener('click', () => gpsController?.toggleFullscreen());
+  document.getElementById('btnMap3D')?.addEventListener('click', () => gpsController?.toggle3DMode());
   document.getElementById('btnMapCompass')?.addEventListener('click', () => gpsController?.toggleCompass());
   document.getElementById('btnMapWake')?.addEventListener('click', () => gpsController?.toggleWakeLock());
   document.getElementById('btnMapVoice')?.addEventListener('click', () => gpsController?.toggleVoice());
   document.getElementById('btnMapRecenter')?.addEventListener('click', () => gpsController?.recenter());
+  document.getElementById('btnMapManualRecenter')?.addEventListener('click', () => gpsController?.recenter());
+  document.getElementById('btnMapNextStop')?.addEventListener('click', () => gpsController?.jumpToNextStop());
 
   // New/Edit Client GPS capture
   document.getElementById('btnCliCaptureGps')?.addEventListener('click', () => {
