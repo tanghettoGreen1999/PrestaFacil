@@ -1,11 +1,20 @@
 {
-  "name": "Prestafácil v4 — Plataforma Multi-Empresa",
+  "name": "Prestafácil SaaS — Microcréditos y Cobranza",
   "short_name": "Prestafácil",
+  "description": "Plataforma multi-empresa de microcréditos diarios y cobranza en campo offline-first.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#f5f7fa",
-  "theme_color": "#10b981",
-  "lang": "es-PE"
+  "background_color": "#F4F6F9",
+  "theme_color": "#10B981",
+  "lang": "es-PE",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
 }
