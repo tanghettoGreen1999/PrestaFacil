@@ -1,282 +1,850 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es-PE">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#10b981" />
+  <meta name="description" content="Prestafácil SaaS — Plataforma multi-empresa de microcréditos diarios y cobranza en campo." />
+  <meta name="theme-color" content="#F4F6F9" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./css/liquid-glass.css" />
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./css/tokens.css" />
+  <link rel="stylesheet" href="./css/components.css" />
+  <link rel="stylesheet" href="./css/views.css" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" />
-  <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
-  <title>Prestafácil v5 — Plataforma Multi-Empresa</title>
+  <script defer src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
+  <title>Prestafácil SaaS — Microcréditos y Cobranza en Campo</title>
 </head>
 <body>
-  <div id="toastBox"></div>
+  <div id="toastBox" role="status" aria-live="polite"></div>
+  <div id="printReportArea" aria-hidden="true"></div>
 
-  <!-- LOGIN -->
-  <section id="view-login" class="login-wrap">
-    <form id="loginForm" class="glass login-card">
-      <h1>Presta<span style="color:#10b981;">fácil</span></h1>
-      <p class="muted small">Plataforma Multi-Empresa • Cloudflare D1 + R2</p>
-      <div class="field"><label>Usuario</label><input id="loginUsername" required autocomplete="username" placeholder="superadmin / admin / cobrador" /></div>
-      <div class="field"><label>Contraseña</label><input id="loginPassword" type="password" required autocomplete="current-password" placeholder="••••••••" /></div>
-      <button type="submit" class="btn-primary" style="width:100%; margin-top:18px; padding:12px;">Iniciar sesión</button>
-    </form>
-  </section>
-
-  <!-- SUPERADMIN -->
-  <section id="view-super" class="container hidden">
-    <div class="topbar">
-      <div><h2>Panel Superusuario</h2><p id="superUserLabel" class="muted small">—</p></div>
-      <div class="actions"><button class="btn-glass" data-theme-toggle>🌗</button><button class="btn-glass" data-logout>Salir</button></div>
-    </div>
-    <div class="glass" style="padding:18px; margin-bottom:18px;">
-      <h3>Crear Empresa y Administrador</h3>
-      <form id="formCreateCompany" class="form-grid">
-        <input id="supCmpName" required placeholder="Nombre empresa" />
-        <input id="supAdminName" required placeholder="Nombre admin" />
-        <input id="supAdminUser" required placeholder="Usuario admin" />
-        <div style="display:flex; gap:6px;"><input id="supAdminPass" required minlength="6" placeholder="Contraseña" /><button type="button" id="genSupPassBtn" class="btn-glass">⚡</button></div>
-        <input id="supMaxCollectors" type="number" min="1" value="10" />
-        <button type="submit" class="btn-primary">Crear</button>
-      </form>
-    </div>
-    <h3>Empresas</h3><div id="superCompaniesList" class="stack"></div>
-    <h3 style="margin-top:20px;">Administradores</h3><div id="superAdminsList" class="stack"></div>
-  </section>
-
-  <!-- ADMIN DE EMPRESA -->
-  <section id="view-admin" class="hidden">
-    <div class="container">
-      <div class="topbar">
-        <div><h2>Empresa</h2><p id="adminCompanyLabel" class="muted small">—</p></div>
-        <div class="actions">
-          <button class="btn-glass" data-theme-toggle>🌗</button>
-          <a class="btn-glass btn-link" href="/api/admin/export/payments.csv" target="_blank">CSV</a>
-          <button class="btn-glass" data-logout>Salir</button>
+  <!-- ==================== LOGIN ==================== -->
+  <main id="view-login" class="login-screen">
+    <form id="loginForm" class="login-card">
+      <div class="login-logo">
+        <div class="brand-mark">P</div>
+        <div>
+          <h1>Presta<span class="text-accent">fácil</span></h1>
+          <p class="xs muted">SaaS Multi-Empresa · Cobranza en Campo</p>
         </div>
       </div>
 
-      <div id="admin-tab-resumen" data-panel="admin">
-        <div class="grid-kpi">
-          <div class="card"><span class="muted small">Cobrado hoy</span><div id="admKpiToday" class="kpi-val">S/ 0.00</div></div>
-          <div class="card"><span class="muted small">Prestado hoy</span><div id="admKpiDisbursed" class="kpi-val">S/ 0.00</div></div>
-          <div class="card"><span class="muted small">Gastos hoy</span><div id="admKpiExpenses" class="kpi-val">S/ 0.00</div></div>
-          <div class="card"><span class="muted small">Caja neta</span><div id="admKpiNet" class="kpi-val">S/ 0.00</div></div>
-          <div class="card"><span class="muted small">Saldo calle</span><div id="admKpiStreet" class="kpi-val">S/ 0.00</div></div>
-          <div class="card"><span class="muted small">Clientes</span><div id="admKpiClients" class="kpi-val">0</div></div>
+      <div class="stack" style="gap:14px;">
+        <div class="field">
+          <label for="loginUsername">Usuario</label>
+          <input id="loginUsername" required autocomplete="username" autocapitalize="none" placeholder="Ingresa tu usuario" />
         </div>
-        <div class="glass" style="padding:14px; margin-bottom:14px;">
-          <div class="grid-kpi" style="margin:0; text-align:center;">
-            <div><span class="muted small">Efectivo</span><div id="admMethodEf" class="kpi-val">S/ 0.00</div></div>
-            <div><span class="muted small">Yape</span><div id="admMethodYa" class="kpi-val">S/ 0.00</div></div>
-            <div><span class="muted small">Plin</span><div id="admMethodPl" class="kpi-val">S/ 0.00</div></div>
+        <div class="field">
+          <label for="loginPassword">Contraseña</label>
+          <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="••••••••" />
+        </div>
+        <button id="loginSubmitBtn" type="submit" class="btn-primary btn-full" style="margin-top:4px;">Iniciar sesión</button>
+      </div>
+
+      <div class="row-between" style="margin-top:18px; padding-top:14px; border-top:1px solid var(--border-card);">
+        <span class="xs subtle">Cloudflare D1 · R2 Privado</span>
+        <button type="button" class="btn-ghost btn-sm" data-theme-toggle>Tema OLED</button>
+      </div>
+    </form>
+  </main>
+
+  <!-- ==================== SUPERADMIN ==================== -->
+  <section id="view-super" class="hidden">
+    <div class="app-shell">
+      <header class="floating-header">
+        <div class="header-brand">
+          <div class="brand-mark">S</div>
+          <div class="header-title">
+            <h2>Superusuario SaaS</h2>
+            <p id="superHeaderSub" class="header-sub">—</p>
           </div>
         </div>
-        <h3>Rendimiento por cobrador (Hoy)</h3><div id="adminByColList" class="stack"></div>
+        <div class="header-actions">
+          <button type="button" class="btn-secondary btn-icon" data-theme-toggle aria-label="Cambiar tema">🌗</button>
+          <button type="button" class="btn-secondary btn-sm" data-logout>Salir</button>
+        </div>
+      </header>
+
+      <!-- TAB: EMPRESAS -->
+      <div id="super-tab-empresas" data-panel="super">
+        <div class="section-header" style="margin-top:4px;">
+          <h3>Empresas registradas</h3>
+          <button type="button" class="btn-primary btn-sm" id="btnOpenNewCompany">+ Nueva empresa</button>
+        </div>
+        <div id="superCompaniesList" class="stack"></div>
       </div>
 
-      <div id="admin-tab-mapa" data-panel="admin" class="hidden">
-        <h3>Ubicación en vivo de cobradores</h3>
-        <div id="adminLiveMap" class="map-box" style="margin-top:10px;"></div>
+      <!-- TAB: ADMINS -->
+      <div id="super-tab-admins" data-panel="super" class="hidden">
+        <div class="section-header" style="margin-top:4px;">
+          <h3>Administradores de empresa</h3>
+          <button type="button" class="btn-primary btn-sm" id="btnOpenNewAdmin">+ Nuevo admin</button>
+        </div>
+        <div id="superAdminsList" class="stack"></div>
       </div>
 
+      <!-- TAB: SALUD SAAS -->
+      <div id="super-tab-salud" data-panel="super" class="hidden">
+        <div class="section-header" style="margin-top:4px;">
+          <h3>Métricas globales SaaS</h3>
+        </div>
+        <div class="grid-kpi cols-4">
+          <div class="kpi-tile"><span class="kpi-label">Empresas activas</span><div id="supKpiCompanies" class="kpi-val">0/0</div></div>
+          <div class="kpi-tile"><span class="kpi-label">Cobradores activos</span><div id="supKpiCollectors" class="kpi-val">0</div></div>
+          <div class="kpi-tile"><span class="kpi-label">Clientes totales</span><div id="supKpiClients" class="kpi-val">0</div></div>
+          <div class="kpi-tile"><span class="kpi-label">Préstamos activos</span><div id="supKpiLoans" class="kpi-val">0</div></div>
+          <div class="kpi-tile"><span class="kpi-label">Cartera global</span><div id="supKpiStreet" class="kpi-val text-accent">S/ 0.00</div></div>
+          <div class="kpi-tile"><span class="kpi-label">Cobrado hoy global</span><div id="supKpiToday" class="kpi-val">S/ 0.00</div></div>
+          <div class="kpi-tile"><span class="kpi-label">R2 total usado</span><div id="supKpiStorage" class="kpi-val">0.00 MB</div></div>
+          <div class="kpi-tile"><span class="kpi-label">Sesiones activas</span><div id="supKpiSessions" class="kpi-val">0</div></div>
+        </div>
+        <div class="section-header"><h3>Bitácora global reciente</h3></div>
+        <div id="supRecentAudits" class="stack"></div>
+      </div>
+    </div>
+
+    <nav id="dock-super" class="bottom-dock" role="tablist" aria-label="Navegación Superusuario">
+      <div class="dock-lens" aria-hidden="true"></div>
+      <button type="button" class="dock-btn active" role="tab" data-dock="super" data-tab="empresas">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4"/></svg>
+        <span>Empresas</span>
+      </button>
+      <button type="button" class="dock-btn" role="tab" data-dock="super" data-tab="admins">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Admins</span>
+      </button>
+      <button type="button" class="dock-btn" role="tab" data-dock="super" data-tab="salud">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+        <span>Salud SaaS</span>
+      </button>
+    </nav>
+  </section>
+
+  <!-- ==================== ADMIN DE EMPRESA ==================== -->
+  <section id="view-admin" class="hidden">
+    <div class="app-shell">
+      <header class="floating-header">
+        <div class="header-brand">
+          <div class="brand-mark">A</div>
+          <div class="header-title">
+            <h2>Control Gerencial</h2>
+            <p id="adminHeaderSub" class="header-sub">—</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="btn-secondary btn-icon" data-theme-toggle aria-label="Cambiar tema">🌗</button>
+          <button type="button" class="btn-secondary btn-sm" data-logout>Salir</button>
+        </div>
+      </header>
+
+      <!-- TAB: RESUMEN -->
+      <div id="admin-tab-resumen" data-panel="admin">
+        <div class="grid-kpi cols-3">
+          <div class="kpi-tile"><span class="kpi-label">Cobrado hoy</span><div id="admKpiToday" class="kpi-val text-accent">S/ 0.00</div></div>
+          <div class="kpi-tile"><span class="kpi-label">Prestado hoy</span><div id="admKpiDisbursed" class="kpi-val">S/ 0.00</div></div>
+          <div class="kpi-tile"><span class="kpi-label">Gastos hoy</span><div id="admKpiExpenses" class="kpi-val text-danger">S/ 0.00</div></div>
+          <div class="kpi-tile"><span class="kpi-label">Caja neta</span><div id="admKpiNet" class="kpi-val">S/ 0.00</div></div>
+          <div class="kpi-tile"><span class="kpi-label">Saldo en calle</span><div id="admKpiStreet" class="kpi-val">S/ 0.00</div></div>
+          <div class="kpi-tile">
+            <span class="kpi-label">Morosidad</span>
+            <div id="admKpiMora" class="kpi-val text-danger">0.0%</div>
+            <div id="admKpiMoraSub" class="kpi-sub">0 de 0 activos</div>
+          </div>
+        </div>
+
+        <div class="card card-compact" style="margin-bottom:12px;">
+          <div class="grid-kpi cols-3" style="margin:0; text-align:center;">
+            <div><span class="xs muted">Efectivo</span><div id="admMethodEf" class="num" style="font-size:17px; font-weight:900;">S/ 0.00</div></div>
+            <div><span class="xs muted">Yape</span><div id="admMethodYa" class="num" style="font-size:17px; font-weight:900;">S/ 0.00</div></div>
+            <div><span class="xs muted">Plin</span><div id="admMethodPl" class="num" style="font-size:17px; font-weight:900;">S/ 0.00</div></div>
+          </div>
+        </div>
+
+        <div class="section-header"><h3>Alertas operativas</h3></div>
+        <div id="adminAlertsList" class="stack-sm"></div>
+
+        <div class="section-header"><h3>Ranking de cobradores (Hoy)</h3></div>
+        <div id="adminRankingList" class="stack"></div>
+      </div>
+
+      <!-- TAB: EN VIVO -->
+      <div id="admin-tab-envivo" data-panel="admin" class="hidden">
+        <div class="row-between" style="margin-bottom:10px;">
+          <h3>Mapa en vivo</h3>
+          <select id="adminMapCollectorSelect" style="width:auto; min-width:180px;"></select>
+        </div>
+        <div class="map-shell" style="height:400px;">
+          <div id="adminLiveMap" class="map-canvas"></div>
+        </div>
+        <div class="section-header"><h3>Señal GPS de cobradores</h3></div>
+        <div id="adminLiveTelemetry" class="stack-sm"></div>
+      </div>
+
+      <!-- TAB: CARTERA -->
       <div id="admin-tab-cartera" data-panel="admin" class="hidden">
-        <h3>Cartera Global (Ver expediente / Reasignar rutas)</h3>
+        <div class="stack-sm" style="margin-bottom:10px;">
+          <div class="row">
+            <input id="adminCarteraSearch" placeholder="Buscar cliente, DNI o dirección..." style="flex:1;" />
+            <button type="button" class="btn-secondary btn-sm" id="btnOpenRouteTransfer">Transferir ruta</button>
+          </div>
+          <div class="row-between">
+            <div class="chip-row" style="flex:1;">
+              <button type="button" class="chip active" data-adm-cfilter="todos">Todos</button>
+              <button type="button" class="chip" data-adm-cfilter="mora">En mora</button>
+              <button type="button" class="chip" data-adm-cfilter="activos">Activos</button>
+            </div>
+            <select id="adminCarteraColFilter" style="width:auto; min-width:150px;"></select>
+          </div>
+        </div>
+
+        <div id="adminBulkBar" class="bulk-bar hidden">
+          <strong id="bulkSelectedCount" class="small">0 seleccionados</strong>
+          <div class="row" style="flex:1; justify-content:flex-end;">
+            <select id="bulkTargetCollector" style="width:auto; min-width:140px;"></select>
+            <button type="button" class="btn-primary btn-sm" id="btnBulkReassignApply">Reasignar</button>
+            <button type="button" class="btn-ghost btn-sm" id="btnBulkClear">Limpiar</button>
+          </div>
+        </div>
+
         <div id="adminClientsList" class="stack"></div>
       </div>
 
+      <!-- TAB: EQUIPO -->
       <div id="admin-tab-equipo" data-panel="admin" class="hidden">
-        <div class="glass" style="padding:16px; margin-bottom:16px;">
-          <h3>Crear cobrador</h3>
-          <form id="formCreateCollector" class="form-grid">
-            <input id="colFullName" required placeholder="Nombre completo" />
-            <input id="colUsername" required placeholder="Usuario" />
-            <div style="display:flex; gap:6px;"><input id="colPassword" required minlength="6" placeholder="Contraseña" /><button type="button" id="genColPassBtn" class="btn-glass">⚡</button></div>
-            <button type="submit" class="btn-primary">Crear</button>
-          </form>
+        <div class="row-between" style="margin-bottom:12px;">
+          <div>
+            <h3>Equipo de cobranza</h3>
+            <span id="adminCollectorQuota" class="xs muted num">0 / 10 activos</span>
+          </div>
+          <button type="button" class="btn-primary btn-sm" id="btnOpenNewCollector">+ Nuevo cobrador</button>
         </div>
         <div id="adminCollectorsList" class="stack"></div>
       </div>
 
-      <div id="admin-tab-reportes" data-panel="admin" class="hidden">
-        <div class="glass" style="padding:16px; margin-bottom:16px;">
-          <h3>Registrar gasto operativo</h3>
-          <form id="formExpense" class="form-grid">
-            <input id="expCat" required placeholder="Categoría (Gasolina, Viáticos...)" />
-            <input id="expAmt" type="number" step="0.5" min="0.5" required placeholder="Monto (S/)" />
-            <input id="expNote" placeholder="Detalle" />
-            <button type="submit" class="btn-primary">Guardar</button>
+      <!-- TAB: AUDITORÍA -->
+      <div id="admin-tab-auditoria" data-panel="admin" class="hidden">
+        <div class="row-between" style="margin-bottom:12px;">
+          <h3>Exportación y reportes</h3>
+          <div class="row">
+            <button type="button" class="btn-secondary btn-sm" id="btnAdminExportCsv">Exportar CSV</button>
+            <button type="button" class="btn-primary btn-sm" id="btnAdminExportPdf">Exportar PDF</button>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:14px;">
+          <h3 class="small" style="margin-bottom:10px;">Registrar gasto operativo</h3>
+          <form id="formNewExpense" class="form-grid">
+            <input id="expCatInput" required placeholder="Categoría (Gasolina, Viáticos...)" />
+            <input id="expAmtInput" type="number" step="0.50" min="0.50" required placeholder="Monto S/" />
+            <input id="expNoteInput" placeholder="Detalle opcional" />
+            <button type="submit" class="btn-primary">Registrar gasto</button>
           </form>
         </div>
-        <h3>Cuadres de caja</h3><div id="adminClosuresList" class="stack"></div>
-        <h3 style="margin-top:16px;">Gastos</h3><div id="adminExpensesList" class="stack"></div>
-        <h3 style="margin-top:16px;">Auditoría</h3><div id="adminAuditList" class="stack"></div>
+
+        <div class="section-header"><h3>Cuadres de caja</h3></div>
+        <div id="adminClosuresList" class="stack-sm"></div>
+
+        <div class="section-header"><h3>Gastos operativos</h3></div>
+        <div id="adminExpensesList" class="stack-sm"></div>
+
+        <div class="section-header">
+          <h3>Bitácora inmutable</h3>
+          <select id="adminAuditFilter" style="width:auto; min-width:150px;">
+            <option value="">Todas las acciones</option>
+            <option value="CUADRE_CAJA">Cuadres de caja</option>
+            <option value="GASTO_OPERATIVO">Gastos</option>
+            <option value="REASIGNAR_RUTA">Reasignación</option>
+            <option value="REASIGNAR_RUTA_MASIVA">Reasignación masiva</option>
+            <option value="ANULAR_PAGO">Anulaciones</option>
+            <option value="REFINANCIAR">Refinanciamientos</option>
+            <option value="CREAR_COBRADOR">Alta cobrador</option>
+            <option value="DESACTIVAR_COBRADOR">Baja cobrador</option>
+          </select>
+        </div>
+        <div id="adminAuditList" class="stack-sm"></div>
+        <div id="adminAuditPager" class="row-between" style="margin-top:10px;"></div>
       </div>
     </div>
 
-    <nav class="bottom-dock">
-      <button class="dock-btn active" data-dock="admin" data-tab="resumen">Resumen</button>
-      <button class="dock-btn" data-dock="admin" data-tab="mapa">Mapa</button>
-      <button class="dock-btn" data-dock="admin" data-tab="cartera">Cartera</button>
-      <button class="dock-btn" data-dock="admin" data-tab="equipo">Equipo</button>
-      <button class="dock-btn" data-dock="admin" data-tab="reportes">Auditoría</button>
+    <nav id="dock-admin" class="bottom-dock" role="tablist" aria-label="Navegación Admin">
+      <div class="dock-lens" aria-hidden="true"></div>
+      <button type="button" class="dock-btn active" role="tab" data-dock="admin" data-tab="resumen">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        <span>Resumen</span>
+      </button>
+      <button type="button" class="dock-btn" role="tab" data-dock="admin" data-tab="envivo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 22s8-4.5 8-11.8A8 8 0 0 0 4 10.2C4 17.5 12 22 12 22z"/><circle cx="12" cy="10" r="3"/></svg>
+        <span>En Vivo</span>
+      </button>
+      <button type="button" class="dock-btn" role="tab" data-dock="admin" data-tab="cartera">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
+        <span>Cartera</span>
+      </button>
+      <button type="button" class="dock-btn" role="tab" data-dock="admin" data-tab="equipo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Equipo</span>
+      </button>
+      <button type="button" class="dock-btn" role="tab" data-dock="admin" data-tab="auditoria">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></svg>
+        <span>Auditoría</span>
+      </button>
     </nav>
   </section>
 
-  <!-- COBRADOR -->
+  <!-- ==================== COBRADOR ==================== -->
   <section id="view-collector" class="hidden">
-    <div class="container">
-      <div class="topbar">
-        <div><h2>Presta<span style="color:#10b981;">fácil</span></h2><p id="collectorLabel" class="muted small">—</p></div>
-        <div class="actions">
-          <button class="btn-glass" id="openEmuBtn">🧮 Emular</button>
-          <button class="btn-glass" data-theme-toggle>🌗</button>
-          <button class="btn-glass" data-logout>Salir</button>
+    <div class="app-shell">
+      <header class="floating-header">
+        <div class="header-brand">
+          <div class="brand-mark">P</div>
+          <div class="header-title">
+            <h2>Presta<span class="text-accent">fácil</span></h2>
+            <p id="collectorHeaderSub" class="header-sub">—</p>
+          </div>
         </div>
-      </div>
+        <div class="header-actions">
+          <button type="button" class="sync-pill" data-sync-trigger><span class="sync-dot"></span>En línea</button>
+          <button type="button" class="btn-secondary btn-icon" data-theme-toggle aria-label="Cambiar tema">🌗</button>
+          <button type="button" class="btn-secondary btn-sm" data-logout>Salir</button>
+        </div>
+      </header>
 
-      <!-- TAB INICIO -->
+      <!-- TAB: INICIO -->
       <div id="col-tab-inicio" data-panel="col">
-        <div class="glass" style="padding:14px; margin-bottom:14px;">
-          <div class="row-between"><strong class="small">Meta diaria</strong><strong id="colGoalPct" style="color:#10b981;">0%</strong></div>
-          <div class="progress-track"><div id="colGoalBar" class="progress-fill" style="width:0%"></div></div>
+        <!-- Daily Goal Card (Solid Surface) -->
+        <div class="card" style="margin-bottom:12px;">
+          <div class="row-between">
+            <div>
+              <span class="xs muted">Meta diaria de cobranza</span>
+              <div id="colGoalDetail" class="small num" style="font-weight:800; margin-top:2px;">S/ 0.00 de S/ 0.00</div>
+            </div>
+            <strong id="colGoalPct" class="pct-val text-accent" style="font-size:24px;">0%</strong>
+          </div>
+          <div class="progress-track" style="margin-top:10px;">
+            <div id="colGoalBar" class="progress-fill" style="width:0%"></div>
+          </div>
         </div>
-        <div class="grid-kpi">
-          <div class="card"><span class="muted small">Cobrado hoy</span><div id="colKpiToday" class="kpi-val">S/ 0.00</div></div>
-          <div class="card"><span class="muted small">Meta hoy</span><div id="colKpiGoal" class="kpi-val">S/ 0.00</div></div>
-          <div class="card"><span class="muted small">Saldo calle</span><div id="colKpiStreet" class="kpi-val">S/ 0.00</div></div>
-          <div class="card"><span class="muted small">En mora</span><div id="colKpiMora" class="kpi-val" style="color:#e11d48;">0</div></div>
+
+        <div class="grid-kpi cols-4">
+          <div class="kpi-tile"><span class="kpi-label">Cobrado hoy</span><div id="colKpiToday" class="kpi-val text-accent">S/ 0.00</div></div>
+          <div class="kpi-tile"><span class="kpi-label">Saldo en calle</span><div id="colKpiStreet" class="kpi-val">S/ 0.00</div></div>
+          <div class="kpi-tile"><span class="kpi-label">En mora</span><div id="colKpiMora" class="kpi-val text-danger">0</div></div>
+          <div class="kpi-tile"><span class="kpi-label">Clientes</span><div id="colKpiClients" class="kpi-val">0</div></div>
         </div>
-        <input id="colSearchInput" placeholder="Buscar cliente o DNI..." style="margin-bottom:10px;" />
+
+        <!-- Daily Cash Breakdown + Closure Trigger -->
+        <div class="card card-compact" style="margin-bottom:14px;">
+          <div class="row-between" style="margin-bottom:8px;">
+            <strong class="small">Caja de hoy</strong>
+            <button type="button" class="btn-secondary btn-sm" id="btnOpenColClosure">Cierre de caja</button>
+          </div>
+          <div class="grid-kpi cols-3" style="margin:0; text-align:center;">
+            <div><span class="xs muted">Efectivo</span><div id="colCashEf" class="num" style="font-weight:900;">S/ 0.00</div></div>
+            <div><span class="xs muted">Yape</span><div id="colCashYa" class="num" style="font-weight:900;">S/ 0.00</div></div>
+            <div><span class="xs muted">Plin</span><div id="colCashPl" class="num" style="font-weight:900;">S/ 0.00</div></div>
+          </div>
+        </div>
+
+        <!-- Agenda Filter Chips -->
         <div class="chip-row" style="margin-bottom:10px;">
-          <button class="chip active" data-cfilter="pendientes">Pendientes</button>
-          <button class="chip" data-cfilter="mora">En mora</button>
-          <button class="chip" data-cfilter="cobrados">Cobrados</button>
-          <button class="chip" data-cfilter="todos">Todos</button>
+          <button type="button" class="chip active" data-cfilter="pendientes">Pendientes</button>
+          <button type="button" class="chip" data-cfilter="cercanos">Cercanos GPS</button>
+          <button type="button" class="chip" data-cfilter="mora">En Mora</button>
+          <button type="button" class="chip" data-cfilter="cobrados">Cobrados</button>
+          <button type="button" class="chip" data-cfilter="todos">Todos</button>
         </div>
+
         <div id="colAgendaList" class="stack"></div>
       </div>
 
-      <!-- TAB CLIENTES -->
+      <!-- TAB: CLIENTES -->
       <div id="col-tab-clientes" data-panel="col" class="hidden">
-        <div class="glass" style="padding:16px; margin-bottom:14px;">
-          <h3>Nuevo cliente</h3>
-          <form id="formCreateClient" class="form-grid">
-            <input id="cliFirstName" required placeholder="Nombres" />
-            <input id="cliLastName" required placeholder="Apellidos" />
-            <input id="cliDni" placeholder="DNI" />
-            <input id="cliPhone" placeholder="Celular / WA" />
-            <input id="cliAddress" placeholder="Dirección" />
-            <button type="submit" class="btn-primary">Guardar</button>
-          </form>
+        <div class="row-between" style="margin-bottom:10px;">
+          <h3>Mis clientes</h3>
+          <button type="button" class="btn-primary btn-sm" onclick="document.getElementById('fabNewClient').click()">+ Nuevo</button>
         </div>
-        <div class="glass" style="padding:16px; margin-bottom:14px;">
-          <h3>Subir evidencia a R2 (Fotos / Video)</h3>
-          <form id="formUploadMedia" class="form-grid">
-            <select id="mediaClientId" required></select>
-            <select id="mediaFieldName">
-              <option value="photoProfile">1. Foto cliente</option>
-              <option value="photoDniFront">2. DNI frente</option>
-              <option value="photoDniBack">3. DNI reverso</option>
-              <option value="photoUtility">4. Recibo luz</option>
-              <option value="photoExterior">5. Fachada exterior</option>
-              <option value="photoInterior">6. Interior negocio</option>
-              <option value="confirmationVideo">🎬 Video confirmación</option>
-            </select>
-            <input id="mediaFileInput" type="file" accept="image/*,video/*" required />
-            <button type="submit" class="btn-primary">Subir a R2</button>
-          </form>
-        </div>
+        <input id="colClientFilterInput" placeholder="Filtrar por nombre, DNI o celular..." style="margin-bottom:12px;" />
         <div id="colClientsList" class="stack"></div>
       </div>
 
-      <!-- TAB PRÉSTAMOS -->
+      <!-- TAB: PRÉSTAMOS -->
       <div id="col-tab-prestamos" data-panel="col" class="hidden">
-        <div class="glass" style="padding:16px; margin-bottom:14px;">
-          <h3>Nuevo préstamo (24 días sin domingos)</h3>
-          <form id="formCreateLoan" class="form-grid">
-            <select id="newLoanClientId" required></select>
-            <input id="newLoanPrincipal" type="number" min="50" step="10" value="500" required />
-            <input id="newLoanInterest" type="number" min="0" max="100" value="20" required />
-            <input id="newLoanStartDate" type="date" required />
-            <button type="submit" class="btn-primary">Crear</button>
-          </form>
+        <div class="row-between" style="margin-bottom:10px;">
+          <h3>Préstamos (24 cuotas)</h3>
+          <button type="button" class="btn-primary btn-sm" onclick="document.getElementById('fabNewLoan').click()">+ Nuevo</button>
+        </div>
+        <div class="chip-row" style="margin-bottom:10px;">
+          <button type="button" class="chip active" data-lfilter="activo">Activos</button>
+          <button type="button" class="chip" data-lfilter="pagado">Pagados</button>
+          <button type="button" class="chip" data-lfilter="refinanciado">Refinanciados</button>
+          <button type="button" class="chip" data-lfilter="todos">Todos</button>
         </div>
         <div id="colLoansList" class="stack"></div>
       </div>
 
-      <!-- TAB MAPA -->
+      <!-- TAB: RUTA GPS -->
       <div id="col-tab-mapa" data-panel="col" class="hidden">
-        <h3>Mapa de clientes</h3>
-        <div id="collectorLiveMap" class="map-box" style="margin-top:10px;"></div>
+        <div id="collectorMapShell" class="map-shell">
+          <div id="collectorLiveMap" class="map-canvas"></div>
+          <div class="map-hud-top">
+            <div id="mapNavBanner" class="map-nav-banner hidden">
+              <div id="mapNavStep" class="step-text">Ruta activa</div>
+              <div id="mapNavMeta" class="step-meta num">—</div>
+            </div>
+            <div class="map-controls">
+              <button type="button" class="map-ctrl-btn" id="btnMapFullscreen" title="Pantalla completa" aria-label="Pantalla completa">⛶</button>
+              <button type="button" class="map-ctrl-btn" id="btnMapCompass" title="Brújula GPS" aria-label="Brújula">
+                <span id="mapCompassArrow" class="map-compass-arrow">🧭</span>
+              </button>
+              <button type="button" class="map-ctrl-btn" id="btnMapWake" title="Mantener pantalla encendida" aria-label="Wake Lock">☀</button>
+              <button type="button" class="map-ctrl-btn active" id="btnMapVoice" title="Guía por voz" aria-label="Guía por voz">🔊</button>
+              <button type="button" class="map-ctrl-btn" id="btnMapRecenter" title="Mi ubicación" aria-label="Centrar GPS">◎</button>
+            </div>
+          </div>
+          <div class="map-hud-bottom">
+            <div id="mapTargetCard" class="map-target-card hidden"></div>
+          </div>
+        </div>
+
+        <div class="section-header"><h3>Clientes con GPS cercanos</h3></div>
+        <div id="colMapNearbyList" class="stack-sm"></div>
+      </div>
+
+      <!-- TAB: BUSCAR + EMULADOR -->
+      <div id="col-tab-buscar" data-panel="col" class="hidden">
+        <div class="search-bar" style="margin-bottom:12px;">
+          <input id="universalSearchInput" placeholder="Buscar cliente, DNI, teléfono o nota..." />
+          <button type="button" class="btn-secondary btn-icon voice-btn" id="btnVoiceSearch" title="Dictado por voz" aria-label="Dictado por voz">🎤</button>
+        </div>
+        <div id="universalSearchResults" class="stack-sm"></div>
+
+        <!-- Integrated Credit Emulator -->
+        <div id="emulatorSection" class="card" style="margin-top:18px;">
+          <div class="row-between" style="margin-bottom:10px;">
+            <div>
+              <h3>Emulador de crédito</h3>
+              <p class="xs muted">24 cuotas diarias (Lunes a Sábado)</p>
+            </div>
+            <button type="button" class="btn-primary btn-sm" id="btnEmuToLoan">Usar en préstamo</button>
+          </div>
+          <div class="form-grid">
+            <div class="field"><label for="emuCapInput">Capital (S/)</label><input id="emuCapInput" type="number" min="50" step="10" value="500" /></div>
+            <div class="field"><label for="emuIntInput">Interés (%)</label><input id="emuIntInput" type="number" min="0" max="200" value="20" /></div>
+            <div class="field"><label for="emuStartInput">Inicio</label><input id="emuStartInput" type="date" /></div>
+          </div>
+          <div class="emu-highlight">
+            <div><span class="xs muted">Cuota diaria</span><div id="emuOutDaily" class="num text-accent" style="font-size:18px; font-weight:900;">S/ 25.00</div></div>
+            <div><span class="xs muted">Total 24d</span><div id="emuOutTotal" class="num" style="font-size:18px; font-weight:900;">S/ 600.00</div></div>
+            <div><span class="xs muted">Interés</span><div id="emuOutProfit" class="num" style="font-size:18px; font-weight:900;">S/ 100.00</div></div>
+          </div>
+          <p id="emuOutEnd" class="xs muted" style="text-align:center; margin-top:8px;">—</p>
+        </div>
       </div>
     </div>
 
-    <nav class="bottom-dock">
-      <button class="dock-btn active" data-dock="col" data-tab="inicio">Inicio</button>
-      <button class="dock-btn" data-dock="col" data-tab="clientes">Clientes</button>
-      <button class="dock-btn" data-dock="col" data-tab="prestamos">Préstamos</button>
-      <button class="dock-btn" data-dock="col" data-tab="mapa">Ruta GPS</button>
+    <!-- Collector FAB Speed Dial -->
+    <div id="fabBackdrop" class="fab-backdrop"></div>
+    <div id="collectorFab" class="fab-container">
+      <div class="fab-menu">
+        <button type="button" class="fab-item" id="fabClosure">Cierre de caja</button>
+        <button type="button" class="fab-item" id="fabEmulator">Emulador 24d</button>
+        <button type="button" class="fab-item" id="fabNewLoan">Nuevo préstamo</button>
+        <button type="button" class="fab-item" id="fabNewClient">Nuevo cliente</button>
+      </div>
+      <button type="button" id="fabTrigger" class="fab-trigger" aria-label="Acciones rápidas" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    </div>
+
+    <!-- Collector Bottom Dock (5 Tabs + Sliding Lens) -->
+    <nav id="dock-col" class="bottom-dock" role="tablist" aria-label="Navegación Cobrador">
+      <div class="dock-lens" aria-hidden="true"></div>
+      <button type="button" class="dock-btn active" role="tab" data-dock="col" data-tab="inicio">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+        <span>Inicio</span>
+      </button>
+      <button type="button" class="dock-btn" role="tab" data-dock="col" data-tab="clientes">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+        <span>Clientes</span>
+      </button>
+      <button type="button" class="dock-btn" role="tab" data-dock="col" data-tab="prestamos">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
+        <span>Préstamos</span>
+      </button>
+      <button type="button" class="dock-btn" role="tab" data-dock="col" data-tab="mapa">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+        <span>Ruta GPS</span>
+      </button>
+      <button type="button" class="dock-btn" role="tab" data-dock="col" data-tab="buscar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+        <span>Buscar</span>
+      </button>
     </nav>
   </section>
 
-  <!-- MODAL COBRO -->
-  <div id="modalPay" class="modal-backdrop hidden">
-    <div class="modal-card">
-      <div class="row-between"><h3>Registrar cobro</h3><button class="btn-glass" data-close-modal="modalPay">✕</button></div>
-      <p id="payModalTitle" class="muted small">—</p>
-      <div class="field"><label>Monto (S/)</label><input id="payAmt" type="number" step="0.5" min="0.5" /></div>
-      <div class="field"><label>Medio de pago</label>
-        <select id="payMethod"><option value="Efectivo">Efectivo</option><option value="Yape">Yape</option><option value="Plin">Plin</option></select>
+  <!-- ==================== BOTTOM SHEETS (LIQUID GLASS) ==================== -->
+
+  <!-- 1. 2-Tap Payment Sheet -->
+  <div id="sheetPay" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <div>
+          <h3 id="paySheetClient">Registrar cobro</h3>
+          <p id="paySheetMeta" class="xs muted num">—</p>
+        </div>
+        <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetPay" aria-label="Cerrar">✕</button>
       </div>
-      <div class="field"><label>Nota (opcional)</label><input id="payNote" placeholder="Ej. pagó puntual" /></div>
-      <button id="payConfirmBtn" class="btn-primary" style="width:100%; margin-top:14px;">Confirmar y generar ticket</button>
-    </div>
-  </div>
-
-  <!-- MODAL TICKET VISUAL (CANVAS) -->
-  <div id="modalTicket" class="modal-backdrop hidden">
-    <div class="modal-card" style="text-align:center;">
-      <div class="row-between"><h3>Comprobante de Pago</h3><button class="btn-glass" data-close-modal="modalTicket">✕</button></div>
-      <img id="ticketImg" alt="Ticket" style="width:100%; border-radius:18px; margin:12px 0;" />
-      <a id="ticketWaLink" class="btn-primary btn-link" target="_blank" style="width:100%;">Enviar por WhatsApp</a>
-    </div>
-  </div>
-
-  <!-- MODAL FICHA DE CLIENTE (EXPEDIENTE R2 + CALENDARIO 24 CUOTAS) -->
-  <div id="modalClient" class="modal-backdrop hidden">
-    <div class="modal-card">
-      <div class="row-between"><h3 id="cliDetailName">Cliente</h3><button class="btn-glass" data-close-modal="modalClient">✕</button></div>
-      <p id="cliDetailMeta" class="muted small">—</p>
-      <h4 style="margin-top:14px;">Calendario 24 cuotas (sin domingos)</h4>
-      <div id="cliDetailLoans"></div>
-      <h4 style="margin-top:14px;">Expediente R2 (Fotos / Video)</h4>
-      <div id="cliDetailMedia" class="media-grid"></div>
-    </div>
-  </div>
-
-  <!-- MODAL EMULADOR DE CRÉDITO -->
-  <div id="modalEmu" class="modal-backdrop hidden">
-    <div class="modal-card">
-      <div class="row-between"><h3>Emulador de Crédito (24d)</h3><button class="btn-glass" data-close-modal="modalEmu">✕</button></div>
-      <div class="form-grid">
-        <div class="field"><label>Capital (S/)</label><input id="emuCap" type="number" value="500" /></div>
-        <div class="field"><label>Interés (%)</label><input id="emuInt" type="number" value="20" /></div>
-      </div>
-      <div class="card" style="margin-top:12px; text-align:center;">
-        <div class="small muted">Total a pagar</div><div id="emuTotal" class="kpi-val">S/ 600.00</div>
-        <div class="small muted" style="margin-top:6px;">Cuota diaria (Lun–Sáb)</div><div id="emuDaily" class="kpi-val" style="color:#059669;">S/ 25.00</div>
+      <div id="payQuickChips" class="quick-chips"></div>
+      <div class="stack" style="gap:12px;">
+        <div class="field">
+          <label for="payAmountInput">Monto a cobrar (S/)</label>
+          <input id="payAmountInput" type="number" step="0.50" min="0.50" inputmode="decimal" class="num" style="font-size:20px; font-weight:800;" />
+        </div>
+        <div class="field">
+          <label>Medio de pago</label>
+          <div id="payMethodPills" class="method-pills">
+            <button type="button" class="method-pill active" data-method="Efectivo">Efectivo</button>
+            <button type="button" class="method-pill" data-method="Yape">Yape</button>
+            <button type="button" class="method-pill" data-method="Plin">Plin</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="payNoteInput">Nota (opcional)</label>
+          <input id="payNoteInput" placeholder="Ej. Pago puntual en tienda" />
+        </div>
+        <button type="button" id="payConfirmBtn" class="btn-primary btn-full">Confirmar cobro y emitir ticket</button>
       </div>
     </div>
   </div>
 
-  <!-- LIGHTBOX -->
-  <div id="modalLightbox" class="modal-backdrop hidden">
-    <div class="modal-card" style="max-width:600px; text-align:center;">
-      <div class="row-between"><h4 id="lbTitle">Evidencia</h4><button class="btn-glass" data-close-modal="modalLightbox">✕</button></div>
-      <img id="lbImg" class="hidden" style="max-width:100%; max-height:70dvh; border-radius:14px; margin-top:10px;" />
-      <video id="lbVid" controls playsinline class="hidden" style="max-width:100%; max-height:70dvh; border-radius:14px; margin-top:10px;"></video>
+  <!-- 2. Canvas PNG Ticket Sheet -->
+  <div id="sheetTicket" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel" style="text-align:center;">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h3>Comprobante emitido</h3>
+        <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetTicket" aria-label="Cerrar">✕</button>
+      </div>
+      <div id="ticketOfflineNote" class="badge warn hidden" style="margin-bottom:8px;">Guardado offline · Se sincronizará automáticamente</div>
+      <img id="ticketPreviewImg" alt="Comprobante PNG" style="width:100%; max-width:340px; border-radius:20px; margin:6px auto 14px; display:block; box-shadow:var(--shadow-card);" />
+      <div class="stack-sm">
+        <button type="button" id="btnShareTicketWa" class="btn-primary btn-full">Enviar ticket por WhatsApp</button>
+        <button type="button" id="btnDownloadTicketPng" class="btn-secondary btn-full">Descargar imagen PNG</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Shared Client Dossier Sheet (24 Quotas + R2 Expediente + Notes + Paginated History) -->
+  <div id="sheetClientDossier" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <div style="min-width:0;">
+          <h3 id="dosTitle">Cliente</h3>
+          <p id="dosSubtitle" class="xs muted">—</p>
+        </div>
+        <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetClientDossier" aria-label="Cerrar">✕</button>
+      </div>
+
+      <div class="card card-compact" style="margin-bottom:12px;">
+        <p id="dosAddress" class="small">—</p>
+        <div class="row" style="margin-top:8px; flex-wrap:wrap;">
+          <span id="dosGpsBadge" class="badge info num">Sin GPS</span>
+          <button type="button" class="btn-secondary btn-sm" id="dosUpdateGpsBtn">Capturar GPS aquí</button>
+          <a id="dosWaBtn" class="btn-primary btn-sm btn-link hidden" target="_blank" rel="noopener">WhatsApp</a>
+          <a id="dosCallBtn" class="btn-secondary btn-sm btn-link hidden">Llamar</a>
+        </div>
+      </div>
+
+      <h4 class="small">Calendario 24 cuotas (sin domingos)</h4>
+      <p id="dosQuotaHint" class="xs muted" style="margin-top:3px;">Toca cualquier cuota para ver fecha y puntualidad.</p>
+      <div id="dosLoansBox"></div>
+
+      <div class="section-header" style="margin-top:16px;">
+        <h4 class="small">Expediente privado R2 (6 fotos + video)</h4>
+      </div>
+      <input id="dosHiddenFile" type="file" class="hidden" />
+      <div id="dosMediaSlots" class="media-slots"></div>
+      <div id="dosVideoBar" class="media-video-bar"></div>
+
+      <div class="section-header" style="margin-top:16px;">
+        <h4 class="small">Notas del cliente</h4>
+      </div>
+      <div class="stack-sm">
+        <textarea id="dosNotesInput" placeholder="Referencias del negocio, horario de atención, acuerdos..."></textarea>
+        <button type="button" class="btn-secondary btn-sm" id="dosSaveNotesBtn" style="align-self:flex-end;">Guardar notas</button>
+      </div>
+
+      <div class="section-header" style="margin-top:16px;">
+        <h4 class="small">Historial de pagos</h4>
+      </div>
+      <div id="dosHistoryList" class="stack-sm"></div>
+      <div id="dosHistoryPager" class="row-between" style="margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <!-- 4. Refinance Sheet -->
+  <div id="sheetRefinance" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h3>Refinanciar préstamo</h3>
+        <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetRefinance" aria-label="Cerrar">✕</button>
+      </div>
+      <p class="small muted" style="margin-bottom:10px;">Saldo pendiente actual: <strong id="refCurrentRem" class="num text-accent">S/ 0.00</strong></p>
+      <form id="formRefinance" class="stack" style="gap:12px;">
+        <div class="form-grid">
+          <div class="field"><label for="refExtraInput">Capital adicional (S/)</label><input id="refExtraInput" type="number" min="0" step="10" value="0" /></div>
+          <div class="field"><label for="refInterestInput">Interés nuevo (%)</label><input id="refInterestInput" type="number" min="0" max="200" value="20" /></div>
+        </div>
+        <div class="emu-highlight">
+          <div><span class="xs muted">Nueva base</span><div id="refPreviewBase" class="num" style="font-weight:900;">S/ 0.00</div></div>
+          <div><span class="xs muted">Total 24d</span><div id="refPreviewTotal" class="num" style="font-weight:900;">S/ 0.00</div></div>
+          <div><span class="xs muted">Cuota diaria</span><div id="refPreviewDaily" class="num text-accent" style="font-weight:900;">S/ 0.00</div></div>
+        </div>
+        <button type="submit" class="btn-primary btn-full">Confirmar refinanciamiento</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 5. New Client Sheet -->
+  <div id="sheetNewClient" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h3>Nuevo cliente</h3>
+        <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetNewClient" aria-label="Cerrar">✕</button>
+      </div>
+      <form id="formNewClient" class="stack" style="gap:10px;">
+        <div class="form-grid">
+          <div class="field"><label for="cliFirstInput">Nombres *</label><input id="cliFirstInput" required placeholder="Ej. María" /></div>
+          <div class="field"><label for="cliLastInput">Apellidos *</label><input id="cliLastInput" required placeholder="Ej. Quispe Ramos" /></div>
+          <div class="field"><label for="cliDniInput">DNI</label><input id="cliDniInput" inputmode="numeric" placeholder="8 dígitos" /></div>
+          <div class="field"><label for="cliPhoneInput">WhatsApp / Celular</label><input id="cliPhoneInput" inputmode="tel" placeholder="9XXXXXXXX" /></div>
+        </div>
+        <div class="field"><label for="cliAddrInput">Dirección y referencia</label><input id="cliAddrInput" placeholder="Av. / Jr. / Puesto de mercado" /></div>
+        <div class="form-grid">
+          <div class="field"><label for="cliLatInput">Latitud GPS</label><input id="cliLatInput" type="number" step="any" placeholder="Opcional" /></div>
+          <div class="field"><label for="cliLngInput">Longitud GPS</label><input id="cliLngInput" type="number" step="any" placeholder="Opcional" /></div>
+        </div>
+        <button type="button" class="btn-secondary btn-sm" id="btnCliCaptureGps">Usar mi ubicación GPS actual</button>
+        <div class="field"><label for="cliNotesInput">Notas</label><input id="cliNotesInput" placeholder="Rubro, horario de cobro..." /></div>
+        <button type="submit" class="btn-primary btn-full">Guardar cliente</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 6. New Loan Sheet -->
+  <div id="sheetNewLoan" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h3>Nuevo préstamo (24 días)</h3>
+        <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetNewLoan" aria-label="Cerrar">✕</button>
+      </div>
+      <form id="formNewLoan" class="stack" style="gap:12px;">
+        <div class="field"><label for="loanClientSelect">Cliente *</label><select id="loanClientSelect" required></select></div>
+        <div class="form-grid">
+          <div class="field"><label for="loanPrincipalInput">Capital (S/) *</label><input id="loanPrincipalInput" type="number" min="10" step="10" value="500" required /></div>
+          <div class="field"><label for="loanInterestInput">Interés (%)</label><input id="loanInterestInput" type="number" min="0" max="200" value="20" required /></div>
+        </div>
+        <div class="field"><label for="loanStartInput">Fecha de desembolso</label><input id="loanStartInput" type="date" required /></div>
+        <button type="submit" class="btn-primary btn-full">Crear préstamo</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 7. Collector Daily Cash Closure Summary Sheet -->
+  <div id="sheetCollectorClosure" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <div>
+          <h3>Cierre de caja diario</h3>
+          <p id="colClosureDate" class="xs muted">—</p>
+        </div>
+        <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetCollectorClosure" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="stack-sm">
+        <div class="card card-compact row-between"><span class="muted">Efectivo a entregar</span><strong id="colClosureEf" class="num">S/ 0.00</strong></div>
+        <div class="card card-compact row-between"><span class="muted">Yape verificado</span><strong id="colClosureYa" class="num">S/ 0.00</strong></div>
+        <div class="card card-compact row-between"><span class="muted">Plin verificado</span><strong id="colClosurePl" class="num">S/ 0.00</strong></div>
+        <div class="card row-between" style="border-color:var(--accent);"><strong class="small">Total recaudado hoy</strong><strong id="colClosureTotal" class="kpi-val text-accent" style="margin:0;">S/ 0.00</strong></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 8. Admin Cash Closure Sheet -->
+  <div id="sheetCashClosure" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <div>
+          <h3>Cuadre de caja</h3>
+          <p id="clsColName" class="xs muted">—</p>
+        </div>
+        <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetCashClosure" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="card card-compact" style="margin-bottom:12px;">
+        <div class="row-between">
+          <span class="small muted">Esperado según sistema</span>
+          <strong id="clsExpectedVal" class="num text-accent" style="font-size:18px;">S/ 0.00</strong>
+        </div>
+        <p id="clsBreakdown" class="xs muted num" style="margin-top:4px;">—</p>
+      </div>
+      <form id="formCashClosure" class="stack" style="gap:12px;">
+        <div class="field">
+          <label for="clsDeliveredInput">Monto entregado (S/)</label>
+          <input id="clsDeliveredInput" type="number" step="0.50" min="0" required class="num" />
+        </div>
+        <div><span id="clsDiffPreview" class="badge ok num">Diferencia: S/ 0.00</span></div>
+        <div class="field"><label for="clsNoteInput">Observación (opcional)</label><input id="clsNoteInput" placeholder="Ej. Entrega completa conforme" /></div>
+        <button type="submit" class="btn-primary btn-full">Guardar cuadre de caja</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 9. Admin New Collector Sheet -->
+  <div id="sheetNewCollector" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h3>Nuevo cobrador</h3>
+        <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetNewCollector" aria-label="Cerrar">✕</button>
+      </div>
+      <form id="formNewCollector" class="stack" style="gap:12px;">
+        <div class="field"><label for="newColName">Nombre completo *</label><input id="newColName" required placeholder="Ej. Carlos Mendoza" /></div>
+        <div class="field"><label for="newColUser">Usuario *</label><input id="newColUser" required autocapitalize="none" placeholder="Ej. cmendoza" /></div>
+        <div class="field">
+          <label for="newColPass">Contraseña (mín. 6) *</label>
+          <div class="input-group">
+            <input id="newColPass" required minlength="6" placeholder="••••••••" />
+            <button type="button" class="btn-secondary btn-icon" id="btnGenColPass" title="Generar">⚡</button>
+          </div>
+        </div>
+        <button type="submit" class="btn-primary btn-full">Crear cobrador</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 10. Admin Full Route Transfer Sheet -->
+  <div id="sheetTransferRoute" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h3>Transferir ruta completa</h3>
+        <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetTransferRoute" aria-label="Cerrar">✕</button>
+      </div>
+      <form id="formTransferRoute" class="stack" style="gap:12px;">
+        <div class="field"><label for="transferFromCollector">Desde cobrador</label><select id="transferFromCollector" required></select></div>
+        <div class="field"><label for="transferToCollector">Hacia cobrador activo</label><select id="transferToCollector" required></select></div>
+        <button type="submit" class="btn-primary btn-full">Transferir todos los clientes</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 11. Superadmin New Company Sheet -->
+  <div id="sheetNewCompany" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h3>Crear empresa y administrador</h3>
+        <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetNewCompany" aria-label="Cerrar">✕</button>
+      </div>
+      <form id="formNewCompany" class="stack" style="gap:10px;">
+        <div class="field"><label for="supCmpName">Nombre de la empresa *</label><input id="supCmpName" required placeholder="Ej. CrediSur SAC" /></div>
+        <div class="form-grid">
+          <div class="field"><label for="supMaxCollectors">Máx. cobradores</label><input id="supMaxCollectors" type="number" min="1" max="500" value="10" required /></div>
+          <div class="field"><label for="supStorageMb">Límite R2 (MB)</label><input id="supStorageMb" type="number" min="50" max="100000" value="500" required /></div>
+        </div>
+        <div class="field"><label for="supAdminName">Nombre del administrador *</label><input id="supAdminName" required placeholder="Ej. Ana Torres" /></div>
+        <div class="field"><label for="supAdminUser">Usuario admin *</label><input id="supAdminUser" required autocapitalize="none" placeholder="Ej. admin.credisur" /></div>
+        <div class="field">
+          <label for="supAdminPass">Contraseña inicial (mín. 6) *</label>
+          <div class="input-group">
+            <input id="supAdminPass" required minlength="6" placeholder="••••••••" />
+            <button type="button" class="btn-secondary btn-icon" id="btnGenSupPass" title="Generar">⚡</button>
+          </div>
+        </div>
+        <button type="submit" class="btn-primary btn-full">Crear empresa</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 12. Superadmin Edit Company Limits Sheet -->
+  <div id="sheetEditCompany" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h3>Editar empresa y límites</h3>
+        <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetEditCompany" aria-label="Cerrar">✕</button>
+      </div>
+      <form id="formEditCompany" class="stack" style="gap:12px;">
+        <div class="field"><label for="editCmpName">Nombre</label><input id="editCmpName" required /></div>
+        <div class="form-grid">
+          <div class="field"><label for="editCmpMaxCol">Máx. cobradores</label><input id="editCmpMaxCol" type="number" min="1" max="500" required /></div>
+          <div class="field"><label for="editCmpStorageMb">Límite R2 (MB)</label><input id="editCmpStorageMb" type="number" min="50" max="100000" required /></div>
+        </div>
+        <button type="submit" class="btn-primary btn-full">Guardar cambios</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 13. Superadmin Add Admin Sheet -->
+  <div id="sheetNewAdmin" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h3>Nuevo administrador</h3>
+        <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetNewAdmin" aria-label="Cerrar">✕</button>
+      </div>
+      <form id="formNewAdmin" class="stack" style="gap:12px;">
+        <div class="field"><label for="newAdminCompanySelect">Empresa *</label><select id="newAdminCompanySelect" required></select></div>
+        <div class="field"><label for="newAdminFullName">Nombre completo *</label><input id="newAdminFullName" required /></div>
+        <div class="field"><label for="newAdminUsername">Usuario *</label><input id="newAdminUsername" required autocapitalize="none" /></div>
+        <div class="field">
+          <label for="newAdminPass">Contraseña (mín. 6) *</label>
+          <div class="input-group">
+            <input id="newAdminPass" required minlength="6" />
+            <button type="button" class="btn-secondary btn-icon" id="btnGenNewAdmPass" title="Generar">⚡</button>
+          </div>
+        </div>
+        <button type="submit" class="btn-primary btn-full">Crear administrador</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 14. Private R2 Lightbox -->
+  <div id="sheetLightbox" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel" style="max-width:620px;">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h3 id="lbTitle">Evidencia R2</h3>
+        <div class="row">
+          <button type="button" class="btn-danger btn-sm hidden" id="lbDeleteBtn">Eliminar</button>
+          <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetLightbox" aria-label="Cerrar">✕</button>
+        </div>
+      </div>
+      <div class="lightbox-stage">
+        <p id="lbLoading" class="small muted">Cargando archivo privado...</p>
+        <img id="lbImg" class="lightbox-media hidden" alt="Evidencia privada" />
+        <video id="lbVid" class="lightbox-media hidden" controls playsinline></video>
+      </div>
+    </div>
+  </div>
+
+  <!-- 15. Native Custom Confirm / Prompt Dialog Sheet -->
+  <div id="sheetDialog" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel" style="max-width:440px;">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h3 id="dialogTitle">Confirmar</h3>
+      </div>
+      <div id="dialogBody"></div>
+      <div id="dialogActions" class="row" style="margin-top:16px;"></div>
     </div>
   </div>
 

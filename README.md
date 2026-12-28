@@ -1,15 +1,30 @@
-# Prestafácil SaaS v5 — Cloudflare Workers + D1 + R2
+# Prestafácil SaaS — Microcréditos Diarios y Cobranza en Campo
 
-Versión modularizada con las funciones principales de tu app original integradas sobre D1 + R2:
-- **Login, Superadmin, Admin de Empresa y Cobrador** con diseño Liquid Glass + modo oscuro OLED.
-- **Cobro con modal**, **ticket visual en Canvas** y envío directo por **WhatsApp**.
-- **Ficha de cliente** con **calendario interactivo de 24 cuotas (sin domingos)**, **refinanciamiento** y **expediente R2** (fotos/videos con **lightbox**).
-- **Emulador de crédito** (24 días), **Mapa MapLibre** para cobrador y admin en vivo, **reasignación de rutas**, **cuadre de caja**, **gastos**, **auditoría** y **exportación CSV**.
+PWA multi-empresa offline-first sobre **Cloudflare Workers + D1 + R2 privado**, diseñada con estándar visual nativo iOS/Android (**60-30-10 OLED**, tarjetas sólidas de alta legibilidad bajo luz solar y **Liquid Glass** exclusivo en barras flotantes y modales).
 
-## Actualización en tu repo GitHub / Cloudflare
-1. Copia el contenido de `prestafacil-cloudflare-v5/` a tu carpeta del repositorio GitHub.
-2. Si vienes de v3, corre una sola vez:
+## Arquitectura
+- **Backend (`worker/`)**: API REST modular en Cloudflare Workers:
+  - `worker/index.js`: Enrutador principal, headers de seguridad y fallback a `ASSETS`.
+  - `worker/lib/crypto.js`: PBKDF2-SHA256 (100,000 iteraciones) con comparación en tiempo constante y sesiones opacas de 256 bits almacenadas con SHA-256 en D1.
+  - `worker/routes/auth.js`: Bootstrap de superadmin, login, logout y verificación de sesión.
+  - `worker/routes/super.js`: CRUD de empresas, suspensión instantánea (revocando sesiones), límites de cobradores y R2, gestión de admins y métricas globales SaaS.
+  - `worker/routes/admin.js`: Resumen ejecutivo, morosidad y alertas, mapa en vivo, cartera con reasignación individual/masiva, gestión de cobradores, cuadre de caja, gastos, auditoría paginada y exportación CSV/PDF.
+  - `worker/routes/app.js`: Operación de cobrador y admin con aislamiento estricto por `company_id`, idempotencia por `mutation_id` (índice `UNIQUE` en D1), historial paginado y entrega privada de media en R2 con soporte `Range`.
+- **Frontend (`public/`)**: ES Modules sin frameworks pesados, IndexedDB offline-first con cola de mutaciones idempotentes, MapLibre GL + OSRM (pantalla completa, brújula, Wake Lock, recálculo >45m, guía por voz), dictado por voz (`SpeechRecognition`), compresión de fotos en Canvas antes de subir a R2 y tickets PNG en Canvas con envío unificado por WhatsApp.
+
+## Despliegue GitHub → Cloudflare
+`wrangler.toml` conserva los bindings `DB` (`prestafacil-db`) y `MEDIA_BUCKET` (`prestafacil-media`).
+
+1. **Instalación nueva en D1**:
    ```bash
-   npx wrangler d1 execute prestafacil-db --remote --file=./worker/migration_v4.sql
+   npx wrangler d1 execute prestafacil-db --remote --file=./worker/schema.sql
    ```
-3. Haz `git add .`, `git commit -m "feat: prestafacil v5"` y `git push`.
+2. **Actualización desde v4/v5 (sin borrar datos)**:
+   ```bash
+   npx wrangler d1 execute prestafacil-db --remote --file=./worker/migration_v6.sql
+   ```
+3. **Configurar secreto de bootstrap inicial** (solo para crear el primer superadmin):
+   ```bash
+   npx wrangler secret put BOOTSTRAP_SECRET
+   ```
+4. Haz `git push` a tu repositorio conectado a Cloudflare Workers para despliegue automático.
