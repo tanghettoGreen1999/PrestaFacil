@@ -1,5 +1,6 @@
 /**
- * API client, private R2 blob loader, and offline-first idempotent mutation sync engine
+ * API client, private R2 blob loader, offline-first idempotent mutation sync engine,
+ * and automatic local-data wipe on 401 session revocation
  */
 
 import { queueMutation, getPendingMutations, removeMutation, clearOfflineData } from './db.js';
@@ -8,6 +9,7 @@ import { makeMutationId } from './utils.js';
 const TOKEN_KEY = 'pf_auth_token';
 const mediaUrlCache = new Map();
 const syncListeners = new Set();
+let unauthorizedHandler = null;
 let isFlushing = false;
 
 export function getToken() {
@@ -19,8 +21,18 @@ export function setToken(token) {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
+export function setUnauthorizedHandler(fn) {
+  unauthorizedHandler = fn;
+}
+
+export async function getPendingMutationCount() {
+  const list = await getPendingMutations().catch(() => []);
+  return list.length;
+}
+
 export async function clearLocalSessionData() {
   localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem('pf_lock_active');
   for (const url of mediaUrlCache.values()) {
     try {
       URL.revokeObjectURL(url);
@@ -64,6 +76,11 @@ export async function apiFetch(path, options = {}) {
 
   const data = await res.json().catch(() => ({ ok: false, error: 'Respuesta inválida del servidor' }));
   if (!res.ok) {
+    // If session was revoked by admin/superadmin, trigger immediate clean logout & wipe
+    const isAuthAttempt = path === '/api/auth/login' || path.startsWith('/api/auth/pin/');
+    if (res.status === 401 && !isAuthAttempt && getToken() && typeof unauthorizedHandler === 'function') {
+      unauthorizedHandler(data.error || 'Tu sesión fue cerrada o revocada.');
+    }
     const err = new Error(data.error || `Error ${res.status}`);
     err.status = res.status;
     err.data = data;
@@ -72,10 +89,6 @@ export async function apiFetch(path, options = {}) {
   return data;
 }
 
-/**
- * Fetches private R2 media via authenticated Worker endpoint and returns a cached Blob URL
- * Guarantees private media renders reliably with Bearer token + cookie auth
- */
 export async function loadProtectedMediaUrl(mediaId) {
   if (mediaUrlCache.has(mediaId)) return mediaUrlCache.get(mediaId);
   const token = getToken();
@@ -100,9 +113,6 @@ export function invalidateMediaCache(mediaId) {
   }
 }
 
-/**
- * Downloads CSV or binary export securely using Bearer auth
- */
 export async function downloadAuthenticatedFile(path, filename) {
   const token = getToken();
   const res = await fetch(path, {
@@ -121,10 +131,6 @@ export async function downloadAuthenticatedFile(path, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/**
- * Executes an idempotent write immediately if online; if offline or network drops,
- * persists it in IndexedDB with its unique mutationId so D1 guarantees zero duplicates on replay.
- */
 export async function mutateOfflineSafe({ endpoint, method = 'POST', payload = {}, summary = '', companyId = '' }) {
   const mutationId = payload.mutationId || makeMutationId('mut');
   const bodyObj = { ...payload, mutationId };
@@ -143,7 +149,6 @@ export async function mutateOfflineSafe({ endpoint, method = 'POST', payload = {
     await emitSyncStatus();
     return { ...res, queued: false, mutationId };
   } catch (err) {
-    // Only queue on network/5xx errors; surface 4xx validation/RBAC errors directly!
     if (!err.status || err.status >= 500) {
       await queueMutation({
         mutationId,
@@ -161,9 +166,6 @@ export async function mutateOfflineSafe({ endpoint, method = 'POST', payload = {
   }
 }
 
-/**
- * Replays all queued offline mutations in FIFO order using their idempotent mutationId
- */
 export async function flushMutationQueue() {
   if (isFlushing || !navigator.onLine || !getToken()) {
     await emitSyncStatus();
@@ -185,10 +187,8 @@ export async function flushMutationQueue() {
         synced++;
       } catch (err) {
         if (err.status && err.status >= 400 && err.status < 500) {
-          // Permanent validation/business error (e.g. loan already paid or deleted) — drop to avoid blocking queue
           await removeMutation(item.mutationId);
         } else {
-          // Network dropped mid-flush; stop and retry later
           break;
         }
       }

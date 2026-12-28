@@ -1,5 +1,6 @@
 /**
- * Auth routes: bootstrap superadmin, login, logout, current session
+ * Auth routes: bootstrap superadmin, login, logout, current session,
+ * and 4-digit PBKDF2 PIN management + verification with lockout
  */
 
 import {
@@ -20,7 +21,30 @@ import {
   cleanText,
   validateUsername,
 } from '../lib/http.js';
-import { createSession, logAudit } from '../lib/db.js';
+import { createSession, logAudit, computePinStatus } from '../lib/db.js';
+
+const MAX_PIN_ATTEMPTS = 5;
+const PIN_LOCK_DURATION_MS = 15 * 60 * 1000; // 15 minutes
+
+function formatUserPayload(u, companyNameFallback = 'Plataforma Global') {
+  const now = Date.now();
+  const pinStatus = computePinStatus(u, now);
+  return {
+    id: u.user_id || u.id,
+    username: u.username,
+    fullName: u.full_name,
+    role: u.role,
+    companyId: u.company_id || null,
+    companyName: u.company_name || companyNameFallback,
+    maxCollectors: u.max_collectors || null,
+    storageLimitMb: u.storage_limit_mb || null,
+    hasPin: Boolean(u.pin_hash),
+    pinStatus,
+    pinLocked: pinStatus === 'locked',
+    pinLockedUntil: u.pin_locked_until || null,
+    pinUpdatedAt: u.pin_updated_at || null,
+  };
+}
 
 export async function handlePublicAuthRoutes(path, method, request, env) {
   // POST /api/auth/bootstrap — Initial superadmin creation protected by BOOTSTRAP_SECRET
@@ -77,6 +101,15 @@ export async function handlePublicAuthRoutes(path, method, request, env) {
       return unauthorized('Usuario o contraseña incorrectos.');
     }
 
+    // Successful full password login also clears any temporary PIN lockout
+    if (user.pin_attempts > 0 || user.pin_locked_until) {
+      await env.DB.prepare('UPDATE users SET pin_attempts = 0, pin_locked_until = NULL WHERE id = ?')
+        .bind(user.id)
+        .run();
+      user.pin_attempts = 0;
+      user.pin_locked_until = null;
+    }
+
     const { rawToken, expiresAt } = await createSession(env, user);
     const cookie = buildSessionCookie(request, rawToken, Math.floor(SESSION_TTL_MS / 1000));
     await logAudit(env, user.company_id, user.id, 'LOGIN', `Inicio de sesión (${user.role})`);
@@ -86,16 +119,7 @@ export async function handlePublicAuthRoutes(path, method, request, env) {
         ok: true,
         token: rawToken,
         expiresAt,
-        user: {
-          id: user.id,
-          username: user.username,
-          fullName: user.full_name,
-          role: user.role,
-          companyId: user.company_id,
-          companyName: user.company_name || 'Plataforma Global',
-          maxCollectors: user.max_collectors || null,
-          storageLimitMb: user.storage_limit_mb || null,
-        },
+        user: formatUserPayload(user),
       },
       200,
       { 'Set-Cookie': cookie }
@@ -117,21 +141,136 @@ export async function handlePublicAuthRoutes(path, method, request, env) {
   return null;
 }
 
-export async function handleProtectedAuthRoutes(path, method, session) {
+export async function handleProtectedAuthRoutes(path, method, request, env, session) {
+  // GET /api/auth/me
   if (path === '/api/auth/me' && method === 'GET') {
     return json({
       ok: true,
-      user: {
-        id: session.user_id,
-        username: session.username,
-        fullName: session.full_name,
-        role: session.role,
-        companyId: session.company_id,
-        companyName: session.company_name || 'Plataforma Global',
-        maxCollectors: session.max_collectors || null,
-        storageLimitMb: session.storage_limit_mb || null,
-      },
+      user: formatUserPayload(session),
     });
   }
+
+  // POST /api/auth/pin/set — Create or change 4-digit PIN (stored ONLY as PBKDF2 hash)
+  if (path === '/api/auth/pin/set' && method === 'POST') {
+    const body = await readJson(request);
+    const pin = String(body.pin || '').trim();
+    if (!/^\d{4}$/.test(pin)) {
+      return badRequest('El PIN debe tener exactamente 4 dígitos numéricos.');
+    }
+
+    // If user already has a PIN, require currentPin OR account password to change it
+    if (session.pin_hash) {
+      const currentPin = String(body.currentPin || '').trim();
+      const password = String(body.password || '');
+      const okPin = currentPin && /^\d{4}$/.test(currentPin) && (await verifyPassword(currentPin, session.pin_hash));
+      const okPass = password && (await verifyPassword(password, session.password_hash));
+      if (!okPin && !okPass) {
+        return unauthorized('Confirma tu PIN actual o tu contraseña para cambiar el PIN.');
+      }
+    }
+
+    const now = Date.now();
+    const hashedPin = await hashPassword(pin);
+    await env.DB.prepare(
+      `UPDATE users SET pin_hash = ?, pin_attempts = 0, pin_locked_until = NULL, pin_updated_at = ? WHERE id = ?`
+    )
+      .bind(hashedPin, now, session.user_id)
+      .run();
+    await logAudit(env, session.company_id, session.user_id, 'CONFIGURAR_PIN', 'PIN de 4 dígitos configurado/actualizado');
+    return json({ ok: true, hasPin: true, pinStatus: 'active', pinUpdatedAt: now });
+  }
+
+  // POST /api/auth/pin/disable or DELETE /api/auth/pin
+  if ((path === '/api/auth/pin/disable' && method === 'POST') || (path === '/api/auth/pin' && method === 'DELETE')) {
+    const body = await readJson(request);
+    if (session.pin_hash) {
+      const currentPin = String(body.currentPin || '').trim();
+      const password = String(body.password || '');
+      const okPin = currentPin && /^\d{4}$/.test(currentPin) && (await verifyPassword(currentPin, session.pin_hash));
+      const okPass = password && (await verifyPassword(password, session.password_hash));
+      if (!okPin && !okPass) {
+        return unauthorized('Confirma tu PIN actual o tu contraseña para desactivar el PIN.');
+      }
+    }
+
+    await env.DB.prepare(
+      `UPDATE users SET pin_hash = NULL, pin_attempts = 0, pin_locked_until = NULL, pin_updated_at = NULL WHERE id = ?`
+    )
+      .bind(session.user_id)
+      .run();
+    await logAudit(env, session.company_id, session.user_id, 'DESACTIVAR_PIN', 'PIN de 4 dígitos desactivado por el usuario');
+    return json({ ok: true, hasPin: false, pinStatus: 'none' });
+  }
+
+  // POST /api/auth/pin/verify — Unlock active session via 4-digit PIN (with 5-attempt lockout)
+  if (path === '/api/auth/pin/verify' && method === 'POST') {
+    if (!session.pin_hash) {
+      return badRequest('No tienes un PIN configurado.');
+    }
+    const now = Date.now();
+    if (session.pin_locked_until && Number(session.pin_locked_until) > now) {
+      const waitSec = Math.ceil((Number(session.pin_locked_until) - now) / 1000);
+      return json(
+        {
+          ok: false,
+          error: `PIN bloqueado temporalmente. Intenta en ${Math.ceil(waitSec / 60)} min o inicia sesión con tu contraseña.`,
+          locked: true,
+          lockedUntil: Number(session.pin_locked_until),
+          attemptsRemaining: 0,
+        },
+        423
+      );
+    }
+
+    const body = await readJson(request);
+    const pin = String(body.pin || '').trim();
+    if (!/^\d{4}$/.test(pin)) {
+      return badRequest('Ingresa 4 dígitos.');
+    }
+
+    const valid = await verifyPassword(pin, session.pin_hash);
+    if (!valid) {
+      const nextAttempts = Number(session.pin_attempts || 0) + 1;
+      if (nextAttempts >= MAX_PIN_ATTEMPTS) {
+        const lockedUntil = now + PIN_LOCK_DURATION_MS;
+        await env.DB.prepare('UPDATE users SET pin_attempts = ?, pin_locked_until = ? WHERE id = ?')
+          .bind(nextAttempts, lockedUntil, session.user_id)
+          .run();
+        await logAudit(env, session.company_id, session.user_id, 'PIN_BLOQUEADO', `Bloqueado tras ${MAX_PIN_ATTEMPTS} intentos fallidos`);
+        return json(
+          {
+            ok: false,
+            error: 'PIN bloqueado por demasiados intentos fallidos. Usa tu contraseña o pide al admin resetear tu PIN.',
+            locked: true,
+            lockedUntil,
+            attemptsRemaining: 0,
+          },
+          423
+        );
+      }
+
+      await env.DB.prepare('UPDATE users SET pin_attempts = ? WHERE id = ?')
+        .bind(nextAttempts, session.user_id)
+        .run();
+      const remaining = MAX_PIN_ATTEMPTS - nextAttempts;
+      return json(
+        {
+          ok: false,
+          error: `PIN incorrecto. Te quedan ${remaining} intento(s).`,
+          locked: false,
+          attemptsRemaining: remaining,
+        },
+        401
+      );
+    }
+
+    // Valid PIN — reset attempts
+    await env.DB.prepare('UPDATE users SET pin_attempts = 0, pin_locked_until = NULL WHERE id = ?')
+      .bind(session.user_id)
+      .run();
+
+    return json({ ok: true, unlocked: true });
+  }
+
   return null;
 }

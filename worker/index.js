@@ -1,6 +1,6 @@
 /**
- * PRESTAFÁCIL SAAS — CLOUDFLARE WORKER ENTRYPOINT
- * Modular REST API | Multi-Tenant D1 | Private R2 | PBKDF2-100k + SHA-256 Sessions
+ * PRESTAFÁCIL SAAS v6.2 — CLOUDFLARE WORKER ENTRYPOINT
+ * Modular REST API | Multi-Tenant D1 | Private R2 | PBKDF2-100k + SHA-256 Sessions + PIN Lock
  */
 
 import { json, unauthorized, notFound } from './lib/http.js';
@@ -16,7 +16,6 @@ export default {
     const path = url.pathname;
     const method = request.method;
 
-    // CORS preflight for API routes
     if (method === 'OPTIONS' && path.startsWith('/api/')) {
       const origin = request.headers.get('Origin') || '';
       return new Response(null, {
@@ -30,7 +29,6 @@ export default {
       });
     }
 
-    // Serve static PWA assets for all non-API paths
     if (!path.startsWith('/api/')) {
       return env.ASSETS.fetch(request);
     }
@@ -45,7 +43,7 @@ export default {
       if (!session) return unauthorized();
 
       // Protected endpoints by domain
-      const authRes = await handleProtectedAuthRoutes(path, method, session);
+      const authRes = await handleProtectedAuthRoutes(path, method, request, env, session);
       if (authRes) return authRes;
 
       const superRes = await handleSuperRoutes(path, method, request, env, session);

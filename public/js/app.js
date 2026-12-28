@@ -1,5 +1,7 @@
 /**
- * PRESTAFÁCIL SAAS — MAIN PWA ENTRYPOINT
+ * PRESTAFÁCIL SAAS v6.2 — MAIN PWA ENTRYPOINT
+ * Integrates 4-digit PIN / Biometry Lock, Logout Confirmation with Offline Queue Warning,
+ * Profile Menu (Perfil/Actividad/Papelera/Ajustes), and automatic 401 session wipe
  */
 
 import {
@@ -7,6 +9,7 @@ import {
   getToken,
   setToken,
   clearLocalSessionData,
+  setUnauthorizedHandler,
   flushMutationQueue,
   onSyncStatusChange,
   initSyncMonitor,
@@ -24,6 +27,8 @@ import {
   closeAllSheets,
   setButtonLoading,
 } from './ui.js';
+import { initLockHandlers, syncLockUser, clearLockState } from './lock.js';
+import { initProfileHandlers, setProfileContext, confirmLogoutFlow } from './views/profile.js';
 import { initDossierHandlers } from './views/dossier.js';
 import {
   mountCollector,
@@ -32,8 +37,8 @@ import {
   initCollectorHandlers,
   onCollectorTabActivated,
 } from './views/collector.js';
-import { mountAdmin, initAdminHandlers, onAdminTabActivated } from './views/admin.js';
-import { mountSuperadmin, initSuperHandlers } from './views/superadmin.js';
+import { mountAdmin, refreshAdminData, initAdminHandlers, onAdminTabActivated } from './views/admin.js';
+import { mountSuperadmin, refreshSuperData, initSuperHandlers } from './views/superadmin.js';
 
 let currentUser = null;
 
@@ -81,9 +86,36 @@ function updateSyncPills({ status, pending }) {
   });
 }
 
+async function performFullLogout(notifyMsg = '') {
+  try {
+    await apiFetch('/api/auth/logout', { method: 'POST' });
+  } catch {}
+  unmountCollector();
+  clearLockState();
+  closeAllSheets();
+  await clearLocalSessionData();
+  currentUser = null;
+  showView('login');
+  if (notifyMsg) toast(notifyMsg, 'warn', 4000);
+}
+
+async function refreshCurrentRoleData() {
+  if (!currentUser) return;
+  if (currentUser.role === 'collector') await refreshCollectorData();
+  else if (currentUser.role === 'admin') await refreshAdminData();
+  else if (currentUser.role === 'superadmin') await refreshSuperData();
+}
+
 async function routeByRole(user) {
   currentUser = user;
   closeAllSheets();
+
+  setProfileContext({
+    user,
+    onLogout: () => performFullLogout('Sesión cerrada correctamente.'),
+    onRestored: refreshCurrentRoleData,
+  });
+  syncLockUser(user, () => performFullLogout('Inicia sesión con tu usuario y contraseña.'));
 
   if (user.role === 'superadmin') {
     showView('super');
@@ -103,7 +135,6 @@ async function routeByRole(user) {
     observeDock(dock, (tab) => switchTab('col', tab));
     switchTab('col', 'inicio');
     await mountCollector(user);
-    // Replay any queued offline mutations automatically on boot
     const flushed = await flushMutationQueue();
     if (flushed.synced > 0) {
       toast(`${flushed.synced} operación(es) offline sincronizadas.`, 'ok');
@@ -113,7 +144,12 @@ async function routeByRole(user) {
 }
 
 function bindGlobalEvents() {
-  // Theme toggle
+  // Revocation guard: any 401 on protected API calls immediately wipes local state
+  setUnauthorizedHandler((msg) => {
+    performFullLogout(msg || 'Tu sesión expiró o fue revocada.');
+  });
+
+  // Theme toggle (login screen button)
   document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
     btn.addEventListener('click', () => {
       haptic(8);
@@ -121,18 +157,9 @@ function bindGlobalEvents() {
     });
   });
 
-  // Logout
+  // Any direct logout triggers go through iOS confirmation + offline warning
   document.querySelectorAll('[data-logout]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      haptic(12);
-      try {
-        await apiFetch('/api/auth/logout', { method: 'POST' });
-      } catch {}
-      unmountCollector();
-      await clearLocalSessionData();
-      currentUser = null;
-      showView('login');
-    });
+    btn.addEventListener('click', () => confirmLogoutFlow());
   });
 
   // Manual sync pill click
@@ -191,9 +218,11 @@ async function boot() {
   initTheme();
   initSheetDismissHandlers();
   initFabSpeedDial();
+  initLockHandlers();
+  initProfileHandlers();
   initDossierHandlers();
   initCollectorHandlers((tab) => switchTab('col', tab));
-  initAdminHandlers();
+  initAdminHandlers((tab) => switchTab('admin', tab));
   initSuperHandlers();
   bindGlobalEvents();
   registerServiceWorker();
@@ -212,9 +241,8 @@ async function boot() {
   try {
     const res = await apiFetch('/api/auth/me');
     await routeByRole(res.user);
-  } catch (err) {
+  } catch {
     if (!navigator.onLine) {
-      // Allow offline access only if we don't receive an explicit 401/403
       toast('Sin conexión. Inicia sesión cuando recuperes señal.', 'warn');
       showView('login');
     } else {

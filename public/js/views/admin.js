@@ -1,6 +1,8 @@
 /**
- * Company Admin Experience Module
- * Dock: Resumen | En Vivo | Cartera | Equipo | Auditoría
+ * Company Admin Experience Module (v6.2)
+ * - Dock: Resumen | En Vivo | Cartera | Equipo | Auditoría
+ * - Ficha de Cobrador (#sheetCollectorDetail) with PIN status, Reset PIN, GPS focus, route filter & quick actions
+ * - Secure JSON Backup Importer (#sheetJsonImport) with dry-run preview & idempotent commit (Admin-only)
  */
 
 import {
@@ -21,25 +23,38 @@ import {
   closeSheet,
   openConfirmSheet,
   openPromptSheet,
+  initSegmentedControl,
+  updateSegmentedLens,
   setButtonLoading,
   renderSkeletonList,
   renderErrorState,
 } from '../ui.js';
 import { AdminLiveMapController } from '../map.js';
 import { openClientDossier, refreshOpenDossier } from './dossier.js';
+import { setProfileContext } from './profile.js';
 
 let user = null;
 let state = { overview: null, collectors: [], clients: [], loans: [], payments: [], media: [] };
 let selectedClientIds = new Set();
-let carteraFilter = 'todos'; // todos | mora | activos
+let carteraFilter = 'todos';
 let carteraCollectorFilter = 'all';
 let mapCollectorFilter = 'all';
 let auditPage = 1;
 let closureTarget = null;
+let activeCollectorDetail = null;
+let colDetailClientFilter = 'todos';
+let pendingImportBackup = null;
+let adminTabSwitcher = null;
 const liveMap = new AdminLiveMapController();
 
 export function getAdminState() {
   return state;
+}
+
+function pinBadgeHtml(pinStatus) {
+  if (pinStatus === 'locked') return '<span class="badge err">PIN bloqueado</span>';
+  if (pinStatus === 'active') return '<span class="badge ok">PIN activo</span>';
+  return '<span class="badge">Sin PIN</span>';
 }
 
 export async function mountAdmin(currentUser) {
@@ -65,8 +80,12 @@ export async function refreshAdminData() {
       payments: sync.payments || [],
       media: sync.media || [],
     };
+    setProfileContext({ user, collectors: state.collectors });
     renderAllAdmin();
     refreshOpenDossier();
+    if (activeCollectorDetail && document.getElementById('sheetCollectorDetail')?.classList.contains('open')) {
+      loadCollectorDetail(activeCollectorDetail.collector.id, false);
+    }
   } catch (err) {
     renderErrorState(document.getElementById('adminRankingList'), err.message || 'No se pudo cargar el panel.', refreshAdminData);
     toast(err.message || 'Error al cargar panel de empresa', 'err');
@@ -138,7 +157,7 @@ function renderResumen() {
         return `
           <article class="card card-compact">
             <div class="row-between">
-              <div class="row" style="min-width:0;">
+              <div class="row" style="min-width:0; cursor:pointer;" data-open-col-detail="${escapeHTML(bc.id)}">
                 <span class="rank-num ${medalCls} num">#${idx + 1}</span>
                 <div style="min-width:0;">
                   <strong class="small">${escapeHTML(bc.full_name)}</strong>
@@ -155,7 +174,10 @@ function renderResumen() {
             </div>
             <div class="row-between" style="margin-top:8px;">
               <span class="xs muted num">Ef ${money(bc.cash_today)} · Yp ${money(bc.yape_today)} · Pl ${money(bc.plin_today)}</span>
-              <button type="button" class="btn-secondary btn-sm" data-open-closure="${escapeHTML(bc.id)}">Cuadrar caja</button>
+              <div class="row">
+                <button type="button" class="btn-secondary btn-sm" data-open-col-detail="${escapeHTML(bc.id)}">Ver ficha</button>
+                <button type="button" class="btn-secondary btn-sm" data-open-closure="${escapeHTML(bc.id)}">Cuadrar</button>
+              </div>
             </div>
           </article>
         `;
@@ -177,19 +199,24 @@ function renderAdminLiveTab() {
     listEl.innerHTML = '<div class="empty-state small">Ningún cobrador ha enviado señal GPS todavía.</div>';
     return;
   }
+  const now = Date.now();
   listEl.innerHTML = locs
-    .map(
-      (l) => `
-      <div class="card card-compact row-between">
-        <div>
-          <strong class="small">${escapeHTML(l.full_name)}</strong>
-          <span class="xs muted">@${escapeHTML(l.username)}</span>
-          <p class="xs muted num">${Number(l.lat).toFixed(5)}, ${Number(l.lng).toFixed(5)} · ±${Math.round(l.accuracy || 0)}m</p>
+    .map((l) => {
+      const isLive = l.is_live !== undefined ? Boolean(l.is_live) : now - Number(l.updated_at || 0) < 20 * 60 * 1000;
+      return `
+        <div class="card card-compact row-between">
+          <div style="cursor:pointer;" data-focus-map-col="${escapeHTML(l.user_id)}">
+            <strong class="small">${escapeHTML(l.full_name)}</strong>
+            <span class="xs muted">@${escapeHTML(l.username)}</span>
+            <p class="xs muted num">${Number(l.lat).toFixed(5)}, ${Number(l.lng).toFixed(5)} · ±${Math.round(l.accuracy || 0)}m</p>
+          </div>
+          <div class="row">
+            <span class="badge ${isLive ? 'ok' : 'warn'}">${isLive ? 'En ruta' : 'Sin señal reciente'}</span>
+            <span class="cap muted">${escapeHTML(relativeTime(l.updated_at))}</span>
+          </div>
         </div>
-        <span class="badge ok">${escapeHTML(relativeTime(l.updated_at))}</span>
-      </div>
-    `
-    )
+      `;
+    })
     .join('');
 }
 
@@ -219,6 +246,11 @@ function populateCollectorDropdowns() {
     fromSel.innerHTML = state.collectors.map((c) => `<option value="${escapeHTML(c.id)}">${escapeHTML(c.full_name)} (${escapeHTML(c.status)})</option>`).join('');
   }
   if (toSel) toSel.innerHTML = opts || '<option value="">Sin cobradores activos</option>';
+
+  const impColSel = document.getElementById('importTargetCollector');
+  if (impColSel) {
+    impColSel.innerHTML = `<option value="">Sin asignar (solo cartera empresa)</option>${opts}`;
+  }
 }
 
 function renderCartera() {
@@ -240,7 +272,6 @@ function renderCartera() {
       return { c, activeLoans, rem, inMora, mediaCount };
     });
 
-  // Update live chip counters
   document.getElementById('admChipCnt-todos').textContent = String(enriched.length);
   document.getElementById('admChipCnt-mora').textContent = String(enriched.filter((x) => x.inMora).length);
   document.getElementById('admChipCnt-activos').textContent = String(enriched.filter((x) => x.activeLoans.length > 0).length);
@@ -322,13 +353,18 @@ function renderEquipo() {
           <div>
             <strong>${escapeHTML(c.full_name)}</strong>
             <span class="xs muted">@${escapeHTML(c.username)}</span>
-            <span class="badge ${c.status === 'active' ? 'ok' : 'err'}">${escapeHTML(c.status)}</span>
-            <p class="xs muted num" style="margin-top:4px;">${c.client_count || 0} clientes asignados · Hoy: ${money(c.collected_today)}</p>
+            <div class="row" style="margin-top:5px; gap:5px; flex-wrap:wrap;">
+              <span class="badge ${c.status === 'active' ? 'ok' : 'err'}">${c.status === 'active' ? 'Activo' : 'Desactivado'}</span>
+              ${pinBadgeHtml(c.pin_status)}
+            </div>
+            <p class="xs muted num" style="margin-top:5px;">${c.client_count || 0} clientes asignados · Hoy: ${money(c.collected_today)}</p>
           </div>
         </div>
         <div class="row" style="margin-top:10px; flex-wrap:wrap;">
-          <button type="button" class="btn-secondary btn-sm" data-open-closure="${escapeHTML(c.id)}">Cuadre caja</button>
-          <button type="button" class="btn-secondary btn-sm" data-col-pass="${escapeHTML(c.id)}" data-user="${escapeHTML(c.username)}">Cambiar clave</button>
+          <button type="button" class="btn-primary btn-sm" data-open-col-detail="${escapeHTML(c.id)}">Ver ficha</button>
+          <button type="button" class="btn-secondary btn-sm" data-open-closure="${escapeHTML(c.id)}">Cuadre</button>
+          ${c.pin_status !== 'none' ? `<button type="button" class="btn-warning btn-sm" data-col-reset-pin="${escapeHTML(c.id)}" data-user="${escapeHTML(c.username)}">Reset PIN</button>` : ''}
+          <button type="button" class="btn-secondary btn-sm" data-col-pass="${escapeHTML(c.id)}" data-user="${escapeHTML(c.username)}">Clave</button>
           ${
             c.status === 'active'
               ? `<button type="button" class="btn-danger btn-sm" data-col-deactivate="${escapeHTML(c.id)}" data-user="${escapeHTML(c.username)}">Desactivar</button>`
@@ -338,6 +374,147 @@ function renderEquipo() {
       </article>
     `
     )
+    .join('');
+}
+
+/* ---------- FICHA DE COBRADOR (SHEET DETALLE EN PANEL ADMIN) ---------- */
+function switchColDetailTab(tab) {
+  ['clientes', 'pagos', 'auditoria'].forEach((t) => {
+    document.getElementById(`colDetPanel-${t}`)?.classList.toggle('hidden', t !== tab);
+  });
+  const seg = document.getElementById('colDetSeg');
+  if (seg) {
+    seg.querySelectorAll('.seg-btn').forEach((b) => {
+      const act = b.dataset.seg === tab;
+      b.classList.toggle('active', act);
+      b.setAttribute('aria-selected', act ? 'true' : 'false');
+    });
+    updateSegmentedLens(seg);
+  }
+}
+
+async function loadCollectorDetail(collectorId, openModal = true) {
+  if (openModal) {
+    switchColDetailTab('clientes');
+    renderSkeletonList(document.getElementById('colDetClientsList'), 3);
+    openSheet('sheetCollectorDetail');
+  }
+
+  try {
+    const res = await apiFetch(`/api/admin/collectors/${encodeURIComponent(collectorId)}/detail`);
+    activeCollectorDetail = res;
+    renderCollectorDetailSheet();
+  } catch (err) {
+    renderErrorState(document.getElementById('colDetClientsList'), err.message, () => loadCollectorDetail(collectorId, false));
+  }
+}
+
+function renderCollectorDetailSheet() {
+  if (!activeCollectorDetail) return;
+  const { collector: col, todaySummary: sum, location: loc, clients, recentPayments, audits } = activeCollectorDetail;
+
+  document.getElementById('colDetName').textContent = col.full_name;
+  document.getElementById('colDetUser').textContent = `@${col.username}`;
+  document.getElementById('colDetBadges').innerHTML = `
+    <span class="badge ${col.status === 'active' ? 'ok' : 'err'}">${col.status === 'active' ? 'Activo' : 'Desactivado'}</span>
+    ${pinBadgeHtml(col.pin_status)}
+  `;
+
+  document.getElementById('colDetToday').textContent = money(sum.collected_today);
+  document.getElementById('colDetGoal').textContent = money(sum.daily_goal);
+  document.getElementById('colDetEff').textContent = `${sum.effectiveness_pct}%`;
+  document.getElementById('colDetPaymentsCnt').textContent = `${sum.payments_today} pagos`;
+  document.getElementById('colDetEf').textContent = money(sum.cash_today);
+  document.getElementById('colDetYa').textContent = money(sum.yape_today);
+  document.getElementById('colDetPl').textContent = money(sum.plin_today);
+
+  // Security action buttons
+  const resetPinBtn = document.getElementById('colDetResetPinBtn');
+  resetPinBtn.disabled = col.pin_status === 'none';
+  const toggleBtn = document.getElementById('colDetToggleStatusBtn');
+  toggleBtn.textContent = col.status === 'active' ? 'Desactivar' : 'Reactivar';
+  toggleBtn.className = col.status === 'active' ? 'btn-danger btn-sm' : 'btn-primary btn-sm';
+
+  // GPS Card
+  const gpsInfo = document.getElementById('colDetGpsInfo');
+  const gpsFocusBtn = document.getElementById('colDetFocusMapBtn');
+  if (loc) {
+    gpsInfo.innerHTML = `
+      <span class="badge ${loc.is_live ? 'ok' : 'warn'}">${loc.is_live ? 'En ruta' : 'Sin señal reciente'}</span>
+      <span class="xs muted num" style="margin-left:6px;">${Number(loc.lat).toFixed(4)}, ${Number(loc.lng).toFixed(4)} · ${escapeHTML(relativeTime(loc.updated_at))}</span>
+    `;
+    gpsFocusBtn.disabled = false;
+  } else {
+    gpsInfo.innerHTML = '<span class="xs muted">Este cobrador aún no ha reportado GPS.</span>';
+    gpsFocusBtn.disabled = true;
+  }
+
+  renderColDetClientsList();
+
+  // Recent payments tab
+  document.getElementById('colDetPaysList').innerHTML =
+    (recentPayments || [])
+      .map(
+        (p) => `
+        <div class="card card-compact row-between">
+          <div>
+            <strong class="small">${escapeHTML((p.first_name || '') + ' ' + (p.last_name || ''))}</strong>
+            <p class="xs muted">${escapeHTML(p.paid_date)} · ${escapeHTML(p.paid_time || '')} · ${escapeHTML(p.method)}</p>
+          </div>
+          <strong class="num text-accent">${money(p.amount)}</strong>
+        </div>`
+      )
+      .join('') || '<div class="empty-state small">Sin pagos recientes.</div>';
+
+  // Collector audits tab
+  document.getElementById('colDetAuditsList').innerHTML =
+    (audits || [])
+      .map(
+        (a) => `
+        <div class="card card-compact">
+          <div class="row-between">
+            <span class="badge">${escapeHTML(a.action)}</span>
+            <span class="cap subtle">${escapeHTML(relativeTime(a.created_at))}</span>
+          </div>
+          <p class="xs muted" style="margin-top:4px;">${escapeHTML(a.detail || '—')}</p>
+        </div>`
+      )
+      .join('') || '<div class="empty-state small">Sin eventos registrados para este cobrador.</div>';
+}
+
+function renderColDetClientsList() {
+  if (!activeCollectorDetail) return;
+  const list = activeCollectorDetail.clients || [];
+  const filtered =
+    colDetailClientFilter === 'todos' ? list : list.filter((c) => c.loan_status === colDetailClientFilter);
+
+  const el = document.getElementById('colDetClientsList');
+  if (!filtered.length) {
+    el.innerHTML = '<div class="empty-state small">Sin clientes en este filtro.</div>';
+    return;
+  }
+
+  el.innerHTML = filtered
+    .map((c) => {
+      const badge =
+        c.loan_status === 'mora'
+          ? `<span class="badge err num">${c.overdue_days}d mora</span>`
+          : c.loan_status === 'al_dia'
+            ? '<span class="badge ok">Al día</span>'
+            : c.loan_status === 'pagado'
+              ? '<span class="badge info">Pagado</span>'
+              : '<span class="badge">Sin crédito</span>';
+      return `
+        <div class="card card-compact row-between ${c.loan_status === 'mora' ? 'priority-mora' : ''}">
+          <div style="min-width:0; flex:1;">
+            <strong class="small">${escapeHTML(c.first_name)} ${escapeHTML(c.last_name)}</strong>
+            <p class="xs muted num">Saldo: ${money(c.remaining)} · R2: ${c.media_count} arch.</p>
+            <div style="margin-top:4px;">${badge}</div>
+          </div>
+          <button type="button" class="btn-secondary btn-sm" data-col-det-client="${escapeHTML(c.id)}">Expediente</button>
+        </div>
+      `;
+    })
     .join('');
 }
 
@@ -439,6 +616,23 @@ function updateClosureDiff() {
   el.className = `badge num ${diff < -0.01 ? 'err' : 'ok'}`;
 }
 
+async function resetCollectorPin(colId, username) {
+  const ok = await openConfirmSheet({
+    title: `Resetear PIN de @${username}`,
+    message: 'El cobrador quedará sin PIN y deberá configurar uno nuevo en su dispositivo. Esta acción queda auditada.',
+    confirmLabel: 'Resetear PIN',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await apiFetch(`/api/admin/collectors/${encodeURIComponent(colId)}/reset-pin`, { method: 'POST' });
+    toast(`PIN de @${username} reseteado.`, 'ok');
+    await refreshAdminData();
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+}
+
 function exportExecutivePdf() {
   const ov = state.overview || {};
   const k = ov.kpis || {};
@@ -476,29 +670,200 @@ function exportExecutivePdf() {
         )
         .join('')}
     </table>
-    <h2>Cuadres de Caja Recientes</h2>
-    <table>
-      <tr><th>Fecha</th><th>Cobrador</th><th>Esperado</th><th>Entregado</th><th>Diferencia</th><th>Detalle</th></tr>
-      ${(ov.closures || [])
-        .slice(0, 15)
-        .map(
-          (c) => `<tr>
-            <td>${escapeHTML(c.close_date)}</td>
-            <td>${escapeHTML(c.collector_name || '')}</td>
-            <td>${money(c.expected_amount)}</td>
-            <td>${money(c.delivered_amount)}</td>
-            <td>${money(c.difference)}</td>
-            <td>${escapeHTML(c.note || '')}</td>
-          </tr>`
-        )
-        .join('')}
-    </table>
   `;
   haptic(12);
   window.print();
 }
 
-export function initAdminHandlers() {
+export function initAdminHandlers(switchAdminTab) {
+  adminTabSwitcher = switchAdminTab;
+  initSegmentedControl(document.getElementById('colDetSeg'), (tab) => switchColDetailTab(tab));
+
+  // Ficha de Cobrador client filter chips
+  document.querySelectorAll('[data-coldet-filter]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      colDetailClientFilter = chip.dataset.coldetFilter;
+      document.querySelectorAll('[data-coldet-filter]').forEach((x) => x.classList.toggle('active', x === chip));
+      haptic(8);
+      renderColDetClientsList();
+    });
+  });
+
+  // Ficha de Cobrador actions
+  document.getElementById('colDetResetPinBtn')?.addEventListener('click', () => {
+    if (!activeCollectorDetail) return;
+    resetCollectorPin(activeCollectorDetail.collector.id, activeCollectorDetail.collector.username);
+  });
+
+  document.getElementById('colDetChangePassBtn')?.addEventListener('click', async () => {
+    if (!activeCollectorDetail) return;
+    const col = activeCollectorDetail.collector;
+    const np = await openPromptSheet({
+      title: 'Cambiar clave de cobrador',
+      subtitle: `Se revocarán inmediatamente todas las sesiones activas de @${col.username}.`,
+      label: 'Nueva contraseña (mín. 6 caracteres)',
+      defaultValue: generatePassword(10),
+      minLength: 6,
+      generateBtn: true,
+      confirmLabel: 'Cambiar y revocar',
+    });
+    if (!np) return;
+    try {
+      await apiFetch(`/api/admin/collectors/${encodeURIComponent(col.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ newPassword: np }),
+      });
+      toast('Clave actualizada y sesiones revocadas.', 'ok');
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  });
+
+  document.getElementById('colDetToggleStatusBtn')?.addEventListener('click', async () => {
+    if (!activeCollectorDetail) return;
+    const col = activeCollectorDetail.collector;
+    if (col.status === 'active') {
+      const ok = await openConfirmSheet({
+        title: `Desactivar a @${col.username}`,
+        message: 'Se revocará su sesión y PIN inmediatamente. El historial contable se conserva.',
+        confirmLabel: 'Desactivar',
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        await apiFetch(`/api/admin/collectors/${encodeURIComponent(col.id)}`, { method: 'DELETE' });
+        toast('Cobrador desactivado.', 'ok');
+        await refreshAdminData();
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    } else {
+      try {
+        await apiFetch(`/api/admin/collectors/${encodeURIComponent(col.id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: 'active' }),
+        });
+        toast('Cobrador reactivado.', 'ok');
+        await refreshAdminData();
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    }
+  });
+
+  document.getElementById('colDetFocusMapBtn')?.addEventListener('click', () => {
+    if (!activeCollectorDetail) return;
+    const colId = activeCollectorDetail.collector.id;
+    closeSheet('sheetCollectorDetail');
+    adminTabSwitcher?.('envivo');
+    setTimeout(() => {
+      renderAdminLiveTab();
+      liveMap.focusCollector(colId);
+    }, 180);
+  });
+
+  document.getElementById('colDetClosureBtn')?.addEventListener('click', () => {
+    if (!activeCollectorDetail) return;
+    openClosureSheet(activeCollectorDetail.collector.id);
+  });
+
+  document.getElementById('colDetTransferBtn')?.addEventListener('click', () => {
+    if (!activeCollectorDetail) return;
+    populateCollectorDropdowns();
+    const fromSel = document.getElementById('transferFromCollector');
+    if (fromSel) fromSel.value = activeCollectorDetail.collector.id;
+    openSheet('sheetTransferRoute');
+  });
+
+  document.getElementById('colDetClientsList')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-col-det-client]');
+    if (!btn) return;
+    openClientDossier({
+      clientId: btn.dataset.colDetClient,
+      stateGetter: getAdminState,
+      onMutated: refreshAdminData,
+      role: 'admin',
+    });
+  });
+
+  // Secure JSON Backup Importer (Step 1 Dry-run -> Step 2 Idempotent Commit)
+  document.getElementById('btnOpenJsonImport')?.addEventListener('click', () => {
+    pendingImportBackup = null;
+    document.getElementById('importFileInput').value = '';
+    document.getElementById('importPreviewBox').classList.add('hidden');
+    document.getElementById('btnImportCommit').disabled = true;
+    populateCollectorDropdowns();
+    openSheet('sheetJsonImport');
+  });
+
+  document.getElementById('importFileInput')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const previewBox = document.getElementById('importPreviewBox');
+    const commitBtn = document.getElementById('btnImportCommit');
+    commitBtn.disabled = true;
+    previewBox.classList.remove('hidden');
+    previewBox.innerHTML = '<p class="xs muted">Analizando respaldo JSON (vista previa dry-run)...</p>';
+
+    try {
+      const text = await file.text();
+      const parsedJson = JSON.parse(text);
+      const res = await apiFetch('/api/admin/import/preview', {
+        method: 'POST',
+        body: JSON.stringify({ backup: parsedJson }),
+      });
+      pendingImportBackup = parsedJson;
+      const s = res.summary || {};
+      previewBox.innerHTML = `
+        <div class="row-between" style="margin-bottom:6px;">
+          <strong class="small">Vista previa del lote <span class="num">${escapeHTML(res.batchHash)}</span></strong>
+          <span class="badge ok">Listo</span>
+        </div>
+        <div class="stack-sm xs">
+          <div class="row-between"><span class="muted">Clientes</span><strong class="num">+${s.clientsToCreate} nuevos · ${s.clientsExisting} existentes</strong></div>
+          <div class="row-between"><span class="muted">Préstamos</span><strong class="num">+${s.loansToCreate} nuevos · ${s.loansExisting} existentes</strong></div>
+          <div class="row-between"><span class="muted">Pagos</span><strong class="num">+${s.paymentsToCreate} nuevos · ${s.paymentsExisting} existentes</strong></div>
+          ${
+            s.skippedMediaCount > 0
+              ? `<div class="alert-item warning" style="margin-top:6px;">
+                  <div><strong class="xs">${s.skippedMediaCount} foto(s) base64 detectadas</strong>
+                  <p class="cap muted">No se guardarán en D1; ${s.pendingR2Clients} cliente(s) quedarán marcados para subir evidencia a R2.</p></div>
+                </div>`
+              : ''
+          }
+          ${(s.warnings || []).length ? `<p class="cap text-warning">${escapeHTML(s.warnings.slice(0, 3).join(' · '))}</p>` : ''}
+        </div>
+      `;
+      commitBtn.disabled = false;
+    } catch (err) {
+      pendingImportBackup = null;
+      previewBox.innerHTML = `<p class="xs text-danger">Error leyendo JSON: ${escapeHTML(err.message)}</p>`;
+    }
+  });
+
+  document.getElementById('btnImportCommit')?.addEventListener('click', async (e) => {
+    if (!pendingImportBackup) return;
+    const btn = e.currentTarget;
+    const collectorId = document.getElementById('importTargetCollector')?.value || '';
+    setButtonLoading(btn, true, 'Importando...');
+    try {
+      const res = await apiFetch('/api/admin/import/commit', {
+        method: 'POST',
+        body: JSON.stringify({ backup: pendingImportBackup, collectorId }),
+      });
+      const s = res.summary || {};
+      pendingImportBackup = null;
+      closeSheet('sheetJsonImport');
+      toast(`Importación completada: +${s.clientsCreated} clientes, +${s.loansCreated} préstamos, +${s.paymentsCreated} pagos.`, 'ok', 4500);
+      await refreshAdminData();
+    } catch (err) {
+      toast(err.message, 'err');
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  });
+
+  // Export CSV / PDF
   document.getElementById('btnAdminExportCsv')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     setButtonLoading(btn, true, 'Exportando...');
@@ -689,6 +1054,24 @@ export function initAdminHandlers() {
   });
 
   document.getElementById('view-admin')?.addEventListener('click', async (e) => {
+    const colDetBtn = e.target.closest('[data-open-col-detail]');
+    if (colDetBtn) {
+      loadCollectorDetail(colDetBtn.dataset.openColDetail, true);
+      return;
+    }
+
+    const focusMap = e.target.closest('[data-focus-map-col]');
+    if (focusMap) {
+      liveMap.focusCollector(focusMap.dataset.focusMapCol);
+      return;
+    }
+
+    const resetPinBtn = e.target.closest('[data-col-reset-pin]');
+    if (resetPinBtn) {
+      resetCollectorPin(resetPinBtn.dataset.colResetPin, resetPinBtn.dataset.user);
+      return;
+    }
+
     const dosBtn = e.target.closest('[data-admin-dossier]');
     if (dosBtn) {
       openClientDossier({

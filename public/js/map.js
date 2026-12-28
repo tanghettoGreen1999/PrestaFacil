@@ -1,8 +1,12 @@
 /**
- * MapLibre GL + OSRM GPS Engine
- * Collector Mode: Fullscreen, Compass, Wake Lock, >45m Off-Route Recalculation,
- * Voice Guidance (SpeechSynthesis), Live GPS Ping to Admin
- * Admin Mode: Live Collectors + Color-coded Clients Map
+ * MapLibre GL + OSRM GPS Engine (v6.2)
+ * Collector Mode:
+ * - Follow GPS + smart manual recenter pill when user drags map
+ * - 2D / 3D driving tilt toggle, Compass, Wake Lock, Fullscreen
+ * - >45m off-route auto-recalculation, Spanish voice guidance, Quick Jump to Next Stop
+ * - Minimalist popup/target card with Cobrar, Llamar, WhatsApp, Ir (OSRM), Ficha
+ * Admin Mode:
+ * - Live collectors ("En ruta" vs "Sin señal reciente") + clients + focusCollector(id)
  */
 
 import { escapeHTML, haversineMeters, formatDistance, relativeTime, toast, haptic } from './utils.js';
@@ -11,15 +15,12 @@ import { apiFetch } from './api.js';
 
 const LIGHT_STYLE = 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json';
 const DARK_STYLE = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
-const DEFAULT_CENTER = [-77.0428, -12.0464]; // Lima, Peru fallback
+const DEFAULT_CENTER = [-77.0428, -12.0464];
 
 function getMapStyle() {
   return isDarkTheme() ? DARK_STYLE : LIGHT_STYLE;
 }
 
-/**
- * Shortest distance in meters from point (lat, lng) to a GeoJSON LineString coordinates array [[lng, lat], ...]
- */
 function minDistanceToRouteMeters(lat, lng, coords) {
   if (!Array.isArray(coords) || coords.length === 0) return Infinity;
   let minDist = Infinity;
@@ -51,7 +52,7 @@ export class CollectorGpsController {
     this.map = null;
     this.markers = [];
     this.userMarker = null;
-    this.userPos = null; // { lat, lng, accuracy, heading }
+    this.userPos = null;
     this.targetClient = null;
     this.routeCoords = [];
     this.routeSteps = [];
@@ -63,6 +64,8 @@ export class CollectorGpsController {
     this.voiceEnabled = true;
     this.compassEnabled = false;
     this.compassHeading = 0;
+    this.is3D = false;
+    this.followMode = true;
     this.fullscreen = false;
     this.onSelectClient = onSelectClient;
     this.onPositionUpdate = onPositionUpdate;
@@ -99,11 +102,14 @@ export class CollectorGpsController {
         this.userPos = { lat, lng, accuracy, heading: Number.isFinite(heading) ? heading : this.compassHeading };
         this._updateUserMarker();
 
+        if (this.followMode && this.map && this.targetClient) {
+          this.map.easeTo({ center: [lng, lat], duration: 500 });
+        }
+
         if (typeof this.onPositionUpdate === 'function') {
           this.onPositionUpdate(this.userPos);
         }
 
-        // Periodic GPS ping to Admin every 45 seconds
         if (sendServerPings && Date.now() - this.lastPingAt > 45000) {
           this.lastPingAt = Date.now();
           apiFetch('/api/app/location', {
@@ -112,7 +118,6 @@ export class CollectorGpsController {
           }).catch(() => {});
         }
 
-        // Active OSRM route monitoring: off-route > 45m auto-recalc & step progression
         if (this.targetClient && this.routeCoords.length > 0) {
           this._checkRouteProgress(lat, lng);
         }
@@ -218,6 +223,15 @@ export class CollectorGpsController {
     }
   }
 
+  toggle3DMode() {
+    if (!this.map) return;
+    this.is3D = !this.is3D;
+    this.map.easeTo({ pitch: this.is3D ? 55 : 0, duration: 380 });
+    document.getElementById('btnMap3D')?.classList.toggle('active', this.is3D);
+    haptic(8);
+    toast(this.is3D ? 'Vista conducción 3D' : 'Vista general 2D', 'ok', 1600);
+  }
+
   toggleVoice() {
     this.voiceEnabled = !this.voiceEnabled;
     document.getElementById('btnMapVoice')?.classList.toggle('active', this.voiceEnabled);
@@ -239,13 +253,53 @@ export class CollectorGpsController {
 
   recenter() {
     if (!this.map) return;
+    this.followMode = true;
+    document.getElementById('btnMapManualRecenter')?.classList.add('hidden');
     haptic(8);
     if (this.userPos) {
-      this.map.flyTo({ center: [this.userPos.lng, this.userPos.lat], zoom: 16, duration: 600 });
+      this.map.flyTo({ center: [this.userPos.lng, this.userPos.lat], zoom: 16, duration: 550 });
     } else {
       const valid = this.clients.find((c) => Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng)));
-      if (valid) this.map.flyTo({ center: [Number(valid.lng), Number(valid.lat)], zoom: 14, duration: 600 });
+      if (valid) this.map.flyTo({ center: [Number(valid.lng), Number(valid.lat)], zoom: 14, duration: 550 });
     }
+  }
+
+  jumpToNextStop() {
+    const today = new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
+    const pendingWithGps = this.clients.filter((c) => {
+      const lat = Number(c.lat);
+      const lng = Number(c.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return false;
+      const hasActive = this.loans.some((l) => l.client_id === c.id && l.status === 'activo');
+      const paidToday = this.payments.some((p) => p.client_id === c.id && p.paid_date === today);
+      return hasActive && !paidToday;
+    });
+
+    const pool = pendingWithGps.length
+      ? pendingWithGps
+      : this.clients.filter((c) => Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng)) && (Number(c.lat) !== 0 || Number(c.lng) !== 0));
+
+    if (!pool.length) {
+      toast('No hay paradas pendientes con GPS.', 'warn');
+      return;
+    }
+
+    const sorted = pool
+      .map((c) => ({
+        c,
+        dist: this.userPos ? haversineMeters(this.userPos.lat, this.userPos.lng, Number(c.lat), Number(c.lng)) : 0,
+      }))
+      .sort((a, b) => a.dist - b.dist);
+
+    let next = sorted[0].c;
+    if (this.targetClient && sorted.length > 1) {
+      const curIdx = sorted.findIndex((x) => x.c.id === this.targetClient.id);
+      next = sorted[(curIdx + 1) % sorted.length].c;
+    }
+
+    haptic(10);
+    this.selectClient(next);
+    this.routeToClient(next, true);
   }
 
   mount(clients, loans, payments) {
@@ -267,6 +321,11 @@ export class CollectorGpsController {
       this.map.on('load', () => {
         this._drawRouteLayer();
         this._updateUserMarker();
+      });
+      // Show smart "Centrar" pill whenever user manually drags/pans the map
+      this.map.on('dragstart', () => {
+        this.followMode = false;
+        document.getElementById('btnMapManualRecenter')?.classList.remove('hidden');
       });
     }
 
@@ -445,7 +504,6 @@ export class CollectorGpsController {
   }
 
   _checkRouteProgress(lat, lng) {
-    // 1. Check arrival (< 35m from destination)
     const destDist = haversineMeters(lat, lng, Number(this.targetClient.lat), Number(this.targetClient.lng));
     if (destDist < 35) {
       const stepText = document.getElementById('mapNavStep');
@@ -455,7 +513,6 @@ export class CollectorGpsController {
       return;
     }
 
-    // 2. Check off-route > 45 meters -> automatic OSRM recalculation (throttled every 12s)
     const offRouteMeters = minDistanceToRouteMeters(lat, lng, this.routeCoords);
     if (offRouteMeters > 45 && Date.now() - this.lastRecalcAt > 12000) {
       this.speak('Te desviaste de la ruta. Recalculando.');
@@ -463,7 +520,6 @@ export class CollectorGpsController {
       return;
     }
 
-    // 3. Advance voice turn instruction when within 30m of next maneuver
     const nextStep = this.routeSteps[this.currentStepIdx + 1];
     if (nextStep?.maneuver?.location) {
       const [sLng, sLat] = nextStep.maneuver.location;
@@ -479,14 +535,25 @@ export class CollectorGpsController {
   }
 }
 
-/* ---------- ADMIN LIVE MAP (COLLECTORS + CLIENTS) ---------- */
+/* ---------- ADMIN LIVE MAP (EN RUTA / SIN SEÑAL RECIENTE + FOCUS) ---------- */
 export class AdminLiveMapController {
   constructor() {
     this.map = null;
     this.markers = [];
+    this.collectorMarkersMap = new Map();
     window.addEventListener('pf:theme-changed', () => {
       if (this.map) this.map.setStyle(getMapStyle());
     });
+  }
+
+  focusCollector(collectorId) {
+    const entry = this.collectorMarkersMap.get(collectorId);
+    if (!entry || !this.map) return false;
+    this.map.flyTo({ center: [entry.lng, entry.lat], zoom: 16, duration: 550 });
+    try {
+      entry.marker.togglePopup();
+    } catch {}
+    return true;
   }
 
   render({ locations = [], clients = [], loans = [], collectorFilter = 'all' }) {
@@ -505,12 +572,13 @@ export class AdminLiveMapController {
     this.map.resize();
     this.markers.forEach((m) => m.remove());
     this.markers = [];
+    this.collectorMarkersMap.clear();
 
     const bounds = new maplibregl.LngLatBounds();
     let hasPoints = false;
     const today = new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
+    const now = Date.now();
 
-    // 1. Client markers
     const filteredClients =
       collectorFilter === 'all' ? clients : clients.filter((c) => c.assigned_collector_id === collectorFilter);
 
@@ -539,7 +607,6 @@ export class AdminLiveMapController {
       hasPoints = true;
     }
 
-    // 2. Live Collector markers (emerald pulsing pins)
     const filteredLocs =
       collectorFilter === 'all' ? locations : locations.filter((l) => l.user_id === collectorFilter);
 
@@ -548,14 +615,19 @@ export class AdminLiveMapController {
       const lng = Number(loc.lng);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
 
+      const isLive = loc.is_live !== undefined ? Boolean(loc.is_live) : now - Number(loc.updated_at || 0) < 20 * 60 * 1000;
+      const pinBg = isLive ? '#10B981' : '#64748B';
+      const halo = isLive ? 'rgba(16,185,129,0.36)' : 'rgba(100,116,139,0.28)';
+      const statusText = isLive ? 'En ruta' : 'Sin señal reciente';
+
       const el = document.createElement('div');
-      el.style.cssText =
-        'width:22px;height:22px;border-radius:50%;background:#10B981;border:3px solid #fff;box-shadow:0 0 0 6px rgba(16,185,129,0.35);cursor:pointer;';
+      el.style.cssText = `width:22px;height:22px;border-radius:50%;background:${pinBg};border:3px solid #fff;box-shadow:0 0 0 6px ${halo};cursor:pointer;`;
       const popup = new maplibregl.Popup({ offset: 16 }).setHTML(
-        `<div style="color:#0F172A;font-size:12px;"><strong>${escapeHTML(loc.full_name)}</strong> (@${escapeHTML(loc.username)})<br/>GPS: ${escapeHTML(relativeTime(loc.updated_at))} (±${Math.round(loc.accuracy || 0)}m)</div>`
+        `<div style="color:#0F172A;font-size:12px;"><strong>${escapeHTML(loc.full_name)}</strong> (@${escapeHTML(loc.username)})<br/><span style="font-weight:700;color:${isLive ? '#047857' : '#B45309'};">${statusText}</span> · ${escapeHTML(relativeTime(loc.updated_at))} (±${Math.round(loc.accuracy || 0)}m)</div>`
       );
       const m = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).setPopup(popup).addTo(this.map);
       this.markers.push(m);
+      this.collectorMarkersMap.set(loc.user_id, { marker: m, lat, lng });
       bounds.extend([lng, lat]);
       hasPoints = true;
     }
