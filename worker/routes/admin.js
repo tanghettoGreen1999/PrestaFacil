@@ -286,6 +286,40 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     });
   }
 
+  // GET /api/admin/locations — Real-time collector GPS positions for Admin "Actualizar mapa" button
+  if (path === '/api/admin/locations' && method === 'GET') {
+    const rows = await env.DB.prepare(
+      `SELECT u.id AS user_id, u.full_name, u.username, u.status AS user_status,
+              l.lat, l.lng, l.accuracy, l.updated_at
+       FROM users u
+       LEFT JOIN collector_locations l ON l.user_id = u.id AND l.company_id = u.company_id
+       WHERE u.company_id = ? AND u.role = 'collector' AND u.status = 'active'
+       ORDER BY l.updated_at DESC, u.full_name ASC`
+    )
+      .bind(companyId)
+      .all();
+
+    const locations = (rows.results || []).map((r) => {
+      const hasLoc = Number.isFinite(Number(r.lat)) && Number.isFinite(Number(r.lng)) && r.lat !== null && r.lng !== null;
+      const updatedAt = r.updated_at ? Number(r.updated_at) : null;
+      const minutesAgo = updatedAt ? Math.max(0, Math.round((now - updatedAt) / 60000)) : null;
+      const isLive = updatedAt !== null && now - updatedAt <= 15 * 60 * 1000;
+      return {
+        user_id: r.user_id,
+        full_name: r.full_name,
+        username: r.username,
+        lat: hasLoc ? Number(r.lat) : null,
+        lng: hasLoc ? Number(r.lng) : null,
+        accuracy: r.accuracy !== null && r.accuracy !== undefined ? Number(r.accuracy) : null,
+        updated_at: updatedAt,
+        minutes_ago: minutesAgo,
+        is_live: isLive,
+      };
+    });
+
+    return json({ ok: true, serverTime: now, locations });
+  }
+
   // GET /api/admin/collectors — Includes PIN status ONLY (never pin_hash!)
   if (path === '/api/admin/collectors' && method === 'GET') {
     const rows = await env.DB.prepare(

@@ -155,6 +155,20 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS visits (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL,
+  loan_id TEXT NOT NULL,
+  client_id TEXT NOT NULL,
+  collector_id TEXT NOT NULL,
+  visit_date TEXT NOT NULL,
+  visit_time TEXT NOT NULL,
+  note TEXT,
+  mutation_id TEXT,
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY (company_id) REFERENCES companies(id)
+);
+
 CREATE TABLE IF NOT EXISTS mutations (
   company_id TEXT NOT NULL,
   mutation_id TEXT NOT NULL,
@@ -179,6 +193,7 @@ CREATE INDEX IF NOT EXISTS idx_payments_collector_date ON payments(company_id, c
 CREATE INDEX IF NOT EXISTS idx_payments_loan ON payments(company_id, loan_id);
 CREATE INDEX IF NOT EXISTS idx_payments_client ON payments(company_id, client_id, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_mutation ON payments(company_id, mutation_id) WHERE mutation_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_visits_company ON visits(company_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_media_client ON media_files(company_id, client_id);
 CREATE INDEX IF NOT EXISTS idx_locations_company ON collector_locations(company_id);
 CREATE INDEX IF NOT EXISTS idx_closures_company_date ON cash_closures(company_id, close_date);
