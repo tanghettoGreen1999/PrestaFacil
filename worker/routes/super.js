@@ -90,8 +90,12 @@ export async function handleSuperRoutes(path, method, request, env, session) {
     const adminUsername = validateUsername(body.adminUsername);
     const adminPassword = String(body.adminPassword || '');
     const adminFullName = cleanText(body.adminFullName || `Admin ${name}`, 80);
+    const adminPhone = cleanText(body.adminPhone || '', 24);
     const maxCollectors = Math.min(500, Math.max(1, parseInt(body.maxCollectors ?? 10, 10) || 10));
     const storageLimitMb = Math.min(100000, Math.max(50, parseInt(body.storageLimitMb ?? 500, 10) || 500));
+    const city = cleanText(body.city || 'Lima', 60) || 'Lima';
+    const cityLat = Number.isFinite(Number(body.cityLat)) ? Number(body.cityLat) : null;
+    const cityLng = Number.isFinite(Number(body.cityLng)) ? Number(body.cityLng) : null;
 
     if (!name || !adminUsername || adminPassword.length < 6) {
       return badRequest('Nombre de empresa, usuario admin válido (3-32 chars) y clave (mín. 6) requeridos.');
@@ -102,21 +106,35 @@ export async function handleSuperRoutes(path, method, request, env, session) {
     const companyId = makeId('cmp');
     const adminId = makeId('usr');
     const now = Date.now();
-    await env.DB.batch([
-      env.DB.prepare(
-        `INSERT INTO companies (id, name, status, max_collectors, storage_limit_mb, created_at)
-         VALUES (?, ?, 'active', ?, ?, ?)`
-      ).bind(companyId, name, maxCollectors, storageLimitMb, now),
-      env.DB.prepare(
-        `INSERT INTO users (id, company_id, username, password_hash, full_name, role, status, created_by, created_at)
-         VALUES (?, ?, ?, ?, ?, 'admin', 'active', ?, ?)`
-      ).bind(adminId, companyId, adminUsername, await hashPassword(adminPassword), adminFullName, session.user_id, now),
-    ]);
-    await logAudit(env, companyId, session.user_id, 'CREAR_EMPRESA', `Empresa "${name}" con admin @${adminUsername} (lím. ${maxCollectors} cob., ${storageLimitMb} MB R2)`);
+    const hashed = await hashPassword(adminPassword);
+    try {
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO companies (id, name, status, max_collectors, storage_limit_mb, city, city_lat, city_lng, created_at)
+           VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?)`
+        ).bind(companyId, name, maxCollectors, storageLimitMb, city, cityLat, cityLng, now),
+        env.DB.prepare(
+          `INSERT INTO users (id, company_id, username, password_hash, full_name, phone, role, status, password_updated_at, created_by, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'admin', 'active', ?, ?, ?)`
+        ).bind(adminId, companyId, adminUsername, hashed, adminFullName, adminPhone || null, now, session.user_id, now),
+      ]);
+    } catch {
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO companies (id, name, status, max_collectors, storage_limit_mb, created_at)
+           VALUES (?, ?, 'active', ?, ?, ?)`
+        ).bind(companyId, name, maxCollectors, storageLimitMb, now),
+        env.DB.prepare(
+          `INSERT INTO users (id, company_id, username, password_hash, full_name, role, status, created_by, created_at)
+           VALUES (?, ?, ?, ?, ?, 'admin', 'active', ?, ?)`
+        ).bind(adminId, companyId, adminUsername, hashed, adminFullName, session.user_id, now),
+      ]);
+    }
+    await logAudit(env, companyId, session.user_id, 'CREAR_EMPRESA', `Empresa "${name}" (${city}) con admin @${adminUsername} (lím. ${maxCollectors} cob., ${storageLimitMb} MB R2)`);
     return json({ ok: true, companyId, adminId }, 201);
   }
 
-  // PATCH /api/super/companies/:id — Update name, limits, or suspend/activate (revoking sessions)
+  // PATCH /api/super/companies/:id — Update name, city, limits, or suspend/activate (revoking sessions)
   const cmpMatch = path.match(/^\/api\/super\/companies\/([^/]+)$/);
   if (cmpMatch && method === 'PATCH') {
     const companyId = cmpMatch[1];
@@ -139,19 +157,28 @@ export async function handleSuperRoutes(path, method, request, env, session) {
       body.storageLimitMb !== undefined
         ? Math.min(100000, Math.max(50, parseInt(body.storageLimitMb, 10) || company.storage_limit_mb))
         : company.storage_limit_mb;
+    const nextCity = body.city !== undefined ? (cleanText(body.city, 60) || 'Lima') : (company.city || 'Lima');
+    const nextCityLat = body.cityLat !== undefined ? (Number.isFinite(Number(body.cityLat)) ? Number(body.cityLat) : null) : (company.city_lat ?? null);
+    const nextCityLng = body.cityLng !== undefined ? (Number.isFinite(Number(body.cityLng)) ? Number(body.cityLng) : null) : (company.city_lng ?? null);
 
     if (!nextName) return badRequest('El nombre de la empresa no puede quedar vacío.');
 
-    const stmts = [
-      env.DB.prepare(
-        `UPDATE companies SET name = ?, status = ?, max_collectors = ?, storage_limit_mb = ? WHERE id = ?`
-      ).bind(nextName, nextStatus, nextMaxCol, nextStorageMb, companyId),
-    ];
-
-    if (nextStatus === 'suspended') {
-      stmts.push(env.DB.prepare('DELETE FROM sessions WHERE company_id = ?').bind(companyId));
+    const extraStmts = nextStatus === 'suspended' ? [env.DB.prepare('DELETE FROM sessions WHERE company_id = ?').bind(companyId)] : [];
+    try {
+      await env.DB.batch([
+        env.DB.prepare(
+          `UPDATE companies SET name = ?, status = ?, max_collectors = ?, storage_limit_mb = ?, city = ?, city_lat = ?, city_lng = ? WHERE id = ?`
+        ).bind(nextName, nextStatus, nextMaxCol, nextStorageMb, nextCity, nextCityLat, nextCityLng, companyId),
+        ...extraStmts,
+      ]);
+    } catch {
+      await env.DB.batch([
+        env.DB.prepare(
+          `UPDATE companies SET name = ?, status = ?, max_collectors = ?, storage_limit_mb = ? WHERE id = ?`
+        ).bind(nextName, nextStatus, nextMaxCol, nextStorageMb, companyId),
+        ...extraStmts,
+      ]);
     }
-    await env.DB.batch(stmts);
 
     const action =
       body.status && body.status !== company.status
@@ -164,7 +191,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
       companyId,
       session.user_id,
       action,
-      `${nextName} (${nextStatus}, cob: ${nextMaxCol}, R2: ${nextStorageMb}MB)`
+      `${nextName} (${nextCity}, ${nextStatus}, cob: ${nextMaxCol}, R2: ${nextStorageMb}MB)`
     );
     return json({ ok: true });
   }
@@ -210,15 +237,28 @@ export async function handleSuperRoutes(path, method, request, env, session) {
   // GET /api/super/admins
   if (path === '/api/super/admins' && method === 'GET') {
     const now = Date.now();
-    const rows = await env.DB.prepare(
-      `SELECT u.id, u.company_id, c.name AS company_name, c.status AS company_status,
-              u.username, u.full_name, u.status, u.created_at,
-              u.pin_hash, u.pin_attempts, u.pin_locked_until
-       FROM users u
-       LEFT JOIN companies c ON c.id = u.company_id
-       WHERE u.role = 'admin'
-       ORDER BY u.created_at DESC`
-    ).all();
+    let rows;
+    try {
+      rows = await env.DB.prepare(
+        `SELECT u.id, u.company_id, c.name AS company_name, c.status AS company_status,
+                u.username, u.full_name, u.phone, u.status, u.created_at,
+                u.password_updated_at, u.pin_hash, u.pin_attempts, u.pin_locked_until, u.pin_updated_at
+         FROM users u
+         LEFT JOIN companies c ON c.id = u.company_id
+         WHERE u.role = 'admin'
+         ORDER BY u.created_at DESC`
+      ).all();
+    } catch {
+      rows = await env.DB.prepare(
+        `SELECT u.id, u.company_id, c.name AS company_name, c.status AS company_status,
+                u.username, u.full_name, u.status, u.created_at,
+                u.pin_hash, u.pin_attempts, u.pin_locked_until, u.pin_updated_at
+         FROM users u
+         LEFT JOIN companies c ON c.id = u.company_id
+         WHERE u.role = 'admin'
+         ORDER BY u.created_at DESC`
+      ).all();
+    }
     const admins = (rows.results || []).map((r) => ({
       id: r.id,
       company_id: r.company_id,
@@ -226,8 +266,11 @@ export async function handleSuperRoutes(path, method, request, env, session) {
       company_status: r.company_status,
       username: r.username,
       full_name: r.full_name,
+      phone: r.phone || '',
       status: r.status,
       created_at: r.created_at,
+      password_updated_at: r.password_updated_at || r.created_at || null,
+      pin_updated_at: r.pin_updated_at || null,
       pin_status: computePinStatus(r, now),
     }));
     return json({ ok: true, admins });
@@ -240,6 +283,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
     const username = validateUsername(body.username);
     const password = String(body.password || '');
     const fullName = cleanText(body.fullName, 80);
+    const phone = cleanText(body.phone || '', 24);
 
     if (!companyId || !username || !fullName || password.length < 6) {
       return badRequest('Empresa, nombre, usuario válido y clave (mín. 6) requeridos.');
@@ -251,15 +295,24 @@ export async function handleSuperRoutes(path, method, request, env, session) {
     }
 
     const id = makeId('usr');
-    await env.DB.prepare(
-      `INSERT INTO users (id, company_id, username, password_hash, full_name, role, status, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, 'admin', 'active', ?, ?)`
-    ).bind(id, companyId, username, await hashPassword(password), fullName, session.user_id, Date.now()).run();
+    const now = Date.now();
+    const hashed = await hashPassword(password);
+    try {
+      await env.DB.prepare(
+        `INSERT INTO users (id, company_id, username, password_hash, full_name, phone, role, status, password_updated_at, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'admin', 'active', ?, ?, ?)`
+      ).bind(id, companyId, username, hashed, fullName, phone || null, now, session.user_id, now).run();
+    } catch {
+      await env.DB.prepare(
+        `INSERT INTO users (id, company_id, username, password_hash, full_name, role, status, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, 'admin', 'active', ?, ?)`
+      ).bind(id, companyId, username, hashed, fullName, session.user_id, now).run();
+    }
     await logAudit(env, companyId, session.user_id, 'CREAR_ADMIN', `Admin @${username} en ${cmp.name}`);
     return json({ ok: true, id }, 201);
   }
 
-  // PATCH /api/super/admins/:id — Full admin editing (fullName, username, companyId, newPassword, status, resetPin)
+  // PATCH /api/super/admins/:id — Full admin editing (fullName, username, phone, companyId, newPassword, status, newPin, resetPin)
   const admMatch = path.match(/^\/api\/super\/admins\/([^/]+)$/);
   if (admMatch && method === 'PATCH') {
     const adminId = admMatch[1];
@@ -269,7 +322,10 @@ export async function handleSuperRoutes(path, method, request, env, session) {
     const body = await readJson(request);
     const stmts = [];
     const actions = [];
+    const now = Date.now();
     let revokeSessions = false;
+    let passwordChanged = false;
+    let nextPhone = undefined;
 
     if (body.newPassword !== undefined && String(body.newPassword).length > 0) {
       const np = String(body.newPassword);
@@ -279,6 +335,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
           .bind(await hashPassword(np), adminId)
       );
       revokeSessions = true;
+      passwordChanged = true;
       actions.push('clave actualizada');
     }
 
@@ -300,6 +357,14 @@ export async function handleSuperRoutes(path, method, request, env, session) {
       if (fn !== target.full_name) {
         stmts.push(env.DB.prepare(`UPDATE users SET full_name = ? WHERE id = ? AND role = 'admin'`).bind(fn, adminId));
         actions.push(`nombre=${fn}`);
+      }
+    }
+
+    if (body.phone !== undefined) {
+      const ph = cleanText(body.phone, 24);
+      if (ph !== (target.phone || '')) {
+        nextPhone = ph || null;
+        actions.push(`tel=${ph || 'ninguno'}`);
       }
     }
 
@@ -328,7 +393,17 @@ export async function handleSuperRoutes(path, method, request, env, session) {
       }
     }
 
-    if (body.resetPin === true) {
+    if (body.newPin !== undefined && String(body.newPin).trim().length > 0) {
+      const npin = String(body.newPin).trim();
+      if (!/^\d{4,6}$/.test(npin)) return badRequest('El PIN debe tener entre 4 y 6 dígitos numéricos.');
+      stmts.push(
+        env.DB.prepare(
+          `UPDATE users SET pin_hash = ?, pin_attempts = 0, pin_locked_until = NULL, pin_updated_at = ?
+           WHERE id = ? AND role = 'admin'`
+        ).bind(await hashPassword(npin), now, adminId)
+      );
+      actions.push(`PIN (${npin.length} dígitos) actualizado`);
+    } else if (body.resetPin === true) {
       stmts.push(
         env.DB.prepare(
           `UPDATE users SET pin_hash = NULL, pin_attempts = 0, pin_locked_until = NULL, pin_updated_at = NULL
@@ -338,11 +413,21 @@ export async function handleSuperRoutes(path, method, request, env, session) {
       actions.push('PIN reseteado');
     }
 
-    if (!stmts.length) return badRequest('Nada que actualizar.');
+    if (!stmts.length && nextPhone === undefined) return badRequest('Nada que actualizar.');
     if (revokeSessions) {
       stmts.push(env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(adminId));
     }
-    await env.DB.batch(stmts);
+    if (stmts.length) await env.DB.batch(stmts);
+    if (nextPhone !== undefined) {
+      try {
+        await env.DB.prepare(`UPDATE users SET phone = ? WHERE id = ?`).bind(nextPhone, adminId).run();
+      } catch {}
+    }
+    if (passwordChanged) {
+      try {
+        await env.DB.prepare(`UPDATE users SET password_updated_at = ? WHERE id = ?`).bind(now, adminId).run();
+      } catch {}
+    }
     await logAudit(env, target.company_id, session.user_id, 'EDITAR_ADMIN', `@${target.username}: ${actions.join(', ')}`);
     return json({ ok: true });
   }

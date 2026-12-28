@@ -33,9 +33,13 @@ function formatUserPayload(u, companyNameFallback = 'Plataforma Global') {
     id: u.user_id || u.id,
     username: u.username,
     fullName: u.full_name,
+    phone: u.phone || '',
     role: u.role,
     companyId: u.company_id || null,
     companyName: u.company_name || companyNameFallback,
+    companyCity: u.company_city || 'Lima',
+    companyCityLat: u.company_city_lat !== undefined && u.company_city_lat !== null ? Number(u.company_city_lat) : null,
+    companyCityLng: u.company_city_lng !== undefined && u.company_city_lng !== null ? Number(u.company_city_lng) : null,
     maxCollectors: u.max_collectors || null,
     storageLimitMb: u.storage_limit_mb || null,
     hasPin: Boolean(u.pin_hash),
@@ -43,6 +47,7 @@ function formatUserPayload(u, companyNameFallback = 'Plataforma Global') {
     pinLocked: pinStatus === 'locked',
     pinLockedUntil: u.pin_locked_until || null,
     pinUpdatedAt: u.pin_updated_at || null,
+    passwordUpdatedAt: u.password_updated_at || u.created_at || null,
   };
 }
 
@@ -82,13 +87,25 @@ export async function handlePublicAuthRoutes(path, method, request, env) {
       return badRequest('Ingresa usuario y contraseña.');
     }
 
-    const user = await env.DB.prepare(
-      `SELECT u.*, c.name AS company_name, c.status AS company_status,
-              c.max_collectors, c.storage_limit_mb
-       FROM users u
-       LEFT JOIN companies c ON c.id = u.company_id
-       WHERE u.username = ?`
-    ).bind(username).first();
+    let user = null;
+    try {
+      user = await env.DB.prepare(
+        `SELECT u.*, c.name AS company_name, c.status AS company_status,
+                c.max_collectors, c.storage_limit_mb,
+                c.city AS company_city, c.city_lat AS company_city_lat, c.city_lng AS company_city_lng
+         FROM users u
+         LEFT JOIN companies c ON c.id = u.company_id
+         WHERE u.username = ?`
+      ).bind(username).first();
+    } catch {
+      user = await env.DB.prepare(
+        `SELECT u.*, c.name AS company_name, c.status AS company_status,
+                c.max_collectors, c.storage_limit_mb
+         FROM users u
+         LEFT JOIN companies c ON c.id = u.company_id
+         WHERE u.username = ?`
+      ).bind(username).first();
+    }
 
     if (!user || user.status !== 'active') {
       return unauthorized('Usuario o contraseña incorrectos.');
@@ -150,19 +167,19 @@ export async function handleProtectedAuthRoutes(path, method, request, env, sess
     });
   }
 
-  // POST /api/auth/pin/set — Create or change 4-digit PIN (stored ONLY as PBKDF2 hash)
+  // POST /api/auth/pin/set — Create or change 4-to-6 digit PIN (stored ONLY as PBKDF2 hash)
   if (path === '/api/auth/pin/set' && method === 'POST') {
     const body = await readJson(request);
     const pin = String(body.pin || '').trim();
-    if (!/^\d{4}$/.test(pin)) {
-      return badRequest('El PIN debe tener exactamente 4 dígitos numéricos.');
+    if (!/^\d{4,6}$/.test(pin)) {
+      return badRequest('El PIN debe tener entre 4 y 6 dígitos numéricos.');
     }
 
     // If user already has a PIN, require currentPin OR account password to change it
     if (session.pin_hash) {
       const currentPin = String(body.currentPin || '').trim();
       const password = String(body.password || '');
-      const okPin = currentPin && /^\d{4}$/.test(currentPin) && (await verifyPassword(currentPin, session.pin_hash));
+      const okPin = currentPin && /^\d{4,6}$/.test(currentPin) && (await verifyPassword(currentPin, session.pin_hash));
       const okPass = password && (await verifyPassword(password, session.password_hash));
       if (!okPin && !okPass) {
         return unauthorized('Confirma tu PIN actual o tu contraseña para cambiar el PIN.');
@@ -176,8 +193,8 @@ export async function handleProtectedAuthRoutes(path, method, request, env, sess
     )
       .bind(hashedPin, now, session.user_id)
       .run();
-    await logAudit(env, session.company_id, session.user_id, 'CONFIGURAR_PIN', 'PIN de 4 dígitos configurado/actualizado');
-    return json({ ok: true, hasPin: true, pinStatus: 'active', pinUpdatedAt: now });
+    await logAudit(env, session.company_id, session.user_id, 'CONFIGURAR_PIN', `PIN de ${pin.length} dígitos configurado/actualizado`);
+    return json({ ok: true, hasPin: true, pinStatus: 'active', pinLength: pin.length, pinUpdatedAt: now });
   }
 
   // POST /api/auth/pin/disable or DELETE /api/auth/pin
@@ -186,7 +203,7 @@ export async function handleProtectedAuthRoutes(path, method, request, env, sess
     if (session.pin_hash) {
       const currentPin = String(body.currentPin || '').trim();
       const password = String(body.password || '');
-      const okPin = currentPin && /^\d{4}$/.test(currentPin) && (await verifyPassword(currentPin, session.pin_hash));
+      const okPin = currentPin && /^\d{4,6}$/.test(currentPin) && (await verifyPassword(currentPin, session.pin_hash));
       const okPass = password && (await verifyPassword(password, session.password_hash));
       if (!okPin && !okPass) {
         return unauthorized('Confirma tu PIN actual o tu contraseña para desactivar el PIN.');
@@ -198,11 +215,11 @@ export async function handleProtectedAuthRoutes(path, method, request, env, sess
     )
       .bind(session.user_id)
       .run();
-    await logAudit(env, session.company_id, session.user_id, 'DESACTIVAR_PIN', 'PIN de 4 dígitos desactivado por el usuario');
+    await logAudit(env, session.company_id, session.user_id, 'DESACTIVAR_PIN', 'PIN desactivado por el usuario');
     return json({ ok: true, hasPin: false, pinStatus: 'none' });
   }
 
-  // POST /api/auth/pin/verify — Unlock active session via 4-digit PIN (with 5-attempt lockout)
+  // POST /api/auth/pin/verify — Unlock active session via 4-to-6 digit PIN (with 5-attempt lockout)
   if (path === '/api/auth/pin/verify' && method === 'POST') {
     if (!session.pin_hash) {
       return badRequest('No tienes un PIN configurado.');
@@ -224,8 +241,8 @@ export async function handleProtectedAuthRoutes(path, method, request, env, sess
 
     const body = await readJson(request);
     const pin = String(body.pin || '').trim();
-    if (!/^\d{4}$/.test(pin)) {
-      return badRequest('Ingresa 4 dígitos.');
+    if (!/^\d{4,6}$/.test(pin)) {
+      return badRequest('Ingresa un PIN válido de 4 a 6 dígitos.');
     }
 
     const valid = await verifyPassword(pin, session.pin_hash);

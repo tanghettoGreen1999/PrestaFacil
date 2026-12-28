@@ -9,6 +9,9 @@ CREATE TABLE IF NOT EXISTS companies (
   status TEXT NOT NULL DEFAULT 'active', -- active | suspended
   max_collectors INTEGER NOT NULL DEFAULT 10,
   storage_limit_mb INTEGER NOT NULL DEFAULT 500,
+  city TEXT DEFAULT 'Lima',
+  city_lat REAL,
+  city_lng REAL,
   created_at INTEGER NOT NULL
 );
 
@@ -18,12 +21,14 @@ CREATE TABLE IF NOT EXISTS users (
   username TEXT UNIQUE NOT NULL,
   password_hash TEXT NOT NULL,
   full_name TEXT NOT NULL,
+  phone TEXT,
   role TEXT NOT NULL, -- superadmin | admin | collector
   status TEXT NOT NULL DEFAULT 'active', -- active | disabled
   pin_hash TEXT,
   pin_attempts INTEGER NOT NULL DEFAULT 0,
   pin_locked_until INTEGER,
   pin_updated_at INTEGER,
+  password_updated_at INTEGER,
   created_by TEXT,
   created_at INTEGER NOT NULL,
   FOREIGN KEY (company_id) REFERENCES companies(id)
@@ -187,6 +192,7 @@ CREATE TABLE IF NOT EXISTS collector_location_history (
   accuracy REAL,
   recorded_date TEXT NOT NULL,
   recorded_at INTEGER NOT NULL,
+  idempotency_key TEXT,
   FOREIGN KEY (company_id) REFERENCES companies(id),
   FOREIGN KEY (user_id) REFERENCES users(id)
 );
@@ -211,6 +217,7 @@ CREATE INDEX IF NOT EXISTS idx_media_client ON media_files(company_id, client_id
 CREATE INDEX IF NOT EXISTS idx_locations_company ON collector_locations(company_id);
 CREATE INDEX IF NOT EXISTS idx_loc_history_company_user_time ON collector_location_history(company_id, user_id, recorded_at);
 CREATE INDEX IF NOT EXISTS idx_loc_history_date ON collector_location_history(company_id, recorded_date, user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_loc_history_idem ON collector_location_history(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_closures_company_date ON cash_closures(company_id, close_date);
 CREATE INDEX IF NOT EXISTS idx_expenses_company_date ON expenses(company_id, expense_date);
 CREATE INDEX IF NOT EXISTS idx_audit_company_created ON audit_logs(company_id, created_at);

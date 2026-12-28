@@ -306,6 +306,26 @@ export async function handleAppRoutes(path, method, request, env, session) {
     const lat = Number(body.lat);
     const lng = Number(body.lng);
     const accuracy = Number.isFinite(Number(body.accuracy)) ? Math.max(0, Number(body.accuracy)) : 0;
+    const idempotencyKey = body.idempotencyKey ? cleanText(body.idempotencyKey, 80) : null;
+    const recordedAt =
+      Number.isFinite(Number(body.recordedAt)) && Math.abs(now - Number(body.recordedAt)) < 7 * 24 * 3600 * 1000
+        ? Number(body.recordedAt)
+        : now;
+
+    if (idempotencyKey) {
+      try {
+        const dup = await env.DB.prepare(
+          `SELECT id FROM collector_location_history WHERE company_id = ? AND idempotency_key = ?`
+        )
+          .bind(companyId, idempotencyKey)
+          .first();
+        if (dup) {
+          return json({ ok: true, recordedHistory: false, deduplicated: true });
+        }
+      } catch {
+        // Pre-migration DB without idempotency_key column; proceed gracefully
+      }
+    }
 
     const prevLoc = await env.DB.prepare(
       `SELECT lat, lng, updated_at FROM collector_locations WHERE user_id = ? AND company_id = ?`
@@ -313,18 +333,21 @@ export async function handleAppRoutes(path, method, request, env, session) {
       .bind(session.user_id, companyId)
       .first();
 
-    await env.DB.prepare(
-      `INSERT INTO collector_locations (user_id, company_id, lat, lng, accuracy, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(user_id) DO UPDATE SET
-         company_id = excluded.company_id,
-         lat = excluded.lat,
-         lng = excluded.lng,
-         accuracy = excluded.accuracy,
-         updated_at = excluded.updated_at`
-    )
-      .bind(session.user_id, companyId, lat, lng, accuracy, now)
-      .run();
+    // Only advance live position if this point is at least as recent as the last stored live position
+    if (!prevLoc || recordedAt >= Number(prevLoc.updated_at || 0)) {
+      await env.DB.prepare(
+        `INSERT INTO collector_locations (user_id, company_id, lat, lng, accuracy, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           company_id = excluded.company_id,
+           lat = excluded.lat,
+           lng = excluded.lng,
+           accuracy = excluded.accuracy,
+           updated_at = excluded.updated_at`
+      )
+        .bind(session.user_id, companyId, lat, lng, accuracy, recordedAt)
+        .run();
+    }
 
     // Adaptive history recording: save a trail point if first ping, moved >= 25m, or >= 2 min elapsed
     let movedMeters = 9999;
@@ -337,30 +360,65 @@ export async function handleAppRoutes(path, method, request, env, session) {
         Math.sin(dLat / 2) ** 2 +
         Math.cos(toRad(Number(prevLoc.lat))) * Math.cos(toRad(lat)) * Math.sin(dLng / 2) ** 2;
       movedMeters = 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-      elapsedMs = now - Number(prevLoc.updated_at || 0);
+      elapsedMs = Math.abs(recordedAt - Number(prevLoc.updated_at || 0));
     }
 
     let recordedHistory = false;
+    let deduplicated = false;
     if (!prevLoc || movedMeters >= 25 || elapsedMs >= 120000 || body.forceHistory === true) {
+      const recordedDate = isValidDateStr(body.localDate) ? body.localDate : today;
+      const retentionCutoff = now - 15 * 24 * 60 * 60 * 1000;
       try {
-        const recordedDate = isValidDateStr(body.localDate) ? body.localDate : today;
-        const retentionCutoff = now - 15 * 24 * 60 * 60 * 1000;
-        await env.DB.batch([
-          env.DB.prepare(
-            `INSERT INTO collector_location_history (company_id, user_id, lat, lng, accuracy, recorded_date, recorded_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`
-          ).bind(companyId, session.user_id, lat, lng, accuracy, recordedDate, now),
-          env.DB.prepare(
-            `DELETE FROM collector_location_history WHERE company_id = ? AND recorded_at < ?`
-          ).bind(companyId, retentionCutoff),
-        ]);
-        recordedHistory = true;
+        if (idempotencyKey) {
+          const dup = await env.DB.prepare(
+            `SELECT id FROM collector_location_history WHERE company_id = ? AND idempotency_key = ?`
+          )
+            .bind(companyId, idempotencyKey)
+            .first();
+          if (dup) {
+            deduplicated = true;
+          } else {
+            await env.DB.batch([
+              env.DB.prepare(
+                `INSERT OR IGNORE INTO collector_location_history (company_id, user_id, lat, lng, accuracy, recorded_date, recorded_at, idempotency_key)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+              ).bind(companyId, session.user_id, lat, lng, accuracy, recordedDate, recordedAt, idempotencyKey),
+              env.DB.prepare(
+                `DELETE FROM collector_location_history WHERE company_id = ? AND recorded_at < ?`
+              ).bind(companyId, retentionCutoff),
+            ]);
+            recordedHistory = true;
+          }
+        } else {
+          await env.DB.batch([
+            env.DB.prepare(
+              `INSERT INTO collector_location_history (company_id, user_id, lat, lng, accuracy, recorded_date, recorded_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)`
+            ).bind(companyId, session.user_id, lat, lng, accuracy, recordedDate, recordedAt),
+            env.DB.prepare(
+              `DELETE FROM collector_location_history WHERE company_id = ? AND recorded_at < ?`
+            ).bind(companyId, retentionCutoff),
+          ]);
+          recordedHistory = true;
+        }
       } catch {
-        // Gracefully ignore if migration_v1_0_0_2.sql has not been applied yet on a remote DB
+        // Fallback when migration_v1_0_0_4.sql (idempotency_key) is not yet applied
+        try {
+          await env.DB.batch([
+            env.DB.prepare(
+              `INSERT INTO collector_location_history (company_id, user_id, lat, lng, accuracy, recorded_date, recorded_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)`
+            ).bind(companyId, session.user_id, lat, lng, accuracy, recordedDate, recordedAt),
+            env.DB.prepare(
+              `DELETE FROM collector_location_history WHERE company_id = ? AND recorded_at < ?`
+            ).bind(companyId, retentionCutoff),
+          ]);
+          recordedHistory = true;
+        } catch {}
       }
     }
 
-    return json({ ok: true, recordedHistory });
+    return json({ ok: true, recordedHistory, deduplicated });
   }
 
   // GET /api/app/clients/:id/history — Paginated payment history
@@ -903,11 +961,33 @@ export async function handleAppRoutes(path, method, request, env, session) {
 
     const isVideoSlot = fieldName === 'confirmationVideo';
     const mime = (file.type || '').toLowerCase();
+    let policyWarning = null;
     if (isVideoSlot) {
       if (mime && !ALLOWED_VIDEO_TYPES.has(mime) && !mime.startsWith('video/')) {
         return badRequest('El video de confirmación debe ser un archivo de video válido (MP4/WebM/MOV).');
       }
-      if (file.size > 25 * 1024 * 1024) return badRequest('El video no puede superar los 25 MB.');
+      const videoHeight = Number(form.get('videoHeight') || 0);
+      const videoDuration = Number(form.get('videoDuration') || 0);
+      const transcodeFallback = String(form.get('transcodeFallback') || '') === '1';
+      const maxAllowedHeight = videoDuration > 40 ? 480 : 720;
+      const maxBytes = videoDuration > 40 ? 18 * 1024 * 1024 : 25 * 1024 * 1024;
+
+      if (videoHeight > maxAllowedHeight && !transcodeFallback) {
+        return badRequest(
+          videoDuration > 40
+            ? `Videos mayores a 40s deben subirse en máximo 480p (recibido: ${videoHeight}p).`
+            : `El video debe subirse en máximo 720p (recibido: ${videoHeight}p).`
+        );
+      }
+      if (file.size > maxBytes) {
+        const mbCap = Math.round(maxBytes / (1024 * 1024));
+        return badRequest(
+          `El video supera el límite de ${mbCap} MB (${videoDuration > 40 ? 'política >40s / 480p' : 'política ≤40s / 720p'}). Grábalo en menor resolución o duración.`
+        );
+      }
+      if (transcodeFallback && videoHeight > maxAllowedHeight) {
+        policyWarning = `Subido con fallback de navegador (${videoHeight}p; objetivo ${maxAllowedHeight}p).`;
+      }
     } else {
       if (mime && !ALLOWED_IMAGE_TYPES.has(mime) && !mime.startsWith('image/')) {
         return badRequest('Solo se permiten imágenes válidas (JPG, PNG, WebP).');
@@ -959,7 +1039,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
       } catch {}
     }
 
-    return json({ ok: true, id: mediaId, fieldName, mimeType: contentType, sizeBytes: file.size, url: `/api/app/media/${mediaId}` }, 201);
+    return json({ ok: true, id: mediaId, fieldName, mimeType: contentType, sizeBytes: file.size, url: `/api/app/media/${mediaId}`, policyWarning }, 201);
   }
 
   // GET / DELETE /api/app/media/:id — Strict company_id + collector assignment check

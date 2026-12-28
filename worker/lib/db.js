@@ -43,17 +43,33 @@ export async function getSession(request, env) {
   const token = extractToken(request);
   if (!token) return null;
   const tokenHash = await sha256Hex(token);
-  const row = await env.DB.prepare(
-    `SELECT s.token_hash, s.user_id, s.company_id, s.role, s.expires_at,
-            u.username, u.full_name, u.status AS user_status,
-            u.password_hash, u.pin_hash, u.pin_attempts, u.pin_locked_until, u.pin_updated_at,
-            c.name AS company_name, c.status AS company_status,
-            c.max_collectors, c.storage_limit_mb
-     FROM sessions s
-     JOIN users u ON u.id = s.user_id
-     LEFT JOIN companies c ON c.id = s.company_id
-     WHERE s.token_hash = ?`
-  ).bind(tokenHash).first();
+  let row = null;
+  try {
+    row = await env.DB.prepare(
+      `SELECT s.token_hash, s.user_id, s.company_id, s.role, s.expires_at,
+              u.username, u.full_name, u.phone, u.status AS user_status,
+              u.password_hash, u.password_updated_at, u.pin_hash, u.pin_attempts, u.pin_locked_until, u.pin_updated_at,
+              c.name AS company_name, c.status AS company_status,
+              c.max_collectors, c.storage_limit_mb,
+              c.city AS company_city, c.city_lat AS company_city_lat, c.city_lng AS company_city_lng
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       LEFT JOIN companies c ON c.id = s.company_id
+       WHERE s.token_hash = ?`
+    ).bind(tokenHash).first();
+  } catch {
+    row = await env.DB.prepare(
+      `SELECT s.token_hash, s.user_id, s.company_id, s.role, s.expires_at,
+              u.username, u.full_name, u.status AS user_status,
+              u.password_hash, u.pin_hash, u.pin_attempts, u.pin_locked_until, u.pin_updated_at,
+              c.name AS company_name, c.status AS company_status,
+              c.max_collectors, c.storage_limit_mb
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       LEFT JOIN companies c ON c.id = s.company_id
+       WHERE s.token_hash = ?`
+    ).bind(tokenHash).first();
+  }
 
   if (!row) return null;
   if (row.expires_at < Date.now() || row.user_status !== 'active') {
