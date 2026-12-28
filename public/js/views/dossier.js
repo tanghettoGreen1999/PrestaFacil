@@ -1,10 +1,10 @@
 /**
- * Shared Client Dossier Bottom Sheet (used by Collector & Admin)
+ * Shared iOS Contact Card Client Dossier Bottom Sheet (Collector & Admin)
+ * - Hero avatar from private R2 (tap to Lightbox) + primary "Cobrar cuota" CTA
+ * - 5-action iOS Contact Grid (Llamar · WhatsApp · Ruta · GPS · Editar)
+ * - 3-way Segmented Control (Préstamos | Expediente R2 | Historial & Notas)
  * - 24-Quota calendar (no Sundays) colored by historical punctuality
- * - Refinance Bottom Sheet
- * - Editable Client Notes & GPS capture
- * - Private R2 Expediente (6 compressed photos + confirmation video + Lightbox)
- * - Paginated Payment History
+ * - Refinance Bottom Sheet (stacked depth) & paginated payment history
  */
 
 import {
@@ -20,16 +20,59 @@ import {
   haptic,
 } from '../utils.js';
 import { apiFetch, loadProtectedMediaUrl, invalidateMediaCache } from '../api.js';
-import { openSheet, closeSheet, openLightbox, openConfirmSheet } from '../ui.js';
+import {
+  openSheet,
+  closeSheet,
+  openLightbox,
+  openConfirmSheet,
+  initSegmentedControl,
+  updateSegmentedLens,
+  setButtonLoading,
+  renderSkeletonList,
+} from '../ui.js';
 
-let activeDossier = null; // { clientId, stateGetter, onMutated, role, historyPage }
+let activeDossier = null; // { clientId, stateGetter, onMutated, onPayLoan, onRouteClient, onEditClient, role, historyPage }
 let activeRefinanceLoan = null;
+let currentSeg = 'prestamos';
 
-export function openClientDossier({ clientId, stateGetter, onMutated, role = 'collector' }) {
-  activeDossier = { clientId, stateGetter, onMutated, role, historyPage: 1 };
+function switchDossierTab(tab) {
+  currentSeg = tab;
+  ['prestamos', 'expediente', 'historial'].forEach((name) => {
+    document.getElementById(`dosPanel-${name}`)?.classList.toggle('hidden', name !== tab);
+  });
+  const segWrap = document.getElementById('dosSegControl');
+  if (segWrap) {
+    segWrap.querySelectorAll('.seg-btn').forEach((b) => {
+      const isAct = b.dataset.seg === tab;
+      b.classList.toggle('active', isAct);
+      b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+    });
+    updateSegmentedLens(segWrap);
+  }
+}
+
+export function openClientDossier({
+  clientId,
+  stateGetter,
+  onMutated,
+  onPayLoan = null,
+  onRouteClient = null,
+  onEditClient = null,
+  role = 'collector',
+}) {
+  activeDossier = { clientId, stateGetter, onMutated, onPayLoan, onRouteClient, onEditClient, role, historyPage: 1 };
+  switchDossierTab('prestamos');
   renderDossier();
   openSheet('sheetClientDossier');
   loadPaginatedHistory(1);
+}
+
+export function refreshOpenDossier() {
+  if (!activeDossier) return;
+  const sheet = document.getElementById('sheetClientDossier');
+  if (sheet && sheet.classList.contains('open')) {
+    renderDossier();
+  }
 }
 
 function renderDossier() {
@@ -39,32 +82,83 @@ function renderDossier() {
   if (!c) return;
 
   const fullName = `${c.first_name} ${c.last_name}`.trim();
+  const initials = `${(c.first_name || '?')[0] || ''}${(c.last_name || '')[0] || ''}`.toUpperCase();
   document.getElementById('dosTitle').textContent = fullName;
   document.getElementById('dosSubtitle').textContent = `DNI: ${c.dni || '—'} · Tel: ${c.phone || '—'}`;
   document.getElementById('dosAddress').textContent = c.address || 'Sin dirección registrada';
 
+  // Avatar from private R2 photoProfile or crisp initials
+  const clientMedia = (state.media || []).filter((m) => m.client_id === c.id);
+  const byField = new Map();
+  for (const m of clientMedia) {
+    if (!byField.has(m.field_name)) byField.set(m.field_name, m);
+  }
+  const avatarEl = document.getElementById('dosAvatar');
+  const profileMedia = byField.get('photoProfile');
+  avatarEl.dataset.profileMediaId = profileMedia ? profileMedia.id : '';
+  if (profileMedia) {
+    avatarEl.innerHTML = `<img alt="${escapeHTML(fullName)}" />`;
+    loadProtectedMediaUrl(profileMedia.id)
+      .then((url) => {
+        const img = avatarEl.querySelector('img');
+        if (img) img.src = url;
+      })
+      .catch(() => {
+        avatarEl.textContent = initials;
+      });
+  } else {
+    avatarEl.textContent = initials;
+  }
+
+  // Primary CTA ("Cobrar cuota") for collector when client has active loan
+  const clientLoans = (state.loans || []).filter((l) => l.client_id === c.id);
+  const activeLoan = clientLoans.find((l) => l.status === 'activo');
+  const payCta = document.getElementById('dosPrimaryPayBtn');
+  if (activeDossier.role === 'collector' && activeLoan && typeof activeDossier.onPayLoan === 'function') {
+    payCta.textContent = `Cobrar cuota (${money(activeLoan.daily_quota)})`;
+    payCta.classList.remove('hidden');
+  } else {
+    payCta.classList.add('hidden');
+  }
+
+  // Contact quick actions
   const waBtn = document.getElementById('dosWaBtn');
   const callBtn = document.getElementById('dosCallBtn');
   if (c.phone) {
     waBtn.href = buildWaUrl(c.phone, `Hola ${fullName}, te saludamos de Prestafácil.`);
-    waBtn.classList.remove('hidden');
+    waBtn.style.opacity = '1';
+    waBtn.style.pointerEvents = 'auto';
     callBtn.href = `tel:${c.phone.replace(/[^\d+]/g, '')}`;
-    callBtn.classList.remove('hidden');
+    callBtn.style.opacity = '1';
+    callBtn.style.pointerEvents = 'auto';
   } else {
-    waBtn.classList.add('hidden');
-    callBtn.classList.add('hidden');
+    waBtn.href = '#';
+    waBtn.style.opacity = '0.45';
+    waBtn.style.pointerEvents = 'none';
+    callBtn.href = '#';
+    callBtn.style.opacity = '0.45';
+    callBtn.style.pointerEvents = 'none';
   }
 
   const hasGps = Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng)) && (Number(c.lat) !== 0 || Number(c.lng) !== 0);
   document.getElementById('dosGpsBadge').textContent = hasGps
     ? `GPS: ${Number(c.lat).toFixed(4)}, ${Number(c.lng).toFixed(4)}`
     : 'Sin pin GPS';
+  const routeBtn = document.getElementById('dosRouteBtn');
+  routeBtn.disabled = !hasGps || typeof activeDossier.onRouteClient !== 'function';
+  document.getElementById('dosEditBtn').disabled = typeof activeDossier.onEditClient !== 'function';
 
   document.getElementById('dosNotesInput').value = c.notes || '';
 
+  // Segmented Control Live Counts
+  const photoCount = MEDIA_SLOTS.filter((s) => byField.has(s.key)).length;
+  const localPayCount = (state.payments || []).filter((p) => p.client_id === c.id).length;
+  document.getElementById('dosCntLoans').textContent = String(clientLoans.length);
+  document.getElementById('dosCntMedia').textContent = `${photoCount}/6`;
+  document.getElementById('dosCntHistory').textContent = String(localPayCount);
+
   // 1. Loans + 24-Quota Historical Punctuality Calendar
   const today = getPeruDate();
-  const clientLoans = (state.loans || []).filter((l) => l.client_id === c.id);
   const allPayments = state.payments || [];
 
   const loansHtml = clientLoans
@@ -98,12 +192,12 @@ function renderDossier() {
       const badgeCls = l.status === 'activo' ? (eval24.isOverdue ? 'err' : 'ok') : l.status === 'pagado' ? 'info' : 'warn';
 
       return `
-        <div class="card card-compact" style="margin-top:10px;">
+        <div class="card card-compact ${eval24.isOverdue ? 'priority-mora' : ''}" style="margin-top:10px;">
           <div class="row-between">
             <div>
               <strong class="num">${money(l.daily_quota)}/día</strong>
               <span class="badge ${badgeCls}">${escapeHTML(l.status)}</span>
-              ${eval24.overdueCount > 0 ? `<span class="badge err">${eval24.overdueCount}d mora</span>` : ''}
+              ${eval24.overdueCount > 0 ? `<span class="badge err num">${eval24.overdueCount}d mora</span>` : ''}
             </div>
             <div class="small muted num">Saldo: <strong style="color:var(--text-primary);">${money(rem)}</strong></div>
           </div>
@@ -134,16 +228,10 @@ function renderDossier() {
     .join('');
 
   document.getElementById('dosLoansBox').innerHTML =
-    loansHtml || '<div class="empty-state small">Este cliente aún no tiene préstamos registrados.</div>';
+    loansHtml || '<div class="empty-state small" style="margin-top:8px;">Este cliente aún no tiene préstamos registrados.</div>';
   document.getElementById('dosQuotaHint').textContent = 'Toca cualquier cuota para ver fecha y puntualidad.';
 
   // 2. R2 Media Expediente (6 photo slots + 1 confirmation video)
-  const clientMedia = (state.media || []).filter((m) => m.client_id === c.id);
-  const byField = new Map();
-  for (const m of clientMedia) {
-    if (!byField.has(m.field_name)) byField.set(m.field_name, m);
-  }
-
   const slotsHtml = MEDIA_SLOTS.map((slot) => {
     const item = byField.get(slot.key);
     if (item) {
@@ -164,7 +252,6 @@ function renderDossier() {
 
   document.getElementById('dosMediaSlots').innerHTML = slotsHtml;
 
-  // Hydrate private R2 thumbnails via authenticated fetch
   document.querySelectorAll('#dosMediaSlots img[data-r2-thumb]').forEach(async (img) => {
     const id = img.dataset.r2Thumb;
     try {
@@ -174,7 +261,6 @@ function renderDossier() {
     }
   });
 
-  // Confirmation video bar
   const vidItem = byField.get('confirmationVideo');
   const vidBar = document.getElementById('dosVideoBar');
   if (vidItem) {
@@ -206,14 +292,14 @@ async function loadPaginatedHistory(page = 1) {
   activeDossier.historyPage = page;
   const box = document.getElementById('dosHistoryList');
   const pager = document.getElementById('dosHistoryPager');
-  box.innerHTML = '<p class="xs muted">Cargando historial...</p>';
+  renderSkeletonList(box, 2);
 
   const limit = 8;
   try {
     const res = await apiFetch(`/api/app/clients/${encodeURIComponent(activeDossier.clientId)}/history?page=${page}&limit=${limit}`);
+    document.getElementById('dosCntHistory').textContent = String(res.total || 0);
     renderHistoryRows(res.payments || [], res.total || 0, page, limit);
   } catch {
-    // Offline fallback using synced state
     const state = activeDossier.stateGetter();
     const localPays = (state.payments || []).filter((p) => p.client_id === activeDossier.clientId);
     const slice = localPays.slice((page - 1) * limit, page * limit);
@@ -222,7 +308,7 @@ async function loadPaginatedHistory(page = 1) {
 
   function renderHistoryRows(rows, total, curPage, perPage) {
     if (!rows.length) {
-      box.innerHTML = '<p class="xs muted">Sin pagos registrados todavía.</p>';
+      box.innerHTML = '<div class="empty-state small">Sin pagos registrados todavía.</div>';
       pager.innerHTML = '';
       return;
     }
@@ -239,7 +325,7 @@ async function loadPaginatedHistory(page = 1) {
           ${
             isAdmin
               ? `<button type="button" class="btn-danger btn-sm" data-void-pay="${escapeHTML(p.id)}" data-amt="${Number(p.amount)}">Anular</button>`
-              : `<span class="xs subtle">${escapeHTML(p.collector_username ? '@' + p.collector_username : '')}</span>`
+              : `<span class="cap subtle">${escapeHTML(p.collector_username ? '@' + p.collector_username : '')}</span>`
           }
         </div>
       `
@@ -259,6 +345,46 @@ async function loadPaginatedHistory(page = 1) {
 }
 
 export function initDossierHandlers() {
+  initSegmentedControl(document.getElementById('dosSegControl'), (tab) => {
+    switchDossierTab(tab);
+  });
+
+  // Tap avatar -> Lightbox if profile photo exists
+  document.getElementById('dosAvatar')?.addEventListener('click', (e) => {
+    const mediaId = e.currentTarget.dataset.profileMediaId;
+    if (!mediaId) return;
+    openLightbox({ title: document.getElementById('dosTitle')?.textContent || 'Foto cliente', mediaId, isVideo: false });
+  });
+
+  // Primary "Cobrar cuota" CTA
+  document.getElementById('dosPrimaryPayBtn')?.addEventListener('click', () => {
+    if (!activeDossier?.onPayLoan) return;
+    const state = activeDossier.stateGetter();
+    const loan = (state.loans || []).find((l) => l.client_id === activeDossier.clientId && l.status === 'activo');
+    if (!loan) return;
+    closeSheet('sheetClientDossier');
+    activeDossier.onPayLoan(loan.id);
+  });
+
+  // Route GPS action from Contact Grid
+  document.getElementById('dosRouteBtn')?.addEventListener('click', () => {
+    if (!activeDossier?.onRouteClient) return;
+    const state = activeDossier.stateGetter();
+    const client = (state.clients || []).find((x) => x.id === activeDossier.clientId);
+    if (!client) return;
+    closeSheet('sheetClientDossier');
+    activeDossier.onRouteClient(client);
+  });
+
+  // Edit client action from Contact Grid
+  document.getElementById('dosEditBtn')?.addEventListener('click', () => {
+    if (!activeDossier?.onEditClient) return;
+    const state = activeDossier.stateGetter();
+    const client = (state.clients || []).find((x) => x.id === activeDossier.clientId);
+    if (!client) return;
+    activeDossier.onEditClient(client);
+  });
+
   const fileInput = document.getElementById('dosHiddenFile');
   let pendingUploadField = null;
 
@@ -294,9 +420,11 @@ export function initDossierHandlers() {
   });
 
   // Save client notes
-  document.getElementById('dosSaveNotesBtn')?.addEventListener('click', async () => {
+  document.getElementById('dosSaveNotesBtn')?.addEventListener('click', async (e) => {
     if (!activeDossier) return;
+    const btn = e.currentTarget;
     const notes = document.getElementById('dosNotesInput').value.trim();
+    setButtonLoading(btn, true, 'Guardando...');
     try {
       await apiFetch(`/api/app/clients/${encodeURIComponent(activeDossier.clientId)}`, {
         method: 'PATCH',
@@ -307,6 +435,8 @@ export function initDossierHandlers() {
       renderDossier();
     } catch (err) {
       toast(err.message || 'No se pudieron guardar las notas', 'err');
+    } finally {
+      setButtonLoading(btn, false);
     }
   });
 
@@ -445,8 +575,10 @@ export function initDossierHandlers() {
   document.getElementById('formRefinance')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!activeRefinanceLoan) return;
+    const btn = document.getElementById('refSubmitBtn');
     const extraCapital = Math.max(0, Number(document.getElementById('refExtraInput').value || 0));
     const interest = Math.max(0, Number(document.getElementById('refInterestInput').value || 20));
+    setButtonLoading(btn, true, 'Refinanciando...');
     try {
       await apiFetch(`/api/app/loans/${encodeURIComponent(activeRefinanceLoan.id)}/refinance`, {
         method: 'POST',
@@ -458,6 +590,8 @@ export function initDossierHandlers() {
       renderDossier();
     } catch (err) {
       toast(err.message, 'err');
+    } finally {
+      setButtonLoading(btn, false);
     }
   });
 }

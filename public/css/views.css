@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PRESTAFÁCIL SAAS — VIEWS, GPS MAP HUD, LOGIN & PRINT/PDF REPORT
+   PRESTAFÁCIL SAAS v6.1 — VIEWS, MAP EXPANDED MODE, DOSSIER & PRINT REPORT
    ========================================================================== */
 
 /* ---------- LOGIN SCREEN ---------- */
@@ -23,7 +23,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-bottom: 18px;
+  margin-bottom: 20px;
 }
 .login-logo .brand-mark {
   width: 46px;
@@ -31,19 +31,16 @@
   font-size: 20px;
   border-radius: 15px;
 }
-.login-logo h1 {
-  font-size: 24px;
-}
 
 /* ---------- VOICE SEARCH BAR ---------- */
 .search-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   background: var(--surface-card);
   border: 1px solid var(--border-card);
-  border-radius: 18px;
-  padding: 4px 6px 4px 14px;
+  border-radius: var(--radius-pill);
+  padding: 3px 5px 3px 14px;
   box-shadow: var(--shadow-card);
 }
 .search-bar input {
@@ -51,11 +48,12 @@
   background: transparent;
   box-shadow: none !important;
   padding: 8px 4px;
-  min-height: 44px;
+  min-height: var(--tap-min);
+  font-size: 15px;
 }
 .voice-btn.listening {
   background: var(--danger);
-  color: #fff;
+  color: #FFFFFF;
   animation: pulseMic 1.2s infinite;
 }
 @keyframes pulseMic {
@@ -88,9 +86,20 @@
   height: 100%;
 }
 
+/* Cleanly retract FAB and dock while navigating in expanded GPS map mode */
+body.map-expanded-mode .fab-container,
+body.map-expanded-mode .bottom-dock {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(24px) scale(0.9);
+}
+body.map-expanded-mode .bottom-dock {
+  transform: translate(-50%, 24px) scale(0.95);
+}
+
 .map-hud-top {
   position: absolute;
-  top: 12px;
+  top: max(12px, env(safe-area-inset-top));
   left: 12px;
   right: 12px;
   z-index: 10;
@@ -111,15 +120,15 @@
   backdrop-filter: var(--glass-filter);
   -webkit-backdrop-filter: var(--glass-filter);
   border: 1px solid var(--glass-border);
-  box-shadow: var(--shadow-float);
+  box-shadow: var(--glass-edge-top), var(--shadow-float);
 }
 .map-nav-banner .step-text {
-  font-size: 13px;
+  font-size: var(--fs-sub);
   font-weight: 800;
   line-height: 1.25;
 }
 .map-nav-banner .step-meta {
-  font-size: 11.5px;
+  font-size: var(--fs-foot);
   color: var(--text-secondary);
   margin-top: 2px;
 }
@@ -140,10 +149,10 @@
   -webkit-backdrop-filter: var(--glass-filter);
   border: 1px solid var(--glass-border);
   color: var(--text-primary);
-  box-shadow: var(--shadow-float);
+  box-shadow: var(--glass-edge-top), var(--shadow-float);
 }
 .map-ctrl-btn.active {
-  background: var(--accent);
+  background: var(--accent-strong);
   color: #FFFFFF;
   border-color: var(--accent-strong);
 }
@@ -163,13 +172,42 @@
 }
 .map-target-card {
   pointer-events: auto;
-  padding: 12px 14px;
-  border-radius: 20px;
+  padding: 13px 15px;
+  border-radius: 22px;
   background: var(--glass-sheet-bg);
   backdrop-filter: var(--glass-filter);
   -webkit-backdrop-filter: var(--glass-filter);
   border: 1px solid var(--glass-border);
-  box-shadow: var(--shadow-float);
+  box-shadow: var(--glass-edge-top), var(--shadow-float);
+}
+
+/* ---------- CLIENT DOSSIER CONTACT HEADER ---------- */
+.dossier-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.dossier-avatar {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 900;
+  font-size: 18px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1px solid var(--border-card);
+  cursor: pointer;
+}
+.dossier-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 /* ---------- ALERT ITEMS ---------- */
@@ -197,7 +235,7 @@
   backdrop-filter: var(--glass-filter);
   -webkit-backdrop-filter: var(--glass-filter);
   border: 1px solid var(--glass-border);
-  box-shadow: var(--shadow-float);
+  box-shadow: var(--glass-edge-top), var(--shadow-float);
   margin-bottom: 12px;
   display: flex;
   align-items: center;
@@ -218,16 +256,15 @@
   width: 20px;
   height: 20px;
   min-height: 20px;
-  accent-color: var(--accent);
+  accent-color: var(--accent-strong);
   cursor: pointer;
 }
 
 /* ---------- EMULATOR RESULT CARD ---------- */
 .emu-highlight {
-  background: var(--surface-subtle);
-  border: 1px solid var(--border-card);
-  border-radius: 18px;
-  padding: 14px;
+  background: var(--surface-grouped);
+  border-radius: var(--radius-grouped);
+  padding: 13px 10px;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
@@ -235,11 +272,11 @@
   margin-top: 12px;
 }
 
-/* ---------- AGENDA CLIENT GROUP CARD ---------- */
+/* ---------- AGENDA CLIENT GROUP CARD (THUMB-ZONE ERGONOMICS) ---------- */
 .agenda-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 11px;
 }
 .agenda-top {
   display: flex;
@@ -248,32 +285,39 @@
   gap: 10px;
 }
 .agenda-name {
-  font-size: 15.5px;
+  font-size: var(--fs-headline);
   font-weight: 800;
-  line-height: 1.2;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
 }
 .agenda-meta {
-  font-size: 12px;
+  font-size: var(--fs-foot);
   color: var(--text-secondary);
-  margin-top: 3px;
+  margin-top: 2px;
 }
-.agenda-actions {
+.agenda-footer {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
+}
+.agenda-secondary-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* ---------- RANKING MEDAL ---------- */
 .rank-num {
-  width: 30px;
-  height: 30px;
-  border-radius: 10px;
+  width: 32px;
+  height: 32px;
+  border-radius: 11px;
   display: grid;
   place-items: center;
   font-weight: 900;
-  font-size: 13px;
-  background: var(--surface-subtle);
+  font-size: var(--fs-sub);
+  background: var(--surface-grouped);
   color: var(--text-secondary);
   flex-shrink: 0;
 }
@@ -284,11 +328,15 @@
 /* ---------- EMPTY STATES ---------- */
 .empty-state {
   text-align: center;
-  padding: 32px 18px;
+  padding: 28px 18px;
   color: var(--text-secondary);
   background: var(--surface-card);
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-card);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
 }
 
 /* ---------- PRINT / PDF EXECUTIVE REPORT ---------- */

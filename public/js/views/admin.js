@@ -16,9 +16,17 @@ import {
   debounce,
 } from '../utils.js';
 import { apiFetch, downloadAuthenticatedFile } from '../api.js';
-import { openSheet, closeSheet, openConfirmSheet, openPromptSheet } from '../ui.js';
+import {
+  openSheet,
+  closeSheet,
+  openConfirmSheet,
+  openPromptSheet,
+  setButtonLoading,
+  renderSkeletonList,
+  renderErrorState,
+} from '../ui.js';
 import { AdminLiveMapController } from '../map.js';
-import { openClientDossier } from './dossier.js';
+import { openClientDossier, refreshOpenDossier } from './dossier.js';
 
 let user = null;
 let state = { overview: null, collectors: [], clients: [], loans: [], payments: [], media: [] };
@@ -37,6 +45,7 @@ export function getAdminState() {
 export async function mountAdmin(currentUser) {
   user = currentUser;
   document.getElementById('adminHeaderSub').textContent = `${user.companyName} · ${user.fullName}`;
+  renderSkeletonList(document.getElementById('adminRankingList'), 3);
   await refreshAdminData();
 }
 
@@ -57,7 +66,9 @@ export async function refreshAdminData() {
       media: sync.media || [],
     };
     renderAllAdmin();
+    refreshOpenDossier();
   } catch (err) {
+    renderErrorState(document.getElementById('adminRankingList'), err.message || 'No se pudo cargar el panel.', refreshAdminData);
     toast(err.message || 'Error al cargar panel de empresa', 'err');
   }
 }
@@ -100,7 +111,6 @@ function renderResumen() {
   document.getElementById('admMethodYa').textContent = money(mMap.Yape);
   document.getElementById('admMethodPl').textContent = money(mMap.Plin);
 
-  // Executive alerts
   const alertsEl = document.getElementById('adminAlertsList');
   const alerts = ov.alerts || [];
   if (!alerts.length) {
@@ -120,7 +130,6 @@ function renderResumen() {
       .join('');
   }
 
-  // Collector ranking
   const byCol = ov.byCollector || [];
   document.getElementById('adminRankingList').innerHTML =
     byCol
@@ -221,21 +230,31 @@ function renderCartera() {
       .map((x) => `<option value="${escapeHTML(x.id)}" ${x.id === selId ? 'selected' : ''}>${escapeHTML(x.full_name)}</option>`)
       .join('');
 
-  const filtered = state.clients.filter((c) => {
-    if (carteraCollectorFilter !== 'all' && c.assigned_collector_id !== carteraCollectorFilter) return false;
+  const enriched = state.clients
+    .filter((c) => (carteraCollectorFilter === 'all' ? true : c.assigned_collector_id === carteraCollectorFilter))
+    .map((c) => {
+      const activeLoans = state.loans.filter((l) => l.client_id === c.id && l.status === 'activo');
+      const rem = roundMoney(activeLoans.reduce((s, l) => s + Math.max(0, Number(l.total) - Number(l.paid_amount)), 0));
+      const inMora = activeLoans.some((l) => evaluate24Quotas(l, state.payments.filter((p) => p.loan_id === l.id), today).isOverdue);
+      const mediaCount = state.media.filter((m) => m.client_id === c.id).length;
+      return { c, activeLoans, rem, inMora, mediaCount };
+    });
+
+  // Update live chip counters
+  document.getElementById('admChipCnt-todos').textContent = String(enriched.length);
+  document.getElementById('admChipCnt-mora').textContent = String(enriched.filter((x) => x.inMora).length);
+  document.getElementById('admChipCnt-activos').textContent = String(enriched.filter((x) => x.activeLoans.length > 0).length);
+
+  const filtered = enriched.filter(({ c, activeLoans, inMora }) => {
     if (q) {
       const hay = `${c.first_name} ${c.last_name} ${c.dni || ''} ${c.phone || ''} ${c.address || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
-    const cliLoans = state.loans.filter((l) => l.client_id === c.id && l.status === 'activo');
-    if (carteraFilter === 'activos') return cliLoans.length > 0;
-    if (carteraFilter === 'mora') {
-      return cliLoans.some((l) => evaluate24Quotas(l, state.payments.filter((p) => p.loan_id === l.id), today).isOverdue);
-    }
+    if (carteraFilter === 'activos') return activeLoans.length > 0;
+    if (carteraFilter === 'mora') return inMora;
     return true;
   });
 
-  // Bulk bar visibility
   const bulkBar = document.getElementById('adminBulkBar');
   const bulkCount = document.getElementById('bulkSelectedCount');
   if (bulkBar && bulkCount) {
@@ -250,15 +269,10 @@ function renderCartera() {
   }
 
   listEl.innerHTML = filtered
-    .map((c) => {
-      const activeLoans = state.loans.filter((l) => l.client_id === c.id && l.status === 'activo');
-      const rem = roundMoney(activeLoans.reduce((s, l) => s + Math.max(0, Number(l.total) - Number(l.paid_amount)), 0));
-      const inMora = activeLoans.some((l) => evaluate24Quotas(l, state.payments.filter((p) => p.loan_id === l.id), today).isOverdue);
-      const mediaCount = state.media.filter((m) => m.client_id === c.id).length;
+    .map(({ c, activeLoans, rem, inMora, mediaCount }) => {
       const checked = selectedClientIds.has(c.id) ? 'checked' : '';
-
       return `
-        <article class="card card-compact">
+        <article class="card card-compact ${inMora ? 'priority-mora' : ''}">
           <div class="row-between" style="align-items:flex-start;">
             <div class="row" style="flex:1; min-width:0; align-items:flex-start;">
               <label class="check-wrap" aria-label="Seleccionar cliente">
@@ -276,7 +290,7 @@ function renderCartera() {
             </div>
           </div>
           <div class="row" style="margin-top:10px; justify-content:flex-end; flex-wrap:wrap;">
-            <button type="button" class="btn-secondary btn-sm" data-admin-dossier="${escapeHTML(c.id)}">Ver expediente</button>
+            <button type="button" class="btn-secondary btn-sm" data-admin-dossier="${escapeHTML(c.id)}">Expediente</button>
             <select style="width:auto; min-width:160px; flex:1; max-width:220px;" data-reassign-single="${escapeHTML(c.id)}" aria-label="Cobrador asignado">
               <option value="">Sin asignar</option>
               ${colOpts(c.assigned_collector_id)}
@@ -369,6 +383,7 @@ async function loadAuditsPage(page = 1) {
   const action = document.getElementById('adminAuditFilter')?.value || '';
   const box = document.getElementById('adminAuditList');
   const pager = document.getElementById('adminAuditPager');
+  renderSkeletonList(box, 3);
   try {
     const qs = new URLSearchParams({ page: String(page), limit: '20', ...(action ? { action } : {}) });
     const res = await apiFetch(`/api/admin/audits?${qs}`);
@@ -380,7 +395,7 @@ async function loadAuditsPage(page = 1) {
           <div class="card card-compact">
             <div class="row-between">
               <span class="badge">${escapeHTML(a.action)}</span>
-              <span class="xs subtle">${escapeHTML(new Date(a.created_at).toLocaleString('es-PE'))}</span>
+              <span class="cap subtle">${escapeHTML(new Date(a.created_at).toLocaleString('es-PE'))}</span>
             </div>
             <p class="small" style="margin-top:5px;">${escapeHTML(a.detail || '—')}</p>
             <p class="xs muted">Por: @${escapeHTML(a.username || 'sistema')}</p>
@@ -396,7 +411,7 @@ async function loadAuditsPage(page = 1) {
       <button type="button" class="btn-secondary btn-sm" ${page >= totalPages ? 'disabled' : ''} data-aud-page="${page + 1}">Siguiente</button>
     `;
   } catch (err) {
-    box.innerHTML = `<p class="xs text-danger">${escapeHTML(err.message)}</p>`;
+    renderErrorState(box, err.message, () => loadAuditsPage(page));
   }
 }
 
@@ -484,12 +499,16 @@ function exportExecutivePdf() {
 }
 
 export function initAdminHandlers() {
-  document.getElementById('btnAdminExportCsv')?.addEventListener('click', async () => {
+  document.getElementById('btnAdminExportCsv')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    setButtonLoading(btn, true, 'Exportando...');
     try {
       await downloadAuthenticatedFile('/api/admin/export/payments.csv', `prestafacil-pagos-${getPeruDate()}.csv`);
       toast('CSV descargado.', 'ok');
     } catch (err) {
       toast(err.message, 'err');
+    } finally {
+      setButtonLoading(btn, false);
     }
   });
 
@@ -515,9 +534,11 @@ export function initAdminHandlers() {
     });
   });
 
-  document.getElementById('btnBulkReassignApply')?.addEventListener('click', async () => {
+  document.getElementById('btnBulkReassignApply')?.addEventListener('click', async (e) => {
     const targetId = document.getElementById('bulkTargetCollector')?.value;
     if (!targetId || !selectedClientIds.size) return toast('Selecciona clientes y cobrador destino.', 'warn');
+    const btn = e.currentTarget;
+    setButtonLoading(btn, true, 'Aplicando...');
     try {
       const res = await apiFetch('/api/admin/reassign', {
         method: 'POST',
@@ -528,6 +549,8 @@ export function initAdminHandlers() {
       await refreshAdminData();
     } catch (err) {
       toast(err.message, 'err');
+    } finally {
+      setButtonLoading(btn, false);
     }
   });
 
@@ -543,8 +566,10 @@ export function initAdminHandlers() {
 
   document.getElementById('formTransferRoute')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const btn = document.getElementById('transferRouteSubmitBtn');
     const fromCollectorId = document.getElementById('transferFromCollector').value;
     const toCollectorId = document.getElementById('transferToCollector').value;
+    setButtonLoading(btn, true, 'Transfiriendo...');
     try {
       const res = await apiFetch('/api/admin/reassign', {
         method: 'POST',
@@ -555,10 +580,11 @@ export function initAdminHandlers() {
       await refreshAdminData();
     } catch (err) {
       toast(err.message, 'err');
+    } finally {
+      setButtonLoading(btn, false);
     }
   });
 
-  // Create collector
   document.getElementById('btnOpenNewCollector')?.addEventListener('click', () => openSheet('sheetNewCollector'));
   document.getElementById('btnGenColPass')?.addEventListener('click', () => {
     document.getElementById('newColPass').value = generatePassword(10);
@@ -566,6 +592,8 @@ export function initAdminHandlers() {
   });
   document.getElementById('formNewCollector')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const btn = document.getElementById('newColSubmitBtn');
+    setButtonLoading(btn, true, 'Creando...');
     try {
       await apiFetch('/api/admin/collectors', {
         method: 'POST',
@@ -581,14 +609,17 @@ export function initAdminHandlers() {
       await refreshAdminData();
     } catch (err) {
       toast(err.message, 'err');
+    } finally {
+      setButtonLoading(btn, false);
     }
   });
 
-  // Cash closure submit
   document.getElementById('clsDeliveredInput')?.addEventListener('input', updateClosureDiff);
   document.getElementById('formCashClosure')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!closureTarget) return;
+    const btn = document.getElementById('clsSubmitBtn');
+    setButtonLoading(btn, true, 'Guardando...');
     try {
       await apiFetch('/api/admin/closures', {
         method: 'POST',
@@ -603,12 +634,15 @@ export function initAdminHandlers() {
       await refreshAdminData();
     } catch (err) {
       toast(err.message, 'err');
+    } finally {
+      setButtonLoading(btn, false);
     }
   });
 
-  // Operational expense submit
   document.getElementById('formNewExpense')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const btn = document.getElementById('btnExpenseSubmit');
+    setButtonLoading(btn, true, 'Guardando...');
     try {
       await apiFetch('/api/admin/expenses', {
         method: 'POST',
@@ -623,12 +657,13 @@ export function initAdminHandlers() {
       await refreshAdminData();
     } catch (err) {
       toast(err.message, 'err');
+    } finally {
+      setButtonLoading(btn, false);
     }
   });
 
   document.getElementById('adminAuditFilter')?.addEventListener('change', () => loadAuditsPage(1));
 
-  // Delegated changes & clicks inside Admin View
   document.getElementById('view-admin')?.addEventListener('change', async (e) => {
     const chk = e.target.closest('input[data-select-client]');
     if (chk) {

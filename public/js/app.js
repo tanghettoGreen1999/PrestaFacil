@@ -22,6 +22,7 @@ import {
   observeDock,
   updateDockLens,
   closeAllSheets,
+  setButtonLoading,
 } from './ui.js';
 import { initDossierHandlers } from './views/dossier.js';
 import {
@@ -87,19 +88,19 @@ async function routeByRole(user) {
   if (user.role === 'superadmin') {
     showView('super');
     const dock = document.getElementById('dock-super');
-    observeDock(dock);
+    observeDock(dock, (tab) => switchTab('super', tab));
     switchTab('super', 'empresas');
     await mountSuperadmin(user);
   } else if (user.role === 'admin') {
     showView('admin');
     const dock = document.getElementById('dock-admin');
-    observeDock(dock);
+    observeDock(dock, (tab) => switchTab('admin', tab));
     switchTab('admin', 'resumen');
     await mountAdmin(user);
   } else {
     showView('collector');
     const dock = document.getElementById('dock-col');
-    observeDock(dock);
+    observeDock(dock, (tab) => switchTab('col', tab));
     switchTab('col', 'inicio');
     await mountCollector(user);
     // Replay any queued offline mutations automatically on boot
@@ -156,7 +157,7 @@ function bindGlobalEvents() {
   document.getElementById('loginForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const submitBtn = document.getElementById('loginSubmitBtn');
-    submitBtn.disabled = true;
+    setButtonLoading(submitBtn, true, 'Ingresando...');
     try {
       const res = await apiFetch('/api/auth/login', {
         method: 'POST',
@@ -172,7 +173,7 @@ function bindGlobalEvents() {
     } catch (err) {
       toast(err.message || 'Credenciales incorrectas', 'err');
     } finally {
-      submitBtn.disabled = false;
+      setButtonLoading(submitBtn, false);
     }
   });
 }

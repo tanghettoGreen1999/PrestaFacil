@@ -155,10 +155,12 @@
         </div>
 
         <div class="card card-compact" style="margin-bottom:12px;">
-          <div class="grid-kpi cols-3" style="margin:0; text-align:center;">
-            <div><span class="xs muted">Efectivo</span><div id="admMethodEf" class="num" style="font-size:17px; font-weight:900;">S/ 0.00</div></div>
-            <div><span class="xs muted">Yape</span><div id="admMethodYa" class="num" style="font-size:17px; font-weight:900;">S/ 0.00</div></div>
-            <div><span class="xs muted">Plin</span><div id="admMethodPl" class="num" style="font-size:17px; font-weight:900;">S/ 0.00</div></div>
+          <div class="grouped-tray">
+            <div class="grid-kpi cols-3" style="margin:0; text-align:center;">
+              <div><span class="xs muted">Efectivo</span><div id="admMethodEf" class="num" style="font-size:17px; font-weight:900;">S/ 0.00</div></div>
+              <div><span class="xs muted">Yape</span><div id="admMethodYa" class="num" style="font-size:17px; font-weight:900;">S/ 0.00</div></div>
+              <div><span class="xs muted">Plin</span><div id="admMethodPl" class="num" style="font-size:17px; font-weight:900;">S/ 0.00</div></div>
+            </div>
           </div>
         </div>
 
@@ -191,9 +193,9 @@
           </div>
           <div class="row-between">
             <div class="chip-row" style="flex:1;">
-              <button type="button" class="chip active" data-adm-cfilter="todos">Todos</button>
-              <button type="button" class="chip" data-adm-cfilter="mora">En mora</button>
-              <button type="button" class="chip" data-adm-cfilter="activos">Activos</button>
+              <button type="button" class="chip active" data-adm-cfilter="todos"><span>Todos</span><span id="admChipCnt-todos" class="chip-count">0</span></button>
+              <button type="button" class="chip chip-danger" data-adm-cfilter="mora"><span>En mora</span><span id="admChipCnt-mora" class="chip-count">0</span></button>
+              <button type="button" class="chip" data-adm-cfilter="activos"><span>Activos</span><span id="admChipCnt-activos" class="chip-count">0</span></button>
             </div>
             <select id="adminCarteraColFilter" style="width:auto; min-width:150px;"></select>
           </div>
@@ -239,7 +241,7 @@
             <input id="expCatInput" required placeholder="Categoría (Gasolina, Viáticos...)" />
             <input id="expAmtInput" type="number" step="0.50" min="0.50" required placeholder="Monto S/" />
             <input id="expNoteInput" placeholder="Detalle opcional" />
-            <button type="submit" class="btn-primary">Registrar gasto</button>
+            <button type="submit" id="btnExpenseSubmit" class="btn-primary">Registrar gasto</button>
           </form>
         </div>
 
@@ -320,7 +322,7 @@
               <span class="xs muted">Meta diaria de cobranza</span>
               <div id="colGoalDetail" class="small num" style="font-weight:800; margin-top:2px;">S/ 0.00 de S/ 0.00</div>
             </div>
-            <strong id="colGoalPct" class="pct-val text-accent" style="font-size:24px;">0%</strong>
+            <strong id="colGoalPct" class="pct-val text-accent" style="font-size:26px; letter-spacing:-0.03em;">0%</strong>
           </div>
           <div class="progress-track" style="margin-top:10px;">
             <div id="colGoalBar" class="progress-fill" style="width:0%"></div>
@@ -337,23 +339,31 @@
         <!-- Daily Cash Breakdown + Closure Trigger -->
         <div class="card card-compact" style="margin-bottom:14px;">
           <div class="row-between" style="margin-bottom:8px;">
-            <strong class="small">Caja de hoy</strong>
-            <button type="button" class="btn-secondary btn-sm" id="btnOpenColClosure">Cierre de caja</button>
+            <strong class="small">Cierre de caja</strong>
+            <button type="button" class="btn-secondary btn-sm" id="btnOpenColClosure">Detalle y envío</button>
           </div>
-          <div class="grid-kpi cols-3" style="margin:0; text-align:center;">
-            <div><span class="xs muted">Efectivo</span><div id="colCashEf" class="num" style="font-weight:900;">S/ 0.00</div></div>
-            <div><span class="xs muted">Yape</span><div id="colCashYa" class="num" style="font-weight:900;">S/ 0.00</div></div>
-            <div><span class="xs muted">Plin</span><div id="colCashPl" class="num" style="font-weight:900;">S/ 0.00</div></div>
+          <div class="grouped-tray">
+            <div class="grid-kpi cols-3" style="margin:0; text-align:center;">
+              <div><span class="xs muted">Efectivo</span><div id="colCashEf" class="num" style="font-weight:900; font-size:15px;">S/ 0.00</div></div>
+              <div><span class="xs muted">Yape</span><div id="colCashYa" class="num" style="font-weight:900; font-size:15px;">S/ 0.00</div></div>
+              <div><span class="xs muted">Plin</span><div id="colCashPl" class="num" style="font-weight:900; font-size:15px;">S/ 0.00</div></div>
+            </div>
           </div>
         </div>
 
-        <!-- Agenda Filter Chips -->
+        <!-- Inline Quick Search + Voice Mic above Agenda -->
+        <div class="search-bar" style="margin-bottom:10px;">
+          <input id="colAgendaSearchInput" placeholder="Buscar cliente en la agenda de hoy..." />
+          <button type="button" class="btn-secondary btn-icon voice-btn" id="btnVoiceAgendaSearch" title="Dictado por voz" aria-label="Buscar en agenda por voz">🎤</button>
+        </div>
+
+        <!-- Agenda Filter Chips with Live Counters -->
         <div class="chip-row" style="margin-bottom:10px;">
-          <button type="button" class="chip active" data-cfilter="pendientes">Pendientes</button>
-          <button type="button" class="chip" data-cfilter="cercanos">Cercanos GPS</button>
-          <button type="button" class="chip" data-cfilter="mora">En Mora</button>
-          <button type="button" class="chip" data-cfilter="cobrados">Cobrados</button>
-          <button type="button" class="chip" data-cfilter="todos">Todos</button>
+          <button type="button" class="chip active" data-cfilter="pendientes"><span>Pendientes</span><span id="chipCnt-pendientes" class="chip-count">0</span></button>
+          <button type="button" class="chip" data-cfilter="cercanos"><span>Cercanos GPS</span></button>
+          <button type="button" class="chip chip-danger" data-cfilter="mora"><span>En Mora</span><span id="chipCnt-mora" class="chip-count">0</span></button>
+          <button type="button" class="chip" data-cfilter="cobrados"><span>Cobrados</span><span id="chipCnt-cobrados" class="chip-count">0</span></button>
+          <button type="button" class="chip" data-cfilter="todos"><span>Todos</span><span id="chipCnt-todos" class="chip-count">0</span></button>
         </div>
 
         <div id="colAgendaList" class="stack"></div>
@@ -363,7 +373,7 @@
       <div id="col-tab-clientes" data-panel="col" class="hidden">
         <div class="row-between" style="margin-bottom:10px;">
           <h3>Mis clientes</h3>
-          <button type="button" class="btn-primary btn-sm" onclick="document.getElementById('fabNewClient').click()">+ Nuevo</button>
+          <button type="button" class="btn-primary btn-sm" id="btnOpenNewClientInline">+ Nuevo</button>
         </div>
         <input id="colClientFilterInput" placeholder="Filtrar por nombre, DNI o celular..." style="margin-bottom:12px;" />
         <div id="colClientsList" class="stack"></div>
@@ -373,13 +383,13 @@
       <div id="col-tab-prestamos" data-panel="col" class="hidden">
         <div class="row-between" style="margin-bottom:10px;">
           <h3>Préstamos (24 cuotas)</h3>
-          <button type="button" class="btn-primary btn-sm" onclick="document.getElementById('fabNewLoan').click()">+ Nuevo</button>
+          <button type="button" class="btn-primary btn-sm" id="btnOpenNewLoanInline">+ Nuevo</button>
         </div>
         <div class="chip-row" style="margin-bottom:10px;">
-          <button type="button" class="chip active" data-lfilter="activo">Activos</button>
-          <button type="button" class="chip" data-lfilter="pagado">Pagados</button>
-          <button type="button" class="chip" data-lfilter="refinanciado">Refinanciados</button>
-          <button type="button" class="chip" data-lfilter="todos">Todos</button>
+          <button type="button" class="chip active" data-lfilter="activo"><span>Activos</span><span id="lchipCnt-activo" class="chip-count">0</span></button>
+          <button type="button" class="chip" data-lfilter="pagado"><span>Pagados</span><span id="lchipCnt-pagado" class="chip-count">0</span></button>
+          <button type="button" class="chip" data-lfilter="refinanciado"><span>Refinanciados</span><span id="lchipCnt-refinanciado" class="chip-count">0</span></button>
+          <button type="button" class="chip" data-lfilter="todos"><span>Todos</span><span id="lchipCnt-todos" class="chip-count">0</span></button>
         </div>
         <div id="colLoansList" class="stack"></div>
       </div>
@@ -458,7 +468,7 @@
       </button>
     </div>
 
-    <!-- Collector Bottom Dock (5 Tabs + Sliding Lens) -->
+    <!-- Collector Bottom Dock (5 Tabs + 1:1 Draggable Lens) -->
     <nav id="dock-col" class="bottom-dock" role="tablist" aria-label="Navegación Cobrador">
       <div class="dock-lens" aria-hidden="true"></div>
       <button type="button" class="dock-btn active" role="tab" data-dock="col" data-tab="inicio">
@@ -484,24 +494,43 @@
     </nav>
   </section>
 
-  <!-- ==================== BOTTOM SHEETS (LIQUID GLASS) ==================== -->
+  <!-- ==================== BOTTOM SHEETS (LIQUID GLASS + 1:1 DRAG) ==================== -->
 
-  <!-- 1. 2-Tap Payment Sheet -->
+  <!-- 1. 2-Tap Payment Sheet with 3-Column Context Strip -->
   <div id="sheetPay" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet-panel">
-      <div class="sheet-handle"></div>
+      <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
       <div class="sheet-head">
-        <div>
+        <div style="min-width:0;">
           <h3 id="paySheetClient">Registrar cobro</h3>
           <p id="paySheetMeta" class="xs muted num">—</p>
         </div>
         <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetPay" aria-label="Cerrar">✕</button>
       </div>
+
+      <div class="pay-summary-strip">
+        <div>
+          <span class="cap muted">Cuota N°</span>
+          <div id="paySumQuotaNum" class="small num" style="font-weight:900;">1 / 24</div>
+        </div>
+        <div>
+          <span class="cap muted">Cuota diaria</span>
+          <div id="paySumDaily" class="small num" style="font-weight:900;">S/ 0.00</div>
+        </div>
+        <div>
+          <span class="cap muted">Saldo</span>
+          <div id="paySumRemaining" class="small num text-danger" style="font-weight:900;">S/ 0.00</div>
+        </div>
+      </div>
+      <div class="progress-track" style="height:6px; margin-bottom:10px;">
+        <div id="paySumBar" class="progress-fill" style="width:0%"></div>
+      </div>
+
       <div id="payQuickChips" class="quick-chips"></div>
       <div class="stack" style="gap:12px;">
         <div class="field">
           <label for="payAmountInput">Monto a cobrar (S/)</label>
-          <input id="payAmountInput" type="number" step="0.50" min="0.50" inputmode="decimal" class="num" style="font-size:20px; font-weight:800;" />
+          <input id="payAmountInput" type="number" step="0.50" min="0.50" inputmode="decimal" class="num" style="font-size:22px; font-weight:900; text-align:center;" />
         </div>
         <div class="field">
           <label>Medio de pago</label>
@@ -523,7 +552,7 @@
   <!-- 2. Canvas PNG Ticket Sheet -->
   <div id="sheetTicket" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet-panel" style="text-align:center;">
-      <div class="sheet-handle"></div>
+      <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
       <div class="sheet-head">
         <h3>Comprobante emitido</h3>
         <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetTicket" aria-label="Cerrar">✕</button>
@@ -537,59 +566,91 @@
     </div>
   </div>
 
-  <!-- 3. Shared Client Dossier Sheet (24 Quotas + R2 Expediente + Notes + Paginated History) -->
+  <!-- 3. iOS Contact Card Client Dossier (Segmented: Préstamos | Expediente R2 | Historial) -->
   <div id="sheetClientDossier" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet-panel">
-      <div class="sheet-handle"></div>
-      <div class="sheet-head">
-        <div style="min-width:0;">
-          <h3 id="dosTitle">Cliente</h3>
-          <p id="dosSubtitle" class="xs muted">—</p>
+      <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
+      <div class="sheet-head" style="margin-bottom:8px;">
+        <div class="dossier-hero" style="margin:0; flex:1; min-width:0;">
+          <div id="dosAvatar" class="dossier-avatar" title="Ver foto de perfil">—</div>
+          <div style="min-width:0; flex:1;">
+            <h3 id="dosTitle" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Cliente</h3>
+            <p id="dosSubtitle" class="xs muted">—</p>
+            <p id="dosAddress" class="cap subtle" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">—</p>
+          </div>
         </div>
         <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetClientDossier" aria-label="Cerrar">✕</button>
       </div>
 
-      <div class="card card-compact" style="margin-bottom:12px;">
-        <p id="dosAddress" class="small">—</p>
-        <div class="row" style="margin-top:8px; flex-wrap:wrap;">
-          <span id="dosGpsBadge" class="badge info num">Sin GPS</span>
-          <button type="button" class="btn-secondary btn-sm" id="dosUpdateGpsBtn">Capturar GPS aquí</button>
-          <a id="dosWaBtn" class="btn-primary btn-sm btn-link hidden" target="_blank" rel="noopener">WhatsApp</a>
-          <a id="dosCallBtn" class="btn-secondary btn-sm btn-link hidden">Llamar</a>
+      <button type="button" id="dosPrimaryPayBtn" class="btn-primary btn-full hidden" style="margin-bottom:10px;">Cobrar cuota ahora</button>
+
+      <div class="ios-action-grid" style="margin-bottom:12px;">
+        <a id="dosCallBtn" class="ios-action-tile" href="#">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+          <span>Llamar</span>
+        </a>
+        <a id="dosWaBtn" class="ios-action-tile" href="#" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+          <span>WhatsApp</span>
+        </a>
+        <button type="button" id="dosRouteBtn" class="ios-action-tile">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+          <span>Ruta</span>
+        </button>
+        <button type="button" id="dosUpdateGpsBtn" class="ios-action-tile">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 22s8-4.5 8-11.8A8 8 0 0 0 4 10.2C4 17.5 12 22 12 22z"/><circle cx="12" cy="10" r="3"/></svg>
+          <span>GPS</span>
+        </button>
+        <button type="button" id="dosEditBtn" class="ios-action-tile">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          <span>Editar</span>
+        </button>
+      </div>
+
+      <div class="row-between" style="margin-bottom:10px;">
+        <span id="dosGpsBadge" class="badge info num">Sin GPS</span>
+      </div>
+
+      <!-- 3-Way iOS Segmented Control -->
+      <div id="dosSegControl" class="seg-control" role="tablist" style="margin-bottom:12px;">
+        <div class="seg-lens" aria-hidden="true"></div>
+        <button type="button" class="seg-btn active" role="tab" data-seg="prestamos"><span>Préstamos</span><span id="dosCntLoans" class="seg-count">0</span></button>
+        <button type="button" class="seg-btn" role="tab" data-seg="expediente"><span>Expediente</span><span id="dosCntMedia" class="seg-count">0/6</span></button>
+        <button type="button" class="seg-btn" role="tab" data-seg="historial"><span>Historial</span><span id="dosCntHistory" class="seg-count">0</span></button>
+      </div>
+
+      <!-- Panel 1: Préstamos & 24-Quota Calendar -->
+      <div id="dosPanel-prestamos">
+        <p id="dosQuotaHint" class="xs muted">Toca cualquier cuota para ver fecha y puntualidad.</p>
+        <div id="dosLoansBox"></div>
+      </div>
+
+      <!-- Panel 2: Private R2 Expediente -->
+      <div id="dosPanel-expediente" class="hidden">
+        <p class="xs muted">Fotos comprimidas automáticamente en Canvas antes de subir a R2 privado.</p>
+        <input id="dosHiddenFile" type="file" class="hidden" />
+        <div id="dosMediaSlots" class="media-slots"></div>
+        <div id="dosVideoBar" class="media-video-bar"></div>
+      </div>
+
+      <!-- Panel 3: Paginated History & Client Notes -->
+      <div id="dosPanel-historial" class="hidden">
+        <div class="stack-sm" style="margin-bottom:14px;">
+          <label for="dosNotesInput" class="xs muted" style="font-weight:700;">Notas del cliente</label>
+          <textarea id="dosNotesInput" placeholder="Referencias del negocio, horario de atención, acuerdos..."></textarea>
+          <button type="button" class="btn-secondary btn-sm" id="dosSaveNotesBtn" style="align-self:flex-end;">Guardar notas</button>
         </div>
+        <h4 class="small" style="margin-bottom:8px;">Pagos registrados</h4>
+        <div id="dosHistoryList" class="stack-sm"></div>
+        <div id="dosHistoryPager" class="row-between" style="margin-top:10px;"></div>
       </div>
-
-      <h4 class="small">Calendario 24 cuotas (sin domingos)</h4>
-      <p id="dosQuotaHint" class="xs muted" style="margin-top:3px;">Toca cualquier cuota para ver fecha y puntualidad.</p>
-      <div id="dosLoansBox"></div>
-
-      <div class="section-header" style="margin-top:16px;">
-        <h4 class="small">Expediente privado R2 (6 fotos + video)</h4>
-      </div>
-      <input id="dosHiddenFile" type="file" class="hidden" />
-      <div id="dosMediaSlots" class="media-slots"></div>
-      <div id="dosVideoBar" class="media-video-bar"></div>
-
-      <div class="section-header" style="margin-top:16px;">
-        <h4 class="small">Notas del cliente</h4>
-      </div>
-      <div class="stack-sm">
-        <textarea id="dosNotesInput" placeholder="Referencias del negocio, horario de atención, acuerdos..."></textarea>
-        <button type="button" class="btn-secondary btn-sm" id="dosSaveNotesBtn" style="align-self:flex-end;">Guardar notas</button>
-      </div>
-
-      <div class="section-header" style="margin-top:16px;">
-        <h4 class="small">Historial de pagos</h4>
-      </div>
-      <div id="dosHistoryList" class="stack-sm"></div>
-      <div id="dosHistoryPager" class="row-between" style="margin-top:10px;"></div>
     </div>
   </div>
 
   <!-- 4. Refinance Sheet -->
   <div id="sheetRefinance" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet-panel">
-      <div class="sheet-handle"></div>
+      <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
       <div class="sheet-head">
         <h3>Refinanciar préstamo</h3>
         <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetRefinance" aria-label="Cerrar">✕</button>
@@ -605,17 +666,17 @@
           <div><span class="xs muted">Total 24d</span><div id="refPreviewTotal" class="num" style="font-weight:900;">S/ 0.00</div></div>
           <div><span class="xs muted">Cuota diaria</span><div id="refPreviewDaily" class="num text-accent" style="font-weight:900;">S/ 0.00</div></div>
         </div>
-        <button type="submit" class="btn-primary btn-full">Confirmar refinanciamiento</button>
+        <button type="submit" id="refSubmitBtn" class="btn-primary btn-full">Confirmar refinanciamiento</button>
       </form>
     </div>
   </div>
 
-  <!-- 5. New Client Sheet -->
+  <!-- 5. New / Edit Client Sheet -->
   <div id="sheetNewClient" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet-panel">
-      <div class="sheet-handle"></div>
+      <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
       <div class="sheet-head">
-        <h3>Nuevo cliente</h3>
+        <h3 id="cliSheetTitle">Nuevo cliente</h3>
         <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetNewClient" aria-label="Cerrar">✕</button>
       </div>
       <form id="formNewClient" class="stack" style="gap:10px;">
@@ -632,7 +693,7 @@
         </div>
         <button type="button" class="btn-secondary btn-sm" id="btnCliCaptureGps">Usar mi ubicación GPS actual</button>
         <div class="field"><label for="cliNotesInput">Notas</label><input id="cliNotesInput" placeholder="Rubro, horario de cobro..." /></div>
-        <button type="submit" class="btn-primary btn-full">Guardar cliente</button>
+        <button type="submit" id="cliSubmitBtn" class="btn-primary btn-full">Guardar cliente</button>
       </form>
     </div>
   </div>
@@ -640,7 +701,7 @@
   <!-- 6. New Loan Sheet -->
   <div id="sheetNewLoan" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet-panel">
-      <div class="sheet-handle"></div>
+      <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
       <div class="sheet-head">
         <h3>Nuevo préstamo (24 días)</h3>
         <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetNewLoan" aria-label="Cerrar">✕</button>
@@ -652,27 +713,36 @@
           <div class="field"><label for="loanInterestInput">Interés (%)</label><input id="loanInterestInput" type="number" min="0" max="200" value="20" required /></div>
         </div>
         <div class="field"><label for="loanStartInput">Fecha de desembolso</label><input id="loanStartInput" type="date" required /></div>
-        <button type="submit" class="btn-primary btn-full">Crear préstamo</button>
+        <button type="submit" id="loanSubmitBtn" class="btn-primary btn-full">Crear préstamo</button>
       </form>
     </div>
   </div>
 
-  <!-- 7. Collector Daily Cash Closure Summary Sheet -->
+  <!-- 7. Collector Cash Closure Summary Sheet (Hoy | Semana | Mes + WhatsApp) -->
   <div id="sheetCollectorClosure" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet-panel">
-      <div class="sheet-handle"></div>
+      <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
       <div class="sheet-head">
         <div>
-          <h3>Cierre de caja diario</h3>
+          <h3>Cierre de caja</h3>
           <p id="colClosureDate" class="xs muted">—</p>
         </div>
         <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetCollectorClosure" aria-label="Cerrar">✕</button>
       </div>
+
+      <div id="colClosureSeg" class="seg-control" role="tablist" style="margin-bottom:12px;">
+        <div class="seg-lens" aria-hidden="true"></div>
+        <button type="button" class="seg-btn active" role="tab" data-seg="hoy">Hoy</button>
+        <button type="button" class="seg-btn" role="tab" data-seg="semana">7 días</button>
+        <button type="button" class="seg-btn" role="tab" data-seg="mes">Mes</button>
+      </div>
+
       <div class="stack-sm">
-        <div class="card card-compact row-between"><span class="muted">Efectivo a entregar</span><strong id="colClosureEf" class="num">S/ 0.00</strong></div>
-        <div class="card card-compact row-between"><span class="muted">Yape verificado</span><strong id="colClosureYa" class="num">S/ 0.00</strong></div>
-        <div class="card card-compact row-between"><span class="muted">Plin verificado</span><strong id="colClosurePl" class="num">S/ 0.00</strong></div>
-        <div class="card row-between" style="border-color:var(--accent);"><strong class="small">Total recaudado hoy</strong><strong id="colClosureTotal" class="kpi-val text-accent" style="margin:0;">S/ 0.00</strong></div>
+        <div class="card card-compact row-between"><span class="muted">Efectivo</span><strong id="colClosureEf" class="num">S/ 0.00</strong></div>
+        <div class="card card-compact row-between"><span class="muted">Yape</span><strong id="colClosureYa" class="num">S/ 0.00</strong></div>
+        <div class="card card-compact row-between"><span class="muted">Plin</span><strong id="colClosurePl" class="num">S/ 0.00</strong></div>
+        <div class="card row-between" style="border-color:var(--accent);"><strong class="small">Total recaudado</strong><strong id="colClosureTotal" class="kpi-val text-accent" style="margin:0;">S/ 0.00</strong></div>
+        <button type="button" id="btnShareClosureWa" class="btn-primary btn-full" style="margin-top:6px;">Enviar resumen por WhatsApp</button>
       </div>
     </div>
   </div>
@@ -680,7 +750,7 @@
   <!-- 8. Admin Cash Closure Sheet -->
   <div id="sheetCashClosure" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet-panel">
-      <div class="sheet-handle"></div>
+      <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
       <div class="sheet-head">
         <div>
           <h3>Cuadre de caja</h3>
@@ -688,7 +758,7 @@
         </div>
         <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetCashClosure" aria-label="Cerrar">✕</button>
       </div>
-      <div class="card card-compact" style="margin-bottom:12px;">
+      <div class="grouped-tray" style="margin-bottom:12px;">
         <div class="row-between">
           <span class="small muted">Esperado según sistema</span>
           <strong id="clsExpectedVal" class="num text-accent" style="font-size:18px;">S/ 0.00</strong>
@@ -702,7 +772,7 @@
         </div>
         <div><span id="clsDiffPreview" class="badge ok num">Diferencia: S/ 0.00</span></div>
         <div class="field"><label for="clsNoteInput">Observación (opcional)</label><input id="clsNoteInput" placeholder="Ej. Entrega completa conforme" /></div>
-        <button type="submit" class="btn-primary btn-full">Guardar cuadre de caja</button>
+        <button type="submit" id="clsSubmitBtn" class="btn-primary btn-full">Guardar cuadre de caja</button>
       </form>
     </div>
   </div>
@@ -710,7 +780,7 @@
   <!-- 9. Admin New Collector Sheet -->
   <div id="sheetNewCollector" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet-panel">
-      <div class="sheet-handle"></div>
+      <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
       <div class="sheet-head">
         <h3>Nuevo cobrador</h3>
         <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetNewCollector" aria-label="Cerrar">✕</button>
@@ -725,7 +795,7 @@
             <button type="button" class="btn-secondary btn-icon" id="btnGenColPass" title="Generar">⚡</button>
           </div>
         </div>
-        <button type="submit" class="btn-primary btn-full">Crear cobrador</button>
+        <button type="submit" id="newColSubmitBtn" class="btn-primary btn-full">Crear cobrador</button>
       </form>
     </div>
   </div>
@@ -733,7 +803,7 @@
   <!-- 10. Admin Full Route Transfer Sheet -->
   <div id="sheetTransferRoute" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet-panel">
-      <div class="sheet-handle"></div>
+      <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
       <div class="sheet-head">
         <h3>Transferir ruta completa</h3>
         <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetTransferRoute" aria-label="Cerrar">✕</button>
@@ -741,7 +811,7 @@
       <form id="formTransferRoute" class="stack" style="gap:12px;">
         <div class="field"><label for="transferFromCollector">Desde cobrador</label><select id="transferFromCollector" required></select></div>
         <div class="field"><label for="transferToCollector">Hacia cobrador activo</label><select id="transferToCollector" required></select></div>
-        <button type="submit" class="btn-primary btn-full">Transferir todos los clientes</button>
+        <button type="submit" id="transferRouteSubmitBtn" class="btn-primary btn-full">Transferir todos los clientes</button>
       </form>
     </div>
   </div>
@@ -749,7 +819,7 @@
   <!-- 11. Superadmin New Company Sheet -->
   <div id="sheetNewCompany" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet-panel">
-      <div class="sheet-handle"></div>
+      <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
       <div class="sheet-head">
         <h3>Crear empresa y administrador</h3>
         <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetNewCompany" aria-label="Cerrar">✕</button>
@@ -769,7 +839,7 @@
             <button type="button" class="btn-secondary btn-icon" id="btnGenSupPass" title="Generar">⚡</button>
           </div>
         </div>
-        <button type="submit" class="btn-primary btn-full">Crear empresa</button>
+        <button type="submit" id="supCmpSubmitBtn" class="btn-primary btn-full">Crear empresa</button>
       </form>
     </div>
   </div>
@@ -777,7 +847,7 @@
   <!-- 12. Superadmin Edit Company Limits Sheet -->
   <div id="sheetEditCompany" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet-panel">
-      <div class="sheet-handle"></div>
+      <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
       <div class="sheet-head">
         <h3>Editar empresa y límites</h3>
         <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetEditCompany" aria-label="Cerrar">✕</button>
@@ -788,7 +858,7 @@
           <div class="field"><label for="editCmpMaxCol">Máx. cobradores</label><input id="editCmpMaxCol" type="number" min="1" max="500" required /></div>
           <div class="field"><label for="editCmpStorageMb">Límite R2 (MB)</label><input id="editCmpStorageMb" type="number" min="50" max="100000" required /></div>
         </div>
-        <button type="submit" class="btn-primary btn-full">Guardar cambios</button>
+        <button type="submit" id="editCmpSubmitBtn" class="btn-primary btn-full">Guardar cambios</button>
       </form>
     </div>
   </div>
@@ -796,7 +866,7 @@
   <!-- 13. Superadmin Add Admin Sheet -->
   <div id="sheetNewAdmin" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet-panel">
-      <div class="sheet-handle"></div>
+      <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
       <div class="sheet-head">
         <h3>Nuevo administrador</h3>
         <button type="button" class="btn-ghost btn-icon" data-close-sheet="sheetNewAdmin" aria-label="Cerrar">✕</button>
@@ -812,7 +882,7 @@
             <button type="button" class="btn-secondary btn-icon" id="btnGenNewAdmPass" title="Generar">⚡</button>
           </div>
         </div>
-        <button type="submit" class="btn-primary btn-full">Crear administrador</button>
+        <button type="submit" id="newAdminSubmitBtn" class="btn-primary btn-full">Crear administrador</button>
       </form>
     </div>
   </div>
@@ -820,7 +890,7 @@
   <!-- 14. Private R2 Lightbox -->
   <div id="sheetLightbox" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet-panel" style="max-width:620px;">
-      <div class="sheet-handle"></div>
+      <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
       <div class="sheet-head">
         <h3 id="lbTitle">Evidencia R2</h3>
         <div class="row">
@@ -839,7 +909,7 @@
   <!-- 15. Native Custom Confirm / Prompt Dialog Sheet -->
   <div id="sheetDialog" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sheet-panel" style="max-width:440px;">
-      <div class="sheet-handle"></div>
+      <div class="sheet-drag-zone"><div class="sheet-handle"></div></div>
       <div class="sheet-head">
         <h3 id="dialogTitle">Confirmar</h3>
       </div>

@@ -5,7 +5,15 @@
 
 import { escapeHTML, money, generatePassword, toast, haptic } from '../utils.js';
 import { apiFetch } from '../api.js';
-import { openSheet, closeSheet, openConfirmSheet, openPromptSheet } from '../ui.js';
+import {
+  openSheet,
+  closeSheet,
+  openConfirmSheet,
+  openPromptSheet,
+  setButtonLoading,
+  renderSkeletonList,
+  renderErrorState,
+} from '../ui.js';
 
 let companies = [];
 let admins = [];
@@ -14,6 +22,7 @@ let editingCompany = null;
 
 export async function mountSuperadmin(currentUser) {
   document.getElementById('superHeaderSub').textContent = `${currentUser.fullName} (@${currentUser.username})`;
+  renderSkeletonList(document.getElementById('superCompaniesList'), 3);
   await refreshSuperData();
 }
 
@@ -31,6 +40,7 @@ export async function refreshSuperData() {
     renderAdmins();
     renderHealth();
   } catch (err) {
+    renderErrorState(document.getElementById('superCompaniesList'), err.message || 'No se pudo cargar empresas.', refreshSuperData);
     toast(err.message || 'Error al cargar panel superadmin', 'err');
   }
 }
@@ -50,7 +60,7 @@ function renderCompanies() {
       const isSuspended = c.status === 'suspended';
 
       return `
-        <article class="card">
+        <article class="card ${isSuspended ? 'priority-mora' : ''}">
           <div class="row-between">
             <div>
               <strong>${escapeHTML(c.name)}</strong>
@@ -60,7 +70,7 @@ function renderCompanies() {
               </p>
             </div>
             <div style="text-align:right;">
-              <div class="xs muted">Cartera</div>
+              <div class="cap muted">Cartera</div>
               <strong class="num">${money(c.street_balance)}</strong>
             </div>
           </div>
@@ -89,7 +99,6 @@ function renderCompanies() {
     })
     .join('');
 
-  // Populate company dropdown for creating additional admins
   const sel = document.getElementById('newAdminCompanySelect');
   if (sel) {
     sel.innerHTML = companies.map((c) => `<option value="${escapeHTML(c.id)}">${escapeHTML(c.name)}</option>`).join('');
@@ -145,7 +154,7 @@ function renderHealth() {
         <div class="card card-compact">
           <div class="row-between">
             <span class="badge">${escapeHTML(a.action)}</span>
-            <span class="xs subtle">${escapeHTML(new Date(a.created_at).toLocaleString('es-PE'))}</span>
+            <span class="cap subtle">${escapeHTML(new Date(a.created_at).toLocaleString('es-PE'))}</span>
           </div>
           <p class="small" style="margin-top:4px;">${escapeHTML(a.detail || '—')}</p>
           <p class="xs muted">${escapeHTML(a.company_name || 'Global')} · @${escapeHTML(a.username || 'sistema')}</p>
@@ -168,9 +177,10 @@ export function initSuperHandlers() {
     haptic(8);
   });
 
-  // Create Company + Initial Admin
   document.getElementById('formNewCompany')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const btn = document.getElementById('supCmpSubmitBtn');
+    setButtonLoading(btn, true, 'Creando...');
     try {
       await apiFetch('/api/super/companies', {
         method: 'POST',
@@ -189,13 +199,16 @@ export function initSuperHandlers() {
       await refreshSuperData();
     } catch (err) {
       toast(err.message, 'err');
+    } finally {
+      setButtonLoading(btn, false);
     }
   });
 
-  // Edit Company Limits
   document.getElementById('formEditCompany')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!editingCompany) return;
+    const btn = document.getElementById('editCmpSubmitBtn');
+    setButtonLoading(btn, true, 'Guardando...');
     try {
       await apiFetch(`/api/super/companies/${encodeURIComponent(editingCompany.id)}`, {
         method: 'PATCH',
@@ -210,12 +223,15 @@ export function initSuperHandlers() {
       await refreshSuperData();
     } catch (err) {
       toast(err.message, 'err');
+    } finally {
+      setButtonLoading(btn, false);
     }
   });
 
-  // Create Additional Admin
   document.getElementById('formNewAdmin')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const btn = document.getElementById('newAdminSubmitBtn');
+    setButtonLoading(btn, true, 'Creando...');
     try {
       await apiFetch('/api/super/admins', {
         method: 'POST',
@@ -232,10 +248,11 @@ export function initSuperHandlers() {
       await refreshSuperData();
     } catch (err) {
       toast(err.message, 'err');
+    } finally {
+      setButtonLoading(btn, false);
     }
   });
 
-  // Delegated Superadmin clicks
   document.getElementById('view-super')?.addEventListener('click', async (e) => {
     const editBtn = e.target.closest('[data-sup-edit]');
     if (editBtn) {

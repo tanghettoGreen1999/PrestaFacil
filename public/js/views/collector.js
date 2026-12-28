@@ -1,5 +1,5 @@
 /**
- * Collector Experience Module
+ * Collector Experience Module (Apple Sunlight-First + One-Handed Field UX)
  * Dock: Inicio | Clientes | Préstamos | Ruta GPS | Buscar + FAB Speed Dial
  * Offline-first with IndexedDB snapshots + idempotent mutation queue
  */
@@ -21,20 +21,31 @@ import {
 } from '../utils.js';
 import { apiFetch, mutateOfflineSafe } from '../api.js';
 import { saveSnapshot, loadSnapshot } from '../db.js';
-import { openSheet, closeSheet, setFabOpen } from '../ui.js';
+import {
+  openSheet,
+  closeSheet,
+  setFabOpen,
+  initSegmentedControl,
+  setButtonLoading,
+  renderSkeletonList,
+  renderErrorState,
+} from '../ui.js';
 import { generateTicketPNG, shareTicketUnified } from '../ticket.js';
 import { CollectorGpsController } from '../map.js';
-import { openClientDossier } from './dossier.js';
+import { openClientDossier, refreshOpenDossier } from './dossier.js';
 
 let user = null;
 let state = { clients: [], loans: [], payments: [], media: [] };
 let activeFilter = 'pendientes'; // pendientes | cercanos | mora | cobrados | todos
 let loanStatusFilter = 'activo';
-let activePayContext = null; // { loan, client }
+let closurePeriod = 'hoy'; // hoy | semana | mes
+let activePayContext = null;
 let lastTicketContext = null;
+let editingClientId = null;
 let gpsController = null;
 let speechRecognition = null;
-let isListening = false;
+let activeVoiceBtnId = null;
+let tabSwitcher = null;
 
 export function getCollectorState() {
   return state;
@@ -54,21 +65,21 @@ export async function mountCollector(currentUser) {
   }
   gpsController.startTracking(true);
 
-  // 1. Hydrate immediately from IndexedDB snapshot for instant offline-first boot
   const snapKey = `col:${user.companyId}:${user.id}`;
   const cached = await loadSnapshot(snapKey).catch(() => null);
   if (cached?.data) {
     state = cached.data;
     renderAllCollector();
+  } else {
+    renderSkeletonList(document.getElementById('colAgendaList'), 4);
   }
 
-  // 2. Refresh live from Cloudflare D1
   await refreshCollectorData();
 }
 
 export function unmountCollector() {
   gpsController?.stopTracking();
-  if (speechRecognition && isListening) {
+  if (speechRecognition && activeVoiceBtnId) {
     try {
       speechRecognition.stop();
     } catch {}
@@ -88,9 +99,10 @@ export async function refreshCollectorData() {
     };
     await saveSnapshot(`col:${user.companyId}:${user.id}`, state).catch(() => {});
     renderAllCollector();
+    refreshOpenDossier();
   } catch (err) {
     if (!state.clients.length) {
-      toast('Modo offline: sin datos previos en caché', 'warn');
+      renderErrorState(document.getElementById('colAgendaList'), err.message || 'Sin conexión y sin caché local.', refreshCollectorData);
     }
   }
 }
@@ -156,28 +168,23 @@ function renderHomeDashboard() {
   document.getElementById('colCashPl').textContent = money(plin);
 }
 
-/**
- * Agenda grouped by client with chips: Pendientes, Cercanos GPS, En Mora, Cobrados, Todos
- */
 function renderAgenda() {
   const today = getPeruDate();
   const activeLoans = state.loans.filter((l) => l.status === 'activo');
   const todayPays = state.payments.filter((p) => p.paid_date === today);
   const cMap = new Map(state.clients.map((c) => [c.id, c]));
+  const query = (document.getElementById('colAgendaSearchInput')?.value || '').trim().toLowerCase();
 
-  // Group active loans by client_id
   const groups = new Map();
   for (const l of activeLoans) {
     const client = cMap.get(l.client_id);
     if (!client) continue;
-    if (!groups.has(client.id)) {
-      groups.set(client.id, { client, loans: [] });
-    }
+    if (!groups.has(client.id)) groups.set(client.id, { client, loans: [] });
     groups.get(client.id).loans.push(l);
   }
 
   const userPos = gpsController?.userPos || null;
-  let items = [...groups.values()].map(({ client, loans }) => {
+  const allItems = [...groups.values()].map(({ client, loans }) => {
     const primaryLoan = loans[0];
     const totalQuota = roundMoney(loans.reduce((s, l) => s + Number(l.daily_quota || 0), 0));
     const totalRem = roundMoney(loans.reduce((s, l) => s + Math.max(0, Number(l.total) - Number(l.paid_amount)), 0));
@@ -185,6 +192,7 @@ function renderAgenda() {
       todayPays.filter((p) => p.client_id === client.id).reduce((s, p) => s + Number(p.amount || 0), 0)
     );
     const paidToday = paidTodayAmt > 0;
+    const isPartialToday = paidToday && paidTodayAmt + 0.01 < totalQuota;
 
     let maxOverdueDays = 0;
     for (const l of loans) {
@@ -205,11 +213,27 @@ function renderAgenda() {
       totalRem,
       paidToday,
       paidTodayAmt,
+      isPartialToday,
       inMora: maxOverdueDays > 0,
       maxOverdueDays,
       distanceMeters,
     };
   });
+
+  // Update live chip counters
+  document.getElementById('chipCnt-pendientes').textContent = String(allItems.filter((x) => !x.paidToday).length);
+  document.getElementById('chipCnt-mora').textContent = String(allItems.filter((x) => x.inMora).length);
+  document.getElementById('chipCnt-cobrados').textContent = String(allItems.filter((x) => x.paidToday).length);
+  document.getElementById('chipCnt-todos').textContent = String(allItems.length);
+
+  let items = allItems;
+  if (query) {
+    items = items.filter(({ client }) =>
+      `${client.first_name} ${client.last_name} ${client.dni || ''} ${client.phone || ''} ${client.address || ''}`
+        .toLowerCase()
+        .includes(query)
+    );
+  }
 
   if (activeFilter === 'pendientes') {
     items = items.filter((x) => !x.paidToday);
@@ -223,25 +247,30 @@ function renderAgenda() {
 
   const listEl = document.getElementById('colAgendaList');
   if (!items.length) {
-    listEl.innerHTML = `<div class="empty-state small">No hay clientes en el filtro <strong>${escapeHTML(activeFilter)}</strong>.</div>`;
+    listEl.innerHTML = `
+      <div class="empty-state small">
+        <strong>Sin cobros en "${escapeHTML(activeFilter)}"</strong>
+        <span class="xs muted">${query ? 'Prueba limpiando la búsqueda.' : 'Tu agenda en este filtro está al día.'}</span>
+      </div>`;
     return;
   }
 
   listEl.innerHTML = items
     .map((item) => {
       const name = `${item.client.first_name} ${item.client.last_name}`.trim();
+      const priorityCls = item.inMora && !item.paidToday ? 'priority-mora' : item.isPartialToday ? 'priority-partial' : '';
       const distBadge = Number.isFinite(item.distanceMeters)
         ? `<span class="badge info num">${escapeHTML(formatDistance(item.distanceMeters))}</span>`
         : '';
       const statusBadge = item.paidToday
-        ? `<span class="badge ok num">Cobrado ${money(item.paidTodayAmt)}</span>`
+        ? `<span class="badge ok num">${item.isPartialToday ? 'Abono' : 'Cobrado'} ${money(item.paidTodayAmt)}</span>`
         : item.inMora
           ? `<span class="badge err num">${item.maxOverdueDays}d mora</span>`
           : `<span class="badge warn">Pendiente</span>`;
 
       const multiLoansTag = item.loans.length > 1 ? `<span class="badge">${item.loans.length} créditos</span>` : '';
 
-      const loanRows =
+      const primaryCtaHtml =
         item.loans.length === 1
           ? `<button type="button" class="btn-primary btn-sm" data-open-pay="${escapeHTML(item.primaryLoan.id)}">Cobrar ${money(item.primaryLoan.daily_quota)}</button>`
           : item.loans
@@ -255,8 +284,13 @@ function renderAgenda() {
         ? buildWaUrl(item.client.phone, `Hola ${name}, te saludamos de ${user.companyName}. Cuota diaria: ${money(item.totalQuota)} (Saldo: ${money(item.totalRem)}).`)
         : '';
 
+      const hasCoords =
+        Number.isFinite(Number(item.client.lat)) &&
+        Number.isFinite(Number(item.client.lng)) &&
+        (Number(item.client.lat) !== 0 || Number(item.client.lng) !== 0);
+
       return `
-        <article class="card agenda-card">
+        <article class="card agenda-card ${priorityCls}">
           <div class="agenda-top">
             <div style="cursor:pointer; flex:1; min-width:0;" data-col-dossier="${escapeHTML(item.client.id)}">
               <div class="agenda-name">${escapeHTML(name)}</div>
@@ -266,20 +300,20 @@ function renderAgenda() {
               </div>
             </div>
             <div style="text-align:right; flex-shrink:0;">
-              <div class="xs muted">Saldo</div>
-              <div class="num" style="font-weight:900; font-size:16px;">${money(item.totalRem)}</div>
-              <div class="xs muted num">Cuota ${money(item.totalQuota)}</div>
+              <div class="cap muted">Saldo</div>
+              <div class="num" style="font-weight:900; font-size:17px;">${money(item.totalRem)}</div>
+              <div class="cap muted num">Cuota ${money(item.totalQuota)}</div>
             </div>
           </div>
-          <div class="agenda-actions">
-            ${loanRows}
-            <button type="button" class="btn-secondary btn-sm" data-col-dossier="${escapeHTML(item.client.id)}">Ficha</button>
-            ${waHref ? `<a class="btn-secondary btn-sm btn-link" href="${waHref}" target="_blank" rel="noopener">WA</a>` : ''}
-            ${
-              Number.isFinite(Number(item.client.lat)) && Number.isFinite(Number(item.client.lng)) && (Number(item.client.lat) !== 0 || Number(item.client.lng) !== 0)
-                ? `<button type="button" class="btn-info btn-sm" data-route-client="${escapeHTML(item.client.id)}">Ruta</button>`
-                : ''
-            }
+          <div class="agenda-footer">
+            <div class="agenda-secondary-actions">
+              <button type="button" class="btn-secondary btn-sm" data-col-dossier="${escapeHTML(item.client.id)}">Ficha</button>
+              ${waHref ? `<a class="btn-secondary btn-sm btn-link" href="${waHref}" target="_blank" rel="noopener">WA</a>` : ''}
+              ${hasCoords ? `<button type="button" class="btn-info btn-sm" data-route-client="${escapeHTML(item.client.id)}">Ruta</button>` : ''}
+            </div>
+            <div class="row" style="flex-wrap:wrap; justify-content:flex-end;">
+              ${primaryCtaHtml}
+            </div>
           </div>
         </article>
       `;
@@ -300,7 +334,12 @@ function renderClientsList() {
 
   const el = document.getElementById('colClientsList');
   if (!filtered.length) {
-    el.innerHTML = '<div class="empty-state small">Sin clientes registrados. Usa el botón + para agregar uno.</div>';
+    el.innerHTML = `
+      <div class="empty-state small">
+        <strong>Sin clientes encontrados</strong>
+        <button type="button" class="btn-primary btn-sm" id="btnEmptyAddClient">Agregar primer cliente</button>
+      </div>`;
+    document.getElementById('btnEmptyAddClient')?.addEventListener('click', () => openClientForm(null));
     return;
   }
 
@@ -320,7 +359,7 @@ function renderClientsList() {
               ${activeCount > 0 ? `<span class="badge info">${activeCount} activo(s)</span>` : ''}
             </div>
           </div>
-          <button type="button" class="btn-secondary btn-sm">Expediente</button>
+          <button type="button" class="btn-secondary btn-sm">Ficha</button>
         </article>
       `;
     })
@@ -329,6 +368,11 @@ function renderClientsList() {
 
 function renderLoansList() {
   const cMap = new Map(state.clients.map((c) => [c.id, c]));
+  document.getElementById('lchipCnt-activo').textContent = String(state.loans.filter((l) => l.status === 'activo').length);
+  document.getElementById('lchipCnt-pagado').textContent = String(state.loans.filter((l) => l.status === 'pagado').length);
+  document.getElementById('lchipCnt-refinanciado').textContent = String(state.loans.filter((l) => l.status === 'refinanciado').length);
+  document.getElementById('lchipCnt-todos').textContent = String(state.loans.length);
+
   const filtered = state.loans.filter((l) => (loanStatusFilter === 'todos' ? true : l.status === loanStatusFilter));
   const el = document.getElementById('colLoansList');
 
@@ -352,8 +396,8 @@ function renderLoansList() {
               <p class="xs muted num">Inicio: ${escapeHTML(l.start_date)} · Capital: ${money(l.principal)} (+${Number(l.interest)}%)</p>
             </div>
             <div style="text-align:right;">
-              <div class="num" style="font-weight:900;">${money(rem)}</div>
-              <div class="xs muted num">${money(l.daily_quota)}/d</div>
+              <div class="num" style="font-weight:900; font-size:16px;">${money(rem)}</div>
+              <div class="cap muted num">${money(l.daily_quota)}/d</div>
             </div>
           </div>
           <div class="progress-track" style="height:6px; margin-top:8px;">
@@ -386,7 +430,7 @@ function renderNearbyRouteList() {
     .slice(0, 12);
 
   if (!withCoords.length) {
-    el.innerHTML = '<div class="empty-state small">Aún no hay clientes con coordenadas GPS. Abre una ficha para guardar su pin GPS.</div>';
+    el.innerHTML = '<div class="empty-state small">Aún no hay clientes con coordenadas GPS. Abre una ficha y pulsa GPS para guardar su pin.</div>';
     return;
   }
 
@@ -443,10 +487,9 @@ function renderUniversalSearch() {
     return;
   }
 
-  const matchedClients = state.clients.filter((c) => {
-    const blob = `${c.first_name} ${c.last_name} ${c.dni || ''} ${c.phone || ''} ${c.address || ''} ${c.notes || ''}`.toLowerCase();
-    return blob.includes(q);
-  });
+  const matchedClients = state.clients.filter((c) =>
+    `${c.first_name} ${c.last_name} ${c.dni || ''} ${c.phone || ''} ${c.address || ''} ${c.notes || ''}`.toLowerCase().includes(q)
+  );
 
   if (!matchedClients.length) {
     box.innerHTML = `<div class="empty-state small">Sin resultados para "${escapeHTML(q)}".</div>`;
@@ -491,40 +534,41 @@ function updateEmulator() {
   document.getElementById('emuOutEnd').textContent = `Fin 24 cuotas (sin domingos): ${endDate}`;
 }
 
-function toggleVoiceSearch() {
+function startVoiceIntoInput(inputId, btnId, onResultCb) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) {
     toast('Dictado por voz no soportado en este navegador.', 'warn');
     return;
   }
-  const btn = document.getElementById('btnVoiceSearch');
-  if (isListening && speechRecognition) {
+  if (speechRecognition && activeVoiceBtnId) {
     speechRecognition.stop();
-    return;
+    if (activeVoiceBtnId === btnId) return;
   }
+
+  const btn = document.getElementById(btnId);
   speechRecognition = new SR();
   speechRecognition.lang = 'es-PE';
   speechRecognition.interimResults = false;
   speechRecognition.maxAlternatives = 1;
 
   speechRecognition.onstart = () => {
-    isListening = true;
+    activeVoiceBtnId = btnId;
     btn?.classList.add('listening');
     haptic(12);
     toast('Escuchando... dicta nombre o DNI', 'ok', 2000);
   };
   speechRecognition.onresult = (event) => {
     const transcript = event.results?.[0]?.[0]?.transcript || '';
-    const input = document.getElementById('universalSearchInput');
+    const input = document.getElementById(inputId);
     if (input) {
       input.value = transcript;
-      renderUniversalSearch();
+      onResultCb?.();
     }
   };
   speechRecognition.onerror = () => toast('No se pudo reconocer voz.', 'warn');
   speechRecognition.onend = () => {
-    isListening = false;
     btn?.classList.remove('listening');
+    activeVoiceBtnId = null;
   };
   speechRecognition.start();
 }
@@ -538,19 +582,44 @@ function populateClientSelects() {
   if (el) el.innerHTML = opts;
 }
 
-/* ---------- 2-TAP PAYMENT BOTTOM SHEET ---------- */
+/* ---------- CREATE / EDIT CLIENT FORM SHEET ---------- */
+function openClientForm(client = null) {
+  editingClientId = client ? client.id : null;
+  document.getElementById('cliSheetTitle').textContent = client ? 'Editar cliente' : 'Nuevo cliente';
+  document.getElementById('cliSubmitBtn').textContent = client ? 'Guardar cambios' : 'Guardar cliente';
+  document.getElementById('cliFirstInput').value = client?.first_name || '';
+  document.getElementById('cliLastInput').value = client?.last_name || '';
+  document.getElementById('cliDniInput').value = client?.dni || '';
+  document.getElementById('cliPhoneInput').value = client?.phone || '';
+  document.getElementById('cliAddrInput').value = client?.address || '';
+  document.getElementById('cliLatInput').value = client?.lat ?? '';
+  document.getElementById('cliLngInput').value = client?.lng ?? '';
+  document.getElementById('cliNotesInput').value = client?.notes || '';
+  openSheet('sheetNewClient');
+}
+
+/* ---------- 2-TAP PAYMENT SHEET WITH 3-COLUMN CONTEXT ---------- */
 function openPaySheet(loanId) {
   const loan = state.loans.find((l) => l.id === loanId);
   if (!loan) return;
   const client = state.clients.find((c) => c.id === loan.client_id);
   const rem = Math.max(0, roundMoney(Number(loan.total) - Number(loan.paid_amount)));
   const q = Number(loan.daily_quota || 0);
+  const paidQuotas = Math.min(24, Math.floor(Number(loan.paid_amount || 0) / Math.max(0.01, q) + 0.001));
+  const pct = Math.min(100, Math.round((Number(loan.paid_amount || 0) / Math.max(0.01, Number(loan.total))) * 100));
   activePayContext = { loan, client, rem };
 
   const clientName = client ? `${client.first_name} ${client.last_name}`.trim() : 'Cliente';
   document.getElementById('paySheetClient').textContent = clientName;
-  document.getElementById('paySheetMeta').textContent = `Cuota: ${money(q)} · Saldo pendiente: ${money(rem)}`;
-  document.getElementById('payAmountInput').value = String(Math.min(rem, q).toFixed(2));
+  document.getElementById('paySheetMeta').textContent = client?.address || `DNI: ${client?.dni || '—'}`;
+  document.getElementById('paySumQuotaNum').textContent = `${Math.min(24, paidQuotas + 1)} / 24`;
+  document.getElementById('paySumDaily').textContent = money(q);
+  document.getElementById('paySumRemaining').textContent = money(rem);
+  document.getElementById('paySumBar').style.width = `${pct}%`;
+
+  const amtInput = document.getElementById('payAmountInput');
+  amtInput.value = String(Math.min(rem, q).toFixed(2));
+  amtInput.classList.remove('input-invalid');
   document.getElementById('payNoteInput').value = '';
 
   const half = roundMoney(Math.min(rem, q * 0.5));
@@ -564,7 +633,6 @@ function openPaySheet(loanId) {
     <button type="button" class="quick-chip" data-quick-amt="${rem}">Liquidar<span>${money(rem)}</span></button>
   `;
 
-  // Default method Efectivo
   document.querySelectorAll('#payMethodPills .method-pill').forEach((b) => {
     b.classList.toggle('active', b.dataset.method === 'Efectivo');
   });
@@ -572,29 +640,80 @@ function openPaySheet(loanId) {
   openSheet('sheetPay');
 }
 
-function openCashClosureSummary() {
+/* ---------- CASH CLOSURE WITH HOY | 7 DÍAS | MES + WHATSAPP ---------- */
+function renderCashClosurePeriod(period = closurePeriod) {
+  closurePeriod = period;
   const today = getPeruDate();
-  const todayPays = state.payments.filter((p) => p.paid_date === today);
+  const todayDate = new Date(`${today}T12:00:00Z`);
+  const weekCutoff = new Date(todayDate.getTime() - 6 * 86400000).toISOString().slice(0, 10);
+  const monthPrefix = today.slice(0, 7);
+
+  let pays = state.payments;
+  let title = `Hoy (${today})`;
+  if (period === 'hoy') {
+    pays = state.payments.filter((p) => p.paid_date === today);
+  } else if (period === 'semana') {
+    pays = state.payments.filter((p) => p.paid_date >= weekCutoff && p.paid_date <= today);
+    title = `Últimos 7 días (${weekCutoff} a ${today})`;
+  } else {
+    pays = state.payments.filter((p) => String(p.paid_date || '').startsWith(monthPrefix));
+    title = `Mes actual (${monthPrefix})`;
+  }
+
   let ef = 0,
     ya = 0,
     pl = 0;
-  for (const p of todayPays) {
+  for (const p of pays) {
     const a = Number(p.amount || 0);
     if (p.method === 'Yape') ya += a;
     else if (p.method === 'Plin') pl += a;
     else ef += a;
   }
   const total = roundMoney(ef + ya + pl);
-  document.getElementById('colClosureDate').textContent = `Resumen del ${today} (${todayPays.length} cobros)`;
+
+  document.getElementById('colClosureDate').textContent = `${title} · ${pays.length} cobro(s)`;
   document.getElementById('colClosureEf').textContent = money(ef);
   document.getElementById('colClosureYa').textContent = money(ya);
   document.getElementById('colClosurePl').textContent = money(pl);
   document.getElementById('colClosureTotal').textContent = money(total);
+}
+
+function openCashClosureSummary() {
+  renderCashClosurePeriod(closurePeriod);
   openSheet('sheetCollectorClosure');
+}
+
+function navigateToClientOnMap(client) {
+  if (!client || !tabSwitcher) return;
+  tabSwitcher('mapa');
+  setTimeout(() => {
+    gpsController?.mount(state.clients, state.loans, state.payments);
+    gpsController?.selectClient(client);
+    gpsController?.routeToClient(client, true);
+  }, 120);
 }
 
 /* ---------- EVENT BINDINGS ---------- */
 export function initCollectorHandlers(switchCollectorTab) {
+  tabSwitcher = switchCollectorTab;
+
+  initSegmentedControl(document.getElementById('colClosureSeg'), (seg) => {
+    renderCashClosurePeriod(seg);
+  });
+
+  document.getElementById('btnShareClosureWa')?.addEventListener('click', () => {
+    const summary =
+      `*Cierre de Caja — ${user?.companyName || 'Prestafácil'}*\n` +
+      `Cobrador: ${user?.fullName || ''}\n` +
+      `Periodo: ${document.getElementById('colClosureDate').textContent}\n` +
+      `• Efectivo: ${document.getElementById('colClosureEf').textContent}\n` +
+      `• Yape: ${document.getElementById('colClosureYa').textContent}\n` +
+      `• Plin: ${document.getElementById('colClosurePl').textContent}\n` +
+      `*TOTAL: ${document.getElementById('colClosureTotal').textContent}*`;
+    haptic(12);
+    window.open(buildWaUrl('', summary), '_blank', 'noopener,noreferrer');
+  });
+
   // Agenda filter chips
   document.querySelectorAll('[data-cfilter]').forEach((chip) => {
     chip.addEventListener('click', () => {
@@ -615,9 +734,15 @@ export function initCollectorHandlers(switchCollectorTab) {
     });
   });
 
+  document.getElementById('colAgendaSearchInput')?.addEventListener('input', debounce(renderAgenda, 120));
+  document.getElementById('btnVoiceAgendaSearch')?.addEventListener('click', () =>
+    startVoiceIntoInput('colAgendaSearchInput', 'btnVoiceAgendaSearch', renderAgenda)
+  );
   document.getElementById('colClientFilterInput')?.addEventListener('input', debounce(renderClientsList, 140));
   document.getElementById('universalSearchInput')?.addEventListener('input', debounce(renderUniversalSearch, 140));
-  document.getElementById('btnVoiceSearch')?.addEventListener('click', toggleVoiceSearch);
+  document.getElementById('btnVoiceSearch')?.addEventListener('click', () =>
+    startVoiceIntoInput('universalSearchInput', 'btnVoiceSearch', renderUniversalSearch)
+  );
   document.getElementById('btnOpenColClosure')?.addEventListener('click', openCashClosureSummary);
 
   // Emulator inputs
@@ -635,18 +760,21 @@ export function initCollectorHandlers(switchCollectorTab) {
     openSheet('sheetNewLoan');
   });
 
-  // FAB Speed Dial actions
-  document.getElementById('fabNewClient')?.addEventListener('click', () => {
-    setFabOpen(false);
-    openSheet('sheetNewClient');
-  });
-  document.getElementById('fabNewLoan')?.addEventListener('click', () => {
+  // FAB Speed Dial & inline shortcuts
+  const openNewLoan = () => {
     setFabOpen(false);
     populateClientSelects();
     const sd = document.getElementById('loanStartInput');
     if (sd && !sd.value) sd.value = getPeruDate();
     openSheet('sheetNewLoan');
+  };
+  document.getElementById('fabNewClient')?.addEventListener('click', () => {
+    setFabOpen(false);
+    openClientForm(null);
   });
+  document.getElementById('btnOpenNewClientInline')?.addEventListener('click', () => openClientForm(null));
+  document.getElementById('fabNewLoan')?.addEventListener('click', openNewLoan);
+  document.getElementById('btnOpenNewLoanInline')?.addEventListener('click', openNewLoan);
   document.getElementById('fabEmulator')?.addEventListener('click', () => {
     setFabOpen(false);
     switchCollectorTab('buscar');
@@ -664,7 +792,7 @@ export function initCollectorHandlers(switchCollectorTab) {
   document.getElementById('btnMapVoice')?.addEventListener('click', () => gpsController?.toggleVoice());
   document.getElementById('btnMapRecenter')?.addEventListener('click', () => gpsController?.recenter());
 
-  // New Client GPS capture button
+  // New/Edit Client GPS capture
   document.getElementById('btnCliCaptureGps')?.addEventListener('click', () => {
     if (!navigator.geolocation) return toast('GPS no disponible.', 'warn');
     toast('Obteniendo ubicación...', 'ok', 1500);
@@ -679,9 +807,10 @@ export function initCollectorHandlers(switchCollectorTab) {
     );
   });
 
-  // Create Client (Offline-safe with mutationId)
+  // Create or Edit Client
   document.getElementById('formNewClient')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const btn = document.getElementById('cliSubmitBtn');
     const payload = {
       firstName: document.getElementById('cliFirstInput').value.trim(),
       lastName: document.getElementById('cliLastInput').value.trim(),
@@ -689,44 +818,60 @@ export function initCollectorHandlers(switchCollectorTab) {
       phone: document.getElementById('cliPhoneInput').value.trim(),
       address: document.getElementById('cliAddrInput').value.trim(),
       notes: document.getElementById('cliNotesInput').value.trim(),
-      lat: document.getElementById('cliLatInput').value || undefined,
-      lng: document.getElementById('cliLngInput').value || undefined,
+      lat: document.getElementById('cliLatInput').value !== '' ? Number(document.getElementById('cliLatInput').value) : undefined,
+      lng: document.getElementById('cliLngInput').value !== '' ? Number(document.getElementById('cliLngInput').value) : undefined,
     };
+
+    setButtonLoading(btn, true, 'Guardando...');
     try {
-      const res = await mutateOfflineSafe({
-        endpoint: '/api/app/clients',
-        payload,
-        summary: `Nuevo cliente ${payload.firstName}`,
-        companyId: user?.companyId,
-      });
-      e.target.reset();
-      closeSheet('sheetNewClient');
-      if (res.queued) {
-        state.clients.unshift({
-          id: res.mutationId,
-          first_name: payload.firstName,
-          last_name: payload.lastName,
-          dni: payload.dni,
-          phone: payload.phone,
-          address: payload.address,
-          notes: payload.notes,
-          lat: payload.lat ? Number(payload.lat) : null,
-          lng: payload.lng ? Number(payload.lng) : null,
+      if (editingClientId) {
+        await apiFetch(`/api/app/clients/${encodeURIComponent(editingClientId)}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
         });
-        renderAllCollector();
-        toast('Cliente guardado offline. Se sincronizará al volver la señal.', 'warn');
-      } else {
-        toast('Cliente registrado.', 'ok');
+        editingClientId = null;
+        closeSheet('sheetNewClient');
+        toast('Datos del cliente actualizados.', 'ok');
         await refreshCollectorData();
+      } else {
+        const res = await mutateOfflineSafe({
+          endpoint: '/api/app/clients',
+          payload,
+          summary: `Nuevo cliente ${payload.firstName}`,
+          companyId: user?.companyId,
+        });
+        e.target.reset();
+        closeSheet('sheetNewClient');
+        if (res.queued) {
+          state.clients.unshift({
+            id: res.mutationId,
+            first_name: payload.firstName,
+            last_name: payload.lastName,
+            dni: payload.dni,
+            phone: payload.phone,
+            address: payload.address,
+            notes: payload.notes,
+            lat: payload.lat ?? null,
+            lng: payload.lng ?? null,
+          });
+          renderAllCollector();
+          toast('Cliente guardado offline. Se sincronizará al volver la señal.', 'warn');
+        } else {
+          toast('Cliente registrado.', 'ok');
+          await refreshCollectorData();
+        }
       }
     } catch (err) {
       toast(err.message, 'err');
+    } finally {
+      setButtonLoading(btn, false);
     }
   });
 
-  // Create Loan (Offline-safe with mutationId)
+  // Create Loan
   document.getElementById('formNewLoan')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const btn = document.getElementById('loanSubmitBtn');
     const payload = {
       clientId: document.getElementById('loanClientSelect').value,
       principal: Number(document.getElementById('loanPrincipalInput').value),
@@ -734,6 +879,8 @@ export function initCollectorHandlers(switchCollectorTab) {
       startDate: document.getElementById('loanStartInput').value || getPeruDate(),
     };
     if (!payload.clientId || payload.principal <= 0) return toast('Completa cliente y capital mayor a 0.', 'err');
+
+    setButtonLoading(btn, true, 'Creando...');
     try {
       const res = await mutateOfflineSafe({
         endpoint: '/api/app/loans',
@@ -750,16 +897,25 @@ export function initCollectorHandlers(switchCollectorTab) {
       }
     } catch (err) {
       toast(err.message, 'err');
+    } finally {
+      setButtonLoading(btn, false);
     }
   });
 
-  // 2-Tap Payment Sheet quick chips & method pills
+  // 2-Tap Payment Sheet inline validation + quick chips + method pills
+  document.getElementById('payAmountInput')?.addEventListener('input', (e) => {
+    const val = Number(e.target.value);
+    e.target.classList.toggle('input-invalid', !Number.isFinite(val) || val <= 0);
+  });
+
   document.getElementById('payQuickChips')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-quick-amt]');
     if (!btn) return;
     haptic(10);
     document.querySelectorAll('#payQuickChips .quick-chip').forEach((x) => x.classList.toggle('active', x === btn));
-    document.getElementById('payAmountInput').value = Number(btn.dataset.quickAmt).toFixed(2);
+    const input = document.getElementById('payAmountInput');
+    input.value = Number(btn.dataset.quickAmt).toFixed(2);
+    input.classList.remove('input-invalid');
   });
 
   document.getElementById('payMethodPills')?.addEventListener('click', (e) => {
@@ -773,12 +929,15 @@ export function initCollectorHandlers(switchCollectorTab) {
   document.getElementById('payConfirmBtn')?.addEventListener('click', async () => {
     if (!activePayContext) return;
     const { loan, client } = activePayContext;
-    const amount = roundMoney(document.getElementById('payAmountInput').value);
+    const amtInput = document.getElementById('payAmountInput');
+    const amount = roundMoney(amtInput.value);
     const activeMethodBtn = document.querySelector('#payMethodPills .method-pill.active');
     const method = activeMethodBtn?.dataset.method || 'Efectivo';
     const note = document.getElementById('payNoteInput').value.trim();
 
     if (!Number.isFinite(amount) || amount <= 0) {
+      amtInput.classList.add('input-invalid');
+      amtInput.focus();
       toast('Ingresa un monto mayor a 0.', 'err');
       return;
     }
@@ -786,7 +945,7 @@ export function initCollectorHandlers(switchCollectorTab) {
     const paidDate = getPeruDate();
     const paidTime = getPeruTime();
     const btn = document.getElementById('payConfirmBtn');
-    btn.disabled = true;
+    setButtonLoading(btn, true, 'Registrando cobro...');
 
     try {
       const res = await mutateOfflineSafe({
@@ -803,7 +962,6 @@ export function initCollectorHandlers(switchCollectorTab) {
       const paidQuotas = Math.min(24, Math.floor(newPaid / Math.max(0.01, Number(loan.daily_quota || 1)) + 0.001));
       const clientName = client ? `${client.first_name} ${client.last_name}`.trim() : 'Cliente';
 
-      // Optimistic local state update so UI reflects payment instantly (especially offline!)
       loan.paid_amount = newPaid;
       if (remaining <= 0.01) loan.status = 'pagado';
       state.payments.unshift({
@@ -859,11 +1017,11 @@ export function initCollectorHandlers(switchCollectorTab) {
     } catch (err) {
       toast(err.message || 'No se pudo registrar el cobro.', 'err');
     } finally {
-      btn.disabled = false;
+      setButtonLoading(btn, false);
     }
   });
 
-  // Ticket Actions (Unified WhatsApp Share + PNG Download)
+  // Ticket Actions
   document.getElementById('btnShareTicketWa')?.addEventListener('click', () => {
     if (!lastTicketContext) return;
     shareTicketUnified(lastTicketContext);
@@ -891,13 +1049,7 @@ export function initCollectorHandlers(switchCollectorTab) {
     if (routeBtn) {
       e.stopPropagation();
       const cli = state.clients.find((c) => c.id === routeBtn.dataset.routeClient);
-      if (!cli) return;
-      switchCollectorTab('mapa');
-      setTimeout(() => {
-        gpsController?.mount(state.clients, state.loans, state.payments);
-        gpsController?.selectClient(cli);
-        gpsController?.routeToClient(cli, true);
-      }, 120);
+      navigateToClientOnMap(cli);
       return;
     }
 
@@ -907,6 +1059,9 @@ export function initCollectorHandlers(switchCollectorTab) {
         clientId: dosBtn.dataset.colDossier,
         stateGetter: getCollectorState,
         onMutated: refreshCollectorData,
+        onPayLoan: openPaySheet,
+        onRouteClient: navigateToClientOnMap,
+        onEditClient: openClientForm,
         role: 'collector',
       });
     }

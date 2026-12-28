@@ -129,6 +129,9 @@ export class CollectorGpsController {
     }
     this.disableWakeLock();
     this.disableCompass();
+    this.fullscreen = false;
+    document.body.classList.remove('map-expanded-mode');
+    document.getElementById('collectorMapShell')?.classList.remove('fullscreen');
   }
 
   async toggleWakeLock() {
@@ -228,6 +231,7 @@ export class CollectorGpsController {
     if (!shell) return;
     this.fullscreen = !this.fullscreen;
     shell.classList.toggle('fullscreen', this.fullscreen);
+    document.body.classList.toggle('map-expanded-mode', this.fullscreen);
     document.getElementById('btnMapFullscreen')?.classList.toggle('active', this.fullscreen);
     haptic(10);
     setTimeout(() => this.map?.resize(), 80);
