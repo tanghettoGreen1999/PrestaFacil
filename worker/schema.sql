@@ -1,11 +1,11 @@
 -- =========================================================
--- PRESTAFÁCIL SAAS — ESQUEMA MULTI-TENANT PARA CLOUDFLARE D1
+-- PRESTAFÁCIL SAAS v4 — ESQUEMA COMPLETO MULTI-TENANT (D1)
 -- =========================================================
 
 CREATE TABLE IF NOT EXISTS companies (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'active', -- active | suspended
+  status TEXT NOT NULL DEFAULT 'active',
   max_collectors INTEGER NOT NULL DEFAULT 10,
   storage_limit_mb INTEGER NOT NULL DEFAULT 500,
   created_at INTEGER NOT NULL
@@ -13,12 +13,12 @@ CREATE TABLE IF NOT EXISTS companies (
 
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
-  company_id TEXT,                        -- NULL únicamente para superadmin
+  company_id TEXT,
   username TEXT UNIQUE NOT NULL,
-  password_hash TEXT NOT NULL,            -- formato: pbkdf2$iter$saltHex$hashHex
+  password_hash TEXT NOT NULL,
   full_name TEXT NOT NULL,
-  role TEXT NOT NULL,                     -- superadmin | admin | collector
-  status TEXT NOT NULL DEFAULT 'active',  -- active | disabled
+  role TEXT NOT NULL, -- superadmin | admin | collector
+  status TEXT NOT NULL DEFAULT 'active',
   created_by TEXT,
   created_at INTEGER NOT NULL,
   FOREIGN KEY (company_id) REFERENCES companies(id)
@@ -77,11 +77,11 @@ CREATE TABLE IF NOT EXISTS payments (
   client_id TEXT NOT NULL,
   collector_id TEXT NOT NULL,
   amount REAL NOT NULL,
-  method TEXT NOT NULL,                   -- Efectivo | Yape | Plin
+  method TEXT NOT NULL, -- Efectivo | Yape | Plin
   note TEXT,
   paid_date TEXT NOT NULL,
   paid_time TEXT NOT NULL,
-  mutation_id TEXT,                       -- idempotencia para cola offline
+  mutation_id TEXT,
   created_at INTEGER NOT NULL,
   FOREIGN KEY (company_id) REFERENCES companies(id),
   FOREIGN KEY (loan_id) REFERENCES loans(id)
@@ -91,7 +91,7 @@ CREATE TABLE IF NOT EXISTS media_files (
   id TEXT PRIMARY KEY,
   company_id TEXT NOT NULL,
   client_id TEXT NOT NULL,
-  field_name TEXT NOT NULL,               -- photoProfile | photoDniFront | confirmationVideo...
+  field_name TEXT NOT NULL,
   r2_key TEXT NOT NULL,
   mime_type TEXT NOT NULL,
   size_bytes INTEGER NOT NULL,
@@ -100,8 +100,57 @@ CREATE TABLE IF NOT EXISTS media_files (
   FOREIGN KEY (company_id) REFERENCES companies(id)
 );
 
+CREATE TABLE IF NOT EXISTS collector_locations (
+  user_id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL,
+  lat REAL NOT NULL,
+  lng REAL NOT NULL,
+  accuracy REAL,
+  updated_at INTEGER NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id),
+  FOREIGN KEY (company_id) REFERENCES companies(id)
+);
+
+CREATE TABLE IF NOT EXISTS cash_closures (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL,
+  collector_id TEXT NOT NULL,
+  close_date TEXT NOT NULL,
+  expected_amount REAL NOT NULL,
+  delivered_amount REAL NOT NULL,
+  difference REAL NOT NULL,
+  note TEXT,
+  closed_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY (company_id) REFERENCES companies(id)
+);
+
+CREATE TABLE IF NOT EXISTS expenses (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL,
+  category TEXT NOT NULL,
+  amount REAL NOT NULL,
+  note TEXT,
+  expense_date TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY (company_id) REFERENCES companies(id)
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id TEXT PRIMARY KEY,
+  company_id TEXT,
+  user_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  detail TEXT,
+  created_at INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_users_company ON users(company_id);
 CREATE INDEX IF NOT EXISTS idx_clients_company ON clients(company_id);
 CREATE INDEX IF NOT EXISTS idx_loans_company ON loans(company_id);
 CREATE INDEX IF NOT EXISTS idx_payments_company_date ON payments(company_id, paid_date);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_mutation ON payments(company_id, mutation_id) WHERE mutation_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_locations_company ON collector_locations(company_id);
+CREATE INDEX IF NOT EXISTS idx_closures_company_date ON cash_closures(company_id, close_date);
+CREATE INDEX IF NOT EXISTS idx_expenses_company_date ON expenses(company_id, expense_date);

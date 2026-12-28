@@ -1,0 +1,151 @@
+/* PRESTAFÁCIL SAAS v5 — LIQUID GLASS + OLED + CALENDARIO 24D */
+:root {
+  --bg: #f5f7fa;
+  --surface: rgba(255, 255, 255, 0.72);
+  --surface-strong: rgba(255, 255, 255, 0.90);
+  --border: rgba(255, 255, 255, 0.80);
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --text: #0f172a;
+  --muted: #64748b;
+  --primary: #10b981;
+  --primary-dark: #059669;
+  --danger: #e11d48;
+  --shadow: 0 12px 32px -10px rgba(15, 23, 42, 0.14);
+  --glass-blur: 14px;
+}
+html.dark {
+  --bg: #000000;
+  --surface: rgba(24, 24, 27, 0.76);
+  --surface-strong: rgba(24, 24, 27, 0.92);
+  --border: rgba(255, 255, 255, 0.18);
+  --border-subtle: rgba(255, 255, 255, 0.11);
+  --text: #f8fafc;
+  --muted: #94a3b8;
+  --shadow: 0 16px 40px -10px rgba(0, 0, 0, 0.85);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", sans-serif;
+  background: radial-gradient(circle at 88% 4%, rgba(37, 211, 102, 0.12), transparent 40%),
+              radial-gradient(circle at 8% 92%, rgba(56, 189, 248, 0.08), transparent 42%),
+              var(--bg);
+  color: var(--text);
+  min-height: 100dvh;
+  padding-bottom: 98px;
+}
+.hidden { display: none !important; }
+.container { max-width: 980px; margin: 0 auto; padding: 16px 14px 44px; }
+.login-wrap { min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+
+.glass {
+  background: var(--surface);
+  backdrop-filter: blur(var(--glass-blur)) saturate(190%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(190%);
+  border: 1px solid var(--border);
+  border-radius: 26px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), var(--shadow);
+}
+.card {
+  background: var(--surface-strong);
+  border: 1px solid var(--border-subtle);
+  border-radius: 22px;
+  padding: 13px 15px;
+  box-shadow: 0 6px 20px -8px rgba(15, 23, 42, 0.09);
+}
+.login-card { width: 100%; max-width: 400px; padding: 28px; }
+h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; margin: 3px 0 0; }
+.field { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+label { font-size: 11.5px; font-weight: 700; color: var(--muted); }
+input, select, textarea {
+  width: 100%; padding: 10px 13px; border-radius: 14px;
+  border: 1px solid var(--border-subtle); background: rgba(255,255,255,0.82);
+  color: #0f172a; font-size: 14px; outline: none; font-family: inherit;
+}
+html.dark input, html.dark select, html.dark textarea {
+  background: rgba(255,255,255,0.08); color: #f8fafc;
+}
+input:focus, select:focus, textarea:focus { border-color: var(--primary); }
+
+button, .btn-link {
+  cursor: pointer; border: none; border-radius: 999px; font-weight: 700;
+  padding: 9px 14px; font-size: 12.5px; transition: transform 0.16s ease, opacity 0.16s ease;
+  text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+button:active, .btn-link:active { transform: scale(0.96); }
+.btn-primary { background: linear-gradient(180deg, #10b981, #059669); color: #fff; }
+.btn-amber { background: linear-gradient(180deg, #f59e0b, #d97706); color: #fff; }
+.btn-glass { background: rgba(125,135,150,0.14); color: var(--text); border: 1px solid var(--border-subtle); }
+.btn-danger { background: rgba(225,29,72,0.14); color: var(--danger); }
+
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.grid-kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.kpi-val { font-size: 20px; font-weight: 900; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.row-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.stack { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 10px; }
+.badge { font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: rgba(125,135,150,0.18); text-transform: uppercase; }
+.badge.ok { background: rgba(16,185,129,0.18); color: #059669; }
+.badge.err { background: rgba(225,29,72,0.16); color: #e11d48; }
+.badge.warn { background: rgba(245,158,11,0.2); color: #b45309; }
+
+.progress-track { width: 100%; height: 9px; border-radius: 999px; background: rgba(125,135,150,0.18); overflow: hidden; margin-top: 8px; }
+.progress-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #10b981, #a3e635); transition: width 0.4s ease; }
+
+.chip-row { display: flex; gap: 7px; overflow-x: auto; padding-bottom: 4px; }
+.chip { background: var(--surface-strong); border: 1px solid var(--border-subtle); color: var(--muted); white-space: nowrap; }
+.chip.active { background: rgba(16,185,129,0.18); color: #059669; border-color: rgba(16,185,129,0.45); }
+
+.bottom-dock {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: max(12px, env(safe-area-inset-bottom));
+  width: min(calc(100% - 20px), 640px);
+  display: flex; gap: 4px; padding: 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  backdrop-filter: blur(18px) saturate(210%);
+  -webkit-backdrop-filter: blur(18px) saturate(210%);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  z-index: 40;
+}
+.dock-btn { flex: 1; background: transparent; color: var(--muted); padding: 9px 6px; font-size: 11px; border-radius: 999px; }
+.dock-btn.active { background: rgba(16,185,129,0.18); color: var(--primary-dark); }
+html.dark .dock-btn.active { color: #6ee7b7; }
+
+.map-box { width: 100%; height: 320px; border-radius: 22px; overflow: hidden; border: 1px solid var(--border-subtle); background: #0f172a; }
+
+/* Calendario 24 cuotas */
+.quota-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+.quota-cell {
+  border-radius: 12px; padding: 6px 4px; text-align: center; font-size: 11px; font-weight: 800;
+  border: 1px solid var(--border-subtle); background: rgba(125,135,150,0.08);
+}
+.quota-cell.paid { background: rgba(16,185,129,0.22); color: #047857; border-color: rgba(16,185,129,0.45); }
+.quota-cell.overdue { background: rgba(225,29,72,0.18); color: #be123c; border-color: rgba(225,29,72,0.45); }
+.quota-cell.today { background: rgba(245,158,11,0.22); color: #92400e; border-color: rgba(245,158,11,0.5); }
+html.dark .quota-cell.paid { color: #6ee7b7; }
+html.dark .quota-cell.overdue { color: #fda4af; }
+html.dark .quota-cell.today { color: #fcd34d; }
+
+/* Modales Liquid Glass */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 80;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(8px);
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.modal-card {
+  width: 100%; max-width: 480px; max-height: 88dvh; overflow-y: auto;
+  background: var(--surface-strong); border: 1px solid var(--border);
+  border-radius: 28px; padding: 20px; box-shadow: var(--shadow);
+}
+.media-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.media-thumb { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 14px; border: 1px solid var(--border-subtle); cursor: pointer; background: rgba(0,0,0,0.08); }
+
+#toastBox { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 999; pointer-events: none; }
+.toast { background: rgba(15,23,42,0.92); color: #fff; padding: 10px 18px; border-radius: 999px; font-size: 12px; font-weight: 700; box-shadow: var(--shadow); }
+.toast.ok { background: #059669; }
+.toast.err { background: #e11d48; }

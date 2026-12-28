@@ -1,11 +1,11 @@
 {
-  "name": "Prestafácil — Plataforma Multi-Empresa",
+  "name": "Prestafácil v4 — Plataforma Multi-Empresa",
   "short_name": "Prestafácil",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#f4f6f9",
+  "background_color": "#f5f7fa",
   "theme_color": "#10b981",
   "lang": "es-PE"
 }
