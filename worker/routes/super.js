@@ -30,6 +30,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
           (SELECT COUNT(*) FROM companies WHERE status = 'suspended') AS suspended_companies,
           (SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active') AS active_admins,
           (SELECT COUNT(*) FROM users WHERE role = 'collector' AND status = 'active') AS active_collectors,
+          (SELECT COUNT(*) FROM users WHERE status = 'active') AS total_users,
           (SELECT COUNT(*) FROM clients) AS total_clients,
           (SELECT COUNT(*) FROM loans WHERE status = 'activo') AS active_loans,
           (SELECT COALESCE(SUM(total - paid_amount), 0) FROM loans WHERE status = 'activo') AS global_street_balance,
@@ -40,11 +41,11 @@ export async function handleSuperRoutes(path, method, request, env, session) {
           (SELECT COUNT(*) FROM sessions WHERE expires_at > ?) AS active_sessions`
       ).bind(today, today, now).first(),
       env.DB.prepare(
-        `SELECT a.*, u.username, c.name AS company_name
+        `SELECT a.*, u.username, u.full_name, u.role AS actor_role, c.name AS company_name
          FROM audit_logs a
          LEFT JOIN users u ON u.id = a.user_id
          LEFT JOIN companies c ON c.id = a.company_id
-         ORDER BY a.created_at DESC LIMIT 30`
+         ORDER BY a.created_at DESC LIMIT 60`
       ).all(),
       env.DB.prepare(
         `SELECT c.id, c.name, c.status, c.max_collectors, c.storage_limit_mb,
@@ -62,6 +63,43 @@ export async function handleSuperRoutes(path, method, request, env, session) {
       stats: stats || {},
       topStorage: topStorage.results || [],
       recentAudits: recentAudits.results || [],
+    });
+  }
+
+  // GET /api/super/activity — Global SaaS audit & activity timeline for Superadmin Activity tab
+  if (path === '/api/super/activity' && method === 'GET') {
+    const url = new URL(request.url);
+    const companyFilter = cleanText(url.searchParams.get('companyId') || '', 64);
+    const limit = Math.min(150, Math.max(10, parseInt(url.searchParams.get('limit') || '100', 10) || 100));
+
+    let rows;
+    if (companyFilter && companyFilter !== 'todos') {
+      rows = await env.DB.prepare(
+        `SELECT a.*, u.username, u.full_name, u.role AS actor_role, c.name AS company_name
+         FROM audit_logs a
+         LEFT JOIN users u ON u.id = a.user_id
+         LEFT JOIN companies c ON c.id = a.company_id
+         WHERE a.company_id = ?
+         ORDER BY a.created_at DESC LIMIT ?`
+      )
+        .bind(companyFilter, limit)
+        .all();
+    } else {
+      rows = await env.DB.prepare(
+        `SELECT a.*, u.username, u.full_name, u.role AS actor_role, c.name AS company_name
+         FROM audit_logs a
+         LEFT JOIN users u ON u.id = a.user_id
+         LEFT JOIN companies c ON c.id = a.company_id
+         ORDER BY a.created_at DESC LIMIT ?`
+      )
+        .bind(limit)
+        .all();
+    }
+
+    return json({
+      ok: true,
+      serverTime: Date.now(),
+      activities: rows.results || [],
     });
   }
 

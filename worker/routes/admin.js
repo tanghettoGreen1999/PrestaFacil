@@ -266,18 +266,41 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       });
     }
 
+    const methodTotals = { Efectivo: 0, Yape: 0, Plin: 0 };
+    for (const m of methodsRes.results || []) {
+      if (m.method && Object.prototype.hasOwnProperty.call(methodTotals, m.method)) {
+        methodTotals[m.method] = roundMoney(m.total || 0);
+      }
+    }
+    const collectedTodayVal = roundMoney(kpis?.collected_today || 0);
+    const disbursedTodayVal = roundMoney(kpis?.disbursed_today || 0);
+    const expensesTodayVal = roundMoney(kpis?.expenses_today || 0);
+    const netCashTodayVal = roundMoney(collectedTodayVal - disbursedTodayVal - expensesTodayVal);
+
     return json({
       ok: true,
       today,
+      date: today,
       company,
       kpis: {
         ...(kpis || {}),
+        collected_today: collectedTodayVal,
+        lent_today: disbursedTodayVal,
+        disbursed_today: disbursedTodayVal,
+        expenses_today: expensesTodayVal,
+        net_cash_today: netCashTodayVal,
+        payments_count_today: Number(kpis?.payments_today || 0),
+        cash_today: methodTotals.Efectivo,
+        yape_today: methodTotals.Yape,
+        plin_today: methodTotals.Plin,
         overdue_loans_count: overdueLoansCount,
         overdue_balance: roundMoney(overdueBalance),
         delinquency_rate: delinquencyRate,
       },
       alerts,
+      severeOverdueClients: severeOverdueClients.slice(0, 20),
       byCollector,
+      ranking: byCollector,
       methodsToday: methodsRes.results || [],
       closures,
       expenses: expensesRes.results || [],
@@ -390,8 +413,8 @@ export async function handleAdminRoutes(path, method, request, env, session) {
 
     // Payment stops made by this collector on that day inside the time window
     const payRes = await env.DB.prepare(
-      `SELECT p.id, p.amount, p.method, p.paid_time, p.created_at,
-              c.id AS client_id, c.first_name, c.last_name, c.lat, c.lng
+      `SELECT p.id, p.loan_id, p.amount, p.method, p.paid_time, p.created_at,
+              c.id AS client_id, c.first_name, c.last_name, c.phone AS client_phone, c.dni AS client_dni, c.lat, c.lng
        FROM payments p
        LEFT JOIN clients c ON c.id = p.client_id AND c.company_id = p.company_id
        WHERE p.company_id = ? AND p.collector_id = ? AND p.paid_date = ?
@@ -403,8 +426,13 @@ export async function handleAdminRoutes(path, method, request, env, session) {
 
     const stops = (payRes.results || []).map((r) => ({
       id: r.id,
+      loan_id: r.loan_id || null,
       client_id: r.client_id,
       client_name: [r.first_name, r.last_name].filter(Boolean).join(' ') || 'Cliente',
+      client_phone: r.client_phone || '',
+      client_dni: r.client_dni || '',
+      collector_id: collector.id,
+      collector_name: collector.full_name || collector.username || 'Cobrador',
       amount: Number(r.amount || 0),
       method: r.method || 'Efectivo',
       paid_time: r.paid_time || '',

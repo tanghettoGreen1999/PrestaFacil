@@ -727,27 +727,30 @@
       margin-top: 4px;
     }
 
-    /* Popup Liquid Glass minimalista en el mapa (anula fondo blanco de MapLibre) */
+    /* Popup Liquid Glass de alto contraste en el mapa (anula fondo blanco por defecto de MapLibre en todos los roles) */
+    .maplibregl-popup .maplibregl-popup-content,
     .maplibregl-popup.lg-map-popup .maplibregl-popup-content {
-      background: var(--lg-modal-bg, rgba(255, 255, 255, 0.78)) !important;
-      backdrop-filter: blur(18px) saturate(210%) !important;
-      -webkit-backdrop-filter: blur(18px) saturate(210%) !important;
-      border: 1px solid rgba(255, 255, 255, 0.85) !important;
-      border-radius: 24px !important;
+      background: rgba(255, 255, 255, 0.96) !important;
+      backdrop-filter: blur(18px) saturate(200%) !important;
+      -webkit-backdrop-filter: blur(18px) saturate(200%) !important;
+      border: 1px solid rgba(203, 213, 225, 0.9) !important;
+      border-radius: 20px !important;
       padding: 12px 13px !important;
       color: #0f172a !important;
       box-shadow:
-        inset 0 1.5px 1px rgba(255, 255, 255, 0.92),
-        0 16px 38px -8px rgba(15, 23, 42, 0.26) !important;
+        inset 0 1px 0 rgba(255, 255, 255, 0.95),
+        0 16px 38px -8px rgba(15, 23, 42, 0.28) !important;
     }
+    html.dark .maplibregl-popup .maplibregl-popup-content,
     html.dark .maplibregl-popup.lg-map-popup .maplibregl-popup-content {
-      background: var(--lg-modal-bg, rgba(20, 20, 24, 0.82)) !important;
-      border-color: rgba(255, 255, 255, 0.24) !important;
+      background: rgba(15, 23, 42, 0.96) !important;
+      border-color: rgba(255, 255, 255, 0.20) !important;
       color: #f8fafc !important;
       box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.25),
-        0 18px 42px -8px rgba(0, 0, 0, 0.78) !important;
+        inset 0 1px 0 rgba(255, 255, 255, 0.16),
+        0 18px 42px -8px rgba(0, 0, 0, 0.85) !important;
     }
+    .maplibregl-popup .maplibregl-popup-tip,
     .maplibregl-popup.lg-map-popup .maplibregl-popup-tip {
       display: none !important;
     }
@@ -942,11 +945,11 @@
       }
     }
 
-    /* Vista Actividad (#tab-nube) — Menú lateral suave de izquierda a derecha */
+    /* Vista Actividad (#tab-nube) — Menú lateral suave de izquierda a derecha (encima de Empresa y Superadmin) */
     #tab-nube {
       position: fixed !important;
       inset: 0 !important;
-      z-index: 48 !important;
+      z-index: 92 !important;
       display: flex;
       flex-direction: column;
       background-color: rgba(248, 250, 252, 0.94);
@@ -2884,7 +2887,7 @@
                     <i data-lucide="download-cloud" class="w-4 h-4 text-sky-500 shrink-0"></i> Versión y Actualizaciones
                   </p>
                   <div class="flex items-center gap-2 shrink-0">
-                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.4</span>
+                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.5</span>
                     <i id="actChev-appUpdate" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
                   </div>
                 </button>
@@ -3786,7 +3789,7 @@
     </div>
   </div>
 
-  <div id="modalClientDetail" onclick="if(event.target===this) closeModal('modalClientDetail')" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4">
+  <div id="modalClientDetail" onclick="if(event.target===this) closeModal('modalClientDetail')" class="hidden fixed inset-0 z-[90] bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-lg rounded-3xl max-h-[88vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800">
       <!-- Cabecera fija del cliente (nunca desaparece al hacer scroll) -->
       <div class="shrink-0 px-5 pt-5 pb-3 border-b border-slate-200/60 dark:border-white/10">
@@ -4167,7 +4170,7 @@
     </div>
   </div>
 
-  <div id="lightboxModal" onclick="closeLightbox(event)" class="hidden fixed inset-0 z-[60] bg-black/90 flex flex-col items-center justify-center p-4 transition-opacity">
+  <div id="lightboxModal" onclick="closeLightbox(event)" class="hidden fixed inset-0 z-[98] bg-black/90 flex flex-col items-center justify-center p-4 transition-opacity">
     <p id="lightboxCaption" class="text-white text-xs font-bold mb-3 text-center px-4"></p>
     <img id="lightboxImg" src="" alt="Evidencia" class="max-h-[80vh] max-w-full rounded-xl object-contain shadow-2xl hidden" />
     <video id="lightboxVideo" controls playsinline class="hidden max-h-[80vh] max-w-full rounded-xl bg-black shadow-2xl"></video>
@@ -11431,10 +11434,21 @@
     };
 
     /* ==================== ACTUALIZAR APLICACIÓN (VERIFICACIÓN REAL SIN SALTAR A INICIO) ==================== */
-    const APP_VERSION = 'v1.0.0.4';
+    const APP_VERSION = 'v1.0.0.5';
     let pendingRemoteVersion = null;
 
     const APP_CHANGELOG = [
+      {
+        version: 'v1.0.0.5',
+        date: '28 Dic 2026',
+        title: 'Prestafácil SaaS v1.0.0.5 — Identidad Unificada Empresa/Cobrador, Recorrido Interactivo y Actividad Superadmin',
+        items: [
+          'Cabecera y dock inferior Liquid Glass unificados entre Cobrador y Empresa: emblema P, indicador de sincronización D1/Offline, lente óptica deslizante y animaciones spring consistentes.',
+          'Mapa GPS (En Vivo y Recorrido): contraste corregido en todos los popovers (superficie oscura de alto contraste en modo oscuro), filas de Recorrido interactivas con ficha rápida (cliente, monto, hora, método, cobrador, mora y botones Ver ficha / Ver préstamo / WhatsApp).',
+          'Resumen ejecutivo y Cartera en Empresa elevados: barra Recaudo vs. Meta, subpestañas Resumen / Por cobrador y Cartera / Calendario, chips claros con conteo, tarjetas compactas con foto y barra de progreso/mora, alertas de conciliación y acceso directo a Auditoría por colaborador.',
+          'Nueva pestaña Actividad con acceso a Configuración integrada en el perfil Superadmin.'
+        ]
+      },
       {
         version: 'v1.0.0.4',
         date: '28 Dic 2026',
