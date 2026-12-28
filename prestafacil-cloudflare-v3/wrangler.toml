@@ -1,0 +1,20 @@
+name = "prestafacil-cloudflare"
+main = "worker/index.js"
+compatibility_date = "2025-01-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "prestafacil-db"
+database_id = "REEMPLAZAR_CON_TU_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "prestafacil-media"
+
+# Variables secretas (NO pongas secretos reales aquí):
+# Ejecuta: npx wrangler secret put BOOTSTRAP_SECRET
