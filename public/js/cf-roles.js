@@ -92,59 +92,60 @@ function injectSecuritySettingsCard() {
   const settingsBody = document.querySelector('#activitySettingsView > div.flex-1');
   if (!settingsBody || document.getElementById('settingsAccountSecurityCard')) return;
 
-  const card = document.createElement('div');
-  card.id = 'settingsAccountSecurityCard';
-  card.className = 'glass-panel bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3';
-  card.innerHTML = `
-    <div class="flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2.5 min-w-0">
-        <div id="secUserAvatar" class="w-10 h-10 rounded-full bg-emerald-600 text-white font-black text-sm flex items-center justify-center shrink-0 shadow-sm">PF</div>
-        <div class="min-w-0">
-          <p id="secUserFullName" class="text-sm font-extrabold text-slate-900 dark:text-white truncate">Usuario</p>
-          <p id="secUserRoleMeta" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">@usuario · Empresa</p>
+  const wrapper = document.createElement('div');
+  wrapper.id = 'settingsAccountSecurityCard';
+  wrapper.className = 'space-y-1.5';
+  wrapper.innerHTML = `
+    <p class="settings-group-title">Cuenta y Seguridad</p>
+    <div class="settings-ios-group">
+      <div class="settings-ios-row flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div id="secUserAvatar" class="w-10 h-10 rounded-full bg-emerald-600 text-white font-black text-sm flex items-center justify-center shrink-0">PF</div>
+          <div class="min-w-0">
+            <p id="secUserFullName" class="text-[13.5px] font-bold text-slate-900 dark:text-white truncate">Usuario</p>
+            <p id="secUserRoleMeta" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">@usuario · Empresa</p>
+          </div>
         </div>
+        <div id="secUserPinBadge" class="shrink-0"></div>
       </div>
-      <div id="secUserPinBadge" class="shrink-0"></div>
-    </div>
 
-    <div id="secAdminQuickRow" class="hidden pt-2 border-t border-slate-100 dark:border-white/10">
-      <button type="button" id="btnOpenAdminHubFromSettings"
-        class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-2.5 px-4 rounded-xl shadow-sm flex items-center justify-center gap-2 transition">
-        <i data-lucide="building-2" class="w-4 h-4"></i>
-        <span>Abrir Panel de Empresa (Equipo, Caja e Importador)</span>
-      </button>
-    </div>
+      <div id="secAdminQuickRow" class="hidden settings-ios-row">
+        <button type="button" id="btnOpenAdminHubFromSettings"
+          class="settings-row-btn w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 transition">
+          <i data-lucide="building-2" class="w-4 h-4"></i>
+          <span>Abrir Panel de Empresa (Equipo, Caja e Importador)</span>
+        </button>
+      </div>
 
-    <div class="pt-2 border-t border-slate-100 dark:border-white/10 space-y-2.5">
-      <div class="flex items-center justify-between gap-2">
+      <div class="settings-ios-row flex items-center justify-between gap-2">
         <div class="min-w-0">
-          <p class="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-            <i data-lucide="key-round" class="w-3.5 h-3.5 text-emerald-500"></i> PIN de 4 dígitos
+          <p class="text-[13px] font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <i data-lucide="key-round" class="w-4 h-4 text-emerald-500"></i> PIN de 4 dígitos
           </p>
           <p id="secPinHint" class="text-[10.5px] text-slate-500 dark:text-slate-400">Desbloqueo rápido protegido en el servidor</p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button type="button" id="btnConfigPin" class="btn-glass-neutral px-3 py-1.5 text-[11px] font-bold">Configurar</button>
-          <button type="button" id="btnDisablePin" class="hidden px-2.5 py-1.5 rounded-full text-[11px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300">Quitar</button>
+          <button type="button" id="btnConfigPin" class="settings-row-btn px-3 py-1.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">Configurar</button>
+          <button type="button" id="btnDisablePin" class="hidden settings-row-btn px-2.5 py-1.5 rounded-full text-[11px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300">Quitar</button>
         </div>
       </div>
 
-      <div id="secBiometryRow" class="hidden flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-white/10">
+      <div id="secBiometryRow" class="hidden settings-ios-row flex items-center justify-between gap-2">
         <div class="min-w-0">
-          <p class="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-            <i data-lucide="fingerprint" class="w-3.5 h-3.5 text-sky-500"></i> Biometría (Face ID / Huella)
+          <p class="text-[13px] font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <i data-lucide="fingerprint" class="w-4 h-4 text-sky-500"></i> Biometría (Face ID / Huella)
           </p>
           <p id="secBioHint" class="text-[10.5px] text-slate-500 dark:text-slate-400">Fallback automático a PIN o contraseña</p>
         </div>
-        <button type="button" id="btnToggleBiometry" class="btn-glass-neutral px-3 py-1.5 text-[11px] font-bold shrink-0">Activar</button>
+        <button type="button" id="btnToggleBiometry" class="settings-row-btn px-3 py-1.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100 shrink-0">Activar</button>
       </div>
 
-      <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-white/10">
+      <div class="settings-ios-row flex items-center justify-between gap-2">
         <div class="min-w-0">
-          <p class="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-            <i data-lucide="timer" class="w-3.5 h-3.5 text-amber-500"></i> Bloqueo automático
+          <p class="text-[13px] font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <i data-lucide="timer" class="w-4 h-4 text-amber-500"></i> Bloqueo automático
           </p>
-          <p class="text-[10.5px] text-slate-500 dark:text-slate-400">Al estar inactivo (requiere PIN activo)</p>
+          <p class="text-[10.5px] text-slate-500 dark:text-slate-400">Requiere PIN activo</p>
         </div>
         <select id="secLockTimeoutSelect"
           class="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none">
@@ -156,19 +157,19 @@ function injectSecuritySettingsCard() {
         </select>
       </div>
 
-      <div class="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 dark:border-white/10">
+      <div class="settings-ios-row grid grid-cols-2 gap-2">
         <button type="button" id="btnLockAppNow"
-          class="btn-glass-neutral py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5">
+          class="settings-row-btn py-2 px-3 rounded-xl text-xs font-bold bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100 flex items-center justify-center gap-1.5">
           <i data-lucide="lock" class="w-3.5 h-3.5 text-amber-500"></i> Bloquear
         </button>
         <button type="button" id="btnLogoutNow"
-          class="py-2 px-3 rounded-xl text-xs font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300 border border-rose-500/25 flex items-center justify-center gap-1.5">
+          class="settings-row-btn py-2 px-3 rounded-xl text-xs font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300 flex items-center justify-center gap-1.5">
           <i data-lucide="log-out" class="w-3.5 h-3.5"></i> Cerrar sesión
         </button>
       </div>
     </div>
   `;
-  settingsBody.prepend(card);
+  settingsBody.prepend(wrapper);
 }
 
 function injectOverlaysHtml() {
@@ -526,11 +527,8 @@ export async function refreshSecuritySettingsUI() {
   document.getElementById('adminRefreshMapBtn')?.classList.toggle('hidden', !isAdmin);
   document.getElementById('adminFloatingRefreshMapBtn')?.classList.toggle('hidden', !isAdmin);
 
-  // Hide legacy direct JSON backup import & danger zone for collectors (strict RBAC!)
-  const backupCard = document.getElementById('actBody-backup')?.closest('.glass-panel');
-  if (backupCard) backupCard.classList.toggle('hidden', user.role === 'collector');
-  const dangerCard = document.getElementById('actBody-peligro')?.closest('.glass-panel');
-  if (dangerCard) dangerCard.classList.toggle('hidden', true);
+  // Hide JSON backup row for collectors (strict RBAC!)
+  document.getElementById('settingsBackupRow')?.classList.toggle('hidden', user.role === 'collector');
 
   // Biometry capability
   const bioSupported = await isBiometrySupported();
