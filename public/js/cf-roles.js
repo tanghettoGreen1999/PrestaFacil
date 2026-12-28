@@ -73,6 +73,7 @@ let adminLocationsCache = [];
 let supActiveTab = 'empresas';
 let supCompaniesCache = [];
 let supAdminsCache = [];
+let supSuperadminsCache = [];
 let supAdminFilterCompanyId = 'todos';
 
 function esc(str) {
@@ -160,7 +161,10 @@ function injectRoleStyles() {
   st.id = 'cfRolesCustomCss';
   st.textContent = `
     body.role-admin-mode #mainAppHeader,
-    body.role-admin-mode main,
+    body.role-admin-mode #tab-inicio,
+    body.role-admin-mode #tab-clientes,
+    body.role-admin-mode #tab-prestamos,
+    body.role-admin-mode #tab-mapa,
     body.role-admin-mode #bottomGlassDock,
     body.role-admin-mode #fabSpeedDial {
       display: none !important;
@@ -332,28 +336,6 @@ function injectOverlaysHtml() {
           <button type="submit" id="cfLoginSubmitBtn"
             class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm py-3 rounded-full shadow-md transition">
             Iniciar Sesión
-          </button>
-        </form>
-
-        <div class="text-center pt-1">
-          <button type="button" id="btnToggleBootstrapForm" class="text-[11px] font-semibold text-slate-400 hover:text-emerald-500 transition">
-            ¿Primera instalación? Configurar Superadmin
-          </button>
-        </div>
-
-        <form id="cfBootstrapForm" class="hidden space-y-2.5 pt-3 border-t border-slate-200 dark:border-white/10">
-          <p class="text-[11px] font-bold text-amber-600 dark:text-amber-400">Configuración inicial (requiere BOOTSTRAP_SECRET)</p>
-          <input id="cfBootSecret" type="password" required placeholder="BOOTSTRAP_SECRET"
-            class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
-          <input id="cfBootName" type="text" required placeholder="Nombre completo"
-            class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
-          <input id="cfBootUser" type="text" required placeholder="Usuario superadmin"
-            class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
-          <input id="cfBootPass" type="password" required minlength="8" placeholder="Contraseña (mín. 8 caracteres)"
-            class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
-          <button type="submit" id="cfBootSubmitBtn"
-            class="w-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-xs py-2.5 rounded-full">
-            Crear Superadmin Inicial
           </button>
         </form>
       </div>
@@ -863,9 +845,10 @@ function injectOverlaysHtml() {
         <div id="supHealthGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
 
         <!-- Superadmin Navigation Tabs -->
-        <div class="flex items-center gap-2">
-          <button type="button" data-sup-tab="empresas" class="sup-tab-btn px-4 py-2 rounded-full text-xs font-bold bg-emerald-600 text-white">Empresas</button>
-          <button type="button" data-sup-tab="admins" class="sup-tab-btn px-4 py-2 rounded-full text-xs font-bold bg-white dark:bg-[#121214] border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300">Administradores</button>
+        <div class="flex items-center gap-2 overflow-x-auto no-scrollbar">
+          <button type="button" data-sup-tab="empresas" class="sup-tab-btn px-4 py-2 rounded-full text-xs font-bold bg-emerald-600 text-white shrink-0">Empresas</button>
+          <button type="button" data-sup-tab="admins" class="sup-tab-btn px-4 py-2 rounded-full text-xs font-bold bg-white dark:bg-[#121214] border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 shrink-0">Administradores</button>
+          <button type="button" data-sup-tab="superadmins" class="sup-tab-btn px-4 py-2 rounded-full text-xs font-bold bg-white dark:bg-[#121214] border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 shrink-0">Superadmins</button>
         </div>
 
         <!-- SUPERADMIN TAB: EMPRESAS -->
@@ -957,6 +940,37 @@ function injectOverlaysHtml() {
             </select>
           </div>
           <div id="supAdminsList" class="space-y-2.5"></div>
+        </div>
+
+        <!-- SUPERADMIN TAB: SUPERADMINS (SOLO ACCESIBLE ESTANDO AUTENTICADO) -->
+        <div id="supPanel-superadmins" class="hidden space-y-4">
+          <form id="supNewSuperadminForm" class="bg-white dark:bg-[#121214] p-4 rounded-3xl border border-slate-200/80 dark:border-white/10 space-y-3">
+            <div>
+              <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">Agregar otro Superadmin</h3>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">Solo un Superadmin conectado puede crear o editar cuentas globales.</p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div class="space-y-1">
+                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nombre completo</label>
+                <input id="supNewSupFullName" type="text" required placeholder="Ej: Socio Principal"
+                  class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
+              </div>
+              <div class="space-y-1">
+                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Usuario</label>
+                <input id="supNewSupUsername" type="text" required placeholder="Ej: super_socio"
+                  class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
+              </div>
+              <div class="space-y-1">
+                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Contraseña (mín. 8)</label>
+                <input id="supNewSupPassword" type="password" required minlength="8" placeholder="••••••••"
+                  class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
+              </div>
+            </div>
+            <button type="submit" id="btnSupCreateSuperadmin" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-full text-xs">
+              Crear Superadmin
+            </button>
+          </form>
+          <div id="supSuperadminsList" class="space-y-2.5"></div>
         </div>
       </div>
     </div>
@@ -2504,6 +2518,51 @@ function closeCfEditSheet() {
   unlockBodySafe();
 }
 
+function generateQuickPassword(len = 8) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const arr = new Uint32Array(len);
+  crypto.getRandomValues(arr);
+  return Array.from(arr, (n) => chars[n % chars.length]).join('');
+}
+
+function showCredentialsShareSheet(roleLabel, fullName, username, password) {
+  const text = `Prestafácil — Credenciales (${roleLabel})\nNombre: ${fullName}\nUsuario: ${username}\nContraseña: ${password}\nAcceso: ${window.location.origin}`;
+  openCfEditSheet(
+    'Credenciales Listas',
+    `
+      <div class="space-y-3.5">
+        <div class="rounded-2xl bg-emerald-500/10 border border-emerald-500/25 p-3.5 space-y-1.5">
+          <p class="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Contraseña cifrada en servidor (PBKDF2). Cópiala o envíala ahora:</p>
+          <p class="text-xs text-slate-700 dark:text-slate-200"><b>Nombre:</b> ${esc(fullName)}</p>
+          <p class="text-xs text-slate-700 dark:text-slate-200"><b>Usuario:</b> <code class="font-bold">${esc(username)}</code></p>
+          <p class="text-xs text-slate-700 dark:text-slate-200"><b>Contraseña:</b> <code class="font-black text-emerald-700 dark:text-emerald-300 text-sm">${esc(password)}</code></p>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" id="btnCopyNewCreds" class="py-2.5 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-xs flex items-center justify-center gap-1.5">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copiar
+          </button>
+          <a href="https://wa.me/?text=${encodeURIComponent(text)}" target="_blank" rel="noopener"
+            class="py-2.5 rounded-full bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1.5">
+            <i data-lucide="send" class="w-3.5 h-3.5"></i> WhatsApp
+          </a>
+        </div>
+        <button type="button" id="btnDoneNewCreds" class="w-full py-2 text-xs font-bold text-slate-500 dark:text-slate-400">Listo</button>
+      </div>
+    `,
+    (body, close) => {
+      body.querySelector('#btnCopyNewCreds')?.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          toast('Credenciales copiadas al portapapeles.');
+        } catch {
+          toast('No se pudo copiar automáticamente.', 'info');
+        }
+      });
+      body.querySelector('#btnDoneNewCreds')?.addEventListener('click', close);
+    }
+  );
+}
+
 window.openEditCollectorSheet = function (collectorId) {
   const c = adminCollectorsCache.find((x) => x.id === collectorId) || activeAdminDetailData?.detail?.collector;
   if (!c) return toast('No se encontró la información del cobrador.', 'error');
@@ -2521,12 +2580,22 @@ window.openEditCollectorSheet = function (collectorId) {
           <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Usuario de acceso (@username)</label>
           <input id="edColUsername" type="text" required value="${esc(c.username)}"
             class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
-          <p class="text-[10px] text-slate-400">Cambiar el usuario cierra su sesión activa para iniciar con el nuevo.</p>
+          <p class="text-[10px] text-slate-400">Seguro: sus clientes, pagos y fotos permanecen intactos (solo vuelve a iniciar sesión).</p>
         </div>
         <div class="space-y-1">
-          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nueva contraseña (dejar vacío para no cambiar)</label>
-          <input id="edColNewPass" type="password" minlength="6" placeholder="Mín. 6 caracteres"
-            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
+          <div class="flex items-center justify-between">
+            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nueva contraseña (opcional)</label>
+            <button type="button" id="btnGenColPass" class="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">Generar clave</button>
+          </div>
+          <div class="relative">
+            <input id="edColNewPass" type="password" minlength="6" placeholder="Protegida con PBKDF2 · escribe nueva clave"
+              class="w-full pl-3.5 pr-11 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
+            <button type="button" id="btnToggleColPassEye" aria-label="Ver contraseña"
+              class="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 dark:text-slate-300">
+              <i data-lucide="eye" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <p class="text-[10px] text-slate-400">Por seguridad bancaria no se muestra la clave anterior; al asignar una nueva podrás copiarla o enviarla por WhatsApp.</p>
         </div>
         <div class="space-y-1">
           <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Estado de cuenta</label>
@@ -2545,14 +2614,25 @@ window.openEditCollectorSheet = function (collectorId) {
       </form>
     `,
     (body, close) => {
+      const pwInput = body.querySelector('#edColNewPass');
+      body.querySelector('#btnToggleColPassEye')?.addEventListener('click', () => {
+        pwInput.type = pwInput.type === 'password' ? 'text' : 'password';
+      });
+      body.querySelector('#btnGenColPass')?.addEventListener('click', () => {
+        pwInput.value = generateQuickPassword(8);
+        pwInput.type = 'text';
+      });
+
       body.querySelector('#editCollectorSheetForm').addEventListener('submit', async (e) => {
         e.preventDefault();
+        const fullName = body.querySelector('#edColFullName').value.trim();
+        const username = body.querySelector('#edColUsername').value.trim();
         const payload = {
-          fullName: body.querySelector('#edColFullName').value.trim(),
-          username: body.querySelector('#edColUsername').value.trim(),
+          fullName,
+          username,
           status: body.querySelector('#edColStatus').value,
         };
-        const pw = body.querySelector('#edColNewPass').value;
+        const pw = pwInput.value;
         if (pw) payload.newPassword = pw;
         if (body.querySelector('#edColResetPin').checked) payload.resetPin = true;
 
@@ -2565,6 +2645,9 @@ window.openEditCollectorSheet = function (collectorId) {
             await openAdminCollectorDetail(c.id);
           }
           renderAdminCarteraList();
+          if (pw) {
+            showCredentialsShareSheet('Cobrador', fullName, username, pw);
+          }
         } catch (err) {
           toast(err.message || 'No se pudo actualizar el cobrador.', 'error');
         }
@@ -2638,10 +2721,10 @@ function switchSuperadminTab(tab) {
   document.querySelectorAll('.sup-tab-btn').forEach((b) => {
     const active = b.dataset.supTab === tab;
     b.className = active
-      ? 'sup-tab-btn px-4 py-2 rounded-full text-xs font-bold bg-emerald-600 text-white'
-      : 'sup-tab-btn px-4 py-2 rounded-full text-xs font-bold bg-white dark:bg-[#121214] border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300';
+      ? 'sup-tab-btn px-4 py-2 rounded-full text-xs font-bold bg-emerald-600 text-white shrink-0'
+      : 'sup-tab-btn px-4 py-2 rounded-full text-xs font-bold bg-white dark:bg-[#121214] border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 shrink-0';
   });
-  ['empresas', 'admins'].forEach((t) => {
+  ['empresas', 'admins', 'superadmins'].forEach((t) => {
     const el = document.getElementById('supPanel-' + t);
     if (!el) return;
     el.classList.toggle('hidden', t !== tab);
@@ -2655,13 +2738,15 @@ function switchSuperadminTab(tab) {
 
 async function refreshSuperadminData() {
   try {
-    const [cmpRes, healthRes, admRes] = await Promise.all([
+    const [cmpRes, healthRes, admRes, supRes] = await Promise.all([
       cfRequest('/api/super/companies'),
       cfRequest('/api/super/health'),
       cfRequest('/api/super/admins'),
+      cfRequest('/api/super/superadmins'),
     ]);
     supCompaniesCache = cmpRes.companies || [];
     supAdminsCache = admRes.admins || [];
+    supSuperadminsCache = supRes.superadmins || [];
 
     const st = healthRes.stats || {};
     const hg = document.getElementById('supHealthGrid');
@@ -2697,11 +2782,124 @@ async function refreshSuperadminData() {
 
     renderSuperCompaniesList();
     renderSuperAdminsList();
+    renderSuperSuperadminsList();
     icons();
   } catch (err) {
     toast(err.message || 'Error cargando panel superadmin', 'error');
   }
 }
+
+function renderSuperSuperadminsList() {
+  const listEl = document.getElementById('supSuperadminsList');
+  if (!listEl) return;
+  listEl.innerHTML = supSuperadminsCache.length
+    ? supSuperadminsCache
+        .map(
+          (s) => `
+        <div class="bg-white dark:bg-[#121214] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2.5">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <p class="font-extrabold text-sm text-slate-900 dark:text-white truncate">${esc(s.full_name)}</p>
+              ${s.is_self ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">Tú</span>' : ''}
+              ${pinBadgeHtml(s.pin_status)}
+              ${s.status !== 'active' ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600">Desactivado</span>' : ''}
+            </div>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">@${esc(s.username)} · Superadmin Global</p>
+          </div>
+          <button type="button" onclick="window.openEditSuperadminSheet('${esc(s.id)}')"
+            class="px-3.5 py-2 rounded-full bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100 font-bold text-xs shrink-0 flex items-center gap-1">
+            <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Editar
+          </button>
+        </div>`
+        )
+        .join('')
+    : '<p class="text-center text-xs text-slate-400 py-4">No hay otros superadmins registrados.</p>';
+  icons();
+}
+
+window.openEditSuperadminSheet = function (supId) {
+  const sup = supSuperadminsCache.find((x) => x.id === supId);
+  if (!sup) return;
+  openCfEditSheet(
+    'Editar Superadmin',
+    `
+      <form id="editSuperadminForm" class="space-y-3">
+        <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nombre completo</label>
+          <input id="edSupFullName" type="text" required value="${esc(sup.full_name)}"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
+        </div>
+        <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Usuario (@username)</label>
+          <input id="edSupUsername" type="text" required value="${esc(sup.username)}"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
+        </div>
+        <div class="space-y-1">
+          <div class="flex items-center justify-between">
+            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nueva contraseña (mín. 8, opcional)</label>
+            <button type="button" id="btnGenSupPass" class="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">Generar clave</button>
+          </div>
+          <div class="relative">
+            <input id="edSupPassword" type="password" minlength="8" placeholder="Dejar vacío para conservar actual"
+              class="w-full pl-3.5 pr-11 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
+            <button type="button" id="btnToggleSupPassEye" class="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-500">
+              <i data-lucide="eye" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+        ${
+          sup.is_self
+            ? ''
+            : `<div class="space-y-1">
+                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Estado</label>
+                <select id="edSupStatus" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white">
+                  <option value="active" ${sup.status === 'active' ? 'selected' : ''}>Activo</option>
+                  <option value="disabled" ${sup.status !== 'active' ? 'selected' : ''}>Desactivado</option>
+                </select>
+              </div>`
+        }
+        <label class="flex items-center gap-2 pt-1 text-xs font-semibold text-amber-700 dark:text-amber-300 cursor-pointer">
+          <input id="edSupResetPin" type="checkbox" class="w-4 h-4 accent-amber-500 rounded" />
+          <span>Resetear PIN de 4 dígitos al guardar</span>
+        </label>
+        <button type="submit" class="w-full py-3 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs">
+          Guardar cambios de Superadmin
+        </button>
+      </form>
+    `,
+    (body, close) => {
+      const pwInput = body.querySelector('#edSupPassword');
+      body.querySelector('#btnToggleSupPassEye')?.addEventListener('click', () => {
+        pwInput.type = pwInput.type === 'password' ? 'text' : 'password';
+      });
+      body.querySelector('#btnGenSupPass')?.addEventListener('click', () => {
+        pwInput.value = generateQuickPassword(10);
+        pwInput.type = 'text';
+      });
+      body.querySelector('#editSuperadminForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fullName = body.querySelector('#edSupFullName').value.trim();
+        const username = body.querySelector('#edSupUsername').value.trim();
+        const payload = { fullName, username };
+        const stEl = body.querySelector('#edSupStatus');
+        if (stEl) payload.status = stEl.value;
+        const pw = pwInput.value;
+        if (pw) payload.newPassword = pw;
+        if (body.querySelector('#edSupResetPin').checked) payload.resetPin = true;
+
+        try {
+          await cfRequest(`/api/super/superadmins/${encodeURIComponent(sup.id)}`, { method: 'PATCH', body: payload });
+          toast('Superadmin actualizado correctamente.');
+          close();
+          refreshSuperadminData();
+          if (pw) showCredentialsShareSheet('Superadmin', fullName, username, pw);
+        } catch (err) {
+          toast(err.message || 'Error actualizando superadmin.', 'error');
+        }
+      });
+    }
+  );
+};
 
 function renderSuperCompaniesList() {
   const listEl = document.getElementById('supCompaniesList');
@@ -2886,9 +3084,17 @@ window.openEditAdminSheet = function (adminId) {
           </select>
         </div>
         <div class="space-y-1">
-          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nueva contraseña (opcional)</label>
-          <input id="edAdmPassword" type="password" minlength="6" placeholder="Dejar vacío para conservar actual"
-            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
+          <div class="flex items-center justify-between">
+            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nueva contraseña (opcional)</label>
+            <button type="button" id="btnGenAdmPass" class="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">Generar clave</button>
+          </div>
+          <div class="relative">
+            <input id="edAdmPassword" type="password" minlength="6" placeholder="Dejar vacío para conservar actual"
+              class="w-full pl-3.5 pr-11 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
+            <button type="button" id="btnToggleAdmPassEye" class="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-500">
+              <i data-lucide="eye" class="w-4 h-4"></i>
+            </button>
+          </div>
         </div>
         <div class="space-y-1">
           <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Estado</label>
@@ -2907,15 +3113,25 @@ window.openEditAdminSheet = function (adminId) {
       </form>
     `,
     (body, close) => {
+      const pwInput = body.querySelector('#edAdmPassword');
+      body.querySelector('#btnToggleAdmPassEye')?.addEventListener('click', () => {
+        pwInput.type = pwInput.type === 'password' ? 'text' : 'password';
+      });
+      body.querySelector('#btnGenAdmPass')?.addEventListener('click', () => {
+        pwInput.value = generateQuickPassword(8);
+        pwInput.type = 'text';
+      });
       body.querySelector('#editAdminForm').addEventListener('submit', async (e) => {
         e.preventDefault();
+        const fullName = body.querySelector('#edAdmFullName').value.trim();
+        const username = body.querySelector('#edAdmUsername').value.trim();
         const payload = {
-          fullName: body.querySelector('#edAdmFullName').value.trim(),
-          username: body.querySelector('#edAdmUsername').value.trim(),
+          fullName,
+          username,
           companyId: body.querySelector('#edAdmCompany').value,
           status: body.querySelector('#edAdmStatus').value,
         };
-        const pw = body.querySelector('#edAdmPassword').value;
+        const pw = pwInput.value;
         if (pw) payload.newPassword = pw;
         if (body.querySelector('#edAdmResetPin').checked) payload.resetPin = true;
 
@@ -2924,6 +3140,7 @@ window.openEditAdminSheet = function (adminId) {
           toast('Administrador actualizado correctamente.');
           close();
           refreshSuperadminData();
+          if (pw) showCredentialsShareSheet('Administrador', fullName, username, pw);
         } catch (err) {
           toast(err.message || 'Error actualizando administrador.', 'error');
         }
@@ -2958,34 +3175,6 @@ function bindOverlayEvents() {
     } finally {
       btn.disabled = false;
       btn.textContent = 'Iniciar Sesión';
-    }
-  });
-
-  document.getElementById('btnToggleBootstrapForm')?.addEventListener('click', () => {
-    document.getElementById('cfBootstrapForm')?.classList.toggle('hidden');
-  });
-
-  document.getElementById('cfBootstrapForm')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btn = document.getElementById('cfBootSubmitBtn');
-    btn.disabled = true;
-    try {
-      await cfRequest('/api/auth/bootstrap', {
-        method: 'POST',
-        body: {
-          secret: document.getElementById('cfBootSecret').value,
-          fullName: document.getElementById('cfBootName').value.trim(),
-          username: document.getElementById('cfBootUser').value.trim(),
-          password: document.getElementById('cfBootPass').value,
-        },
-      });
-      toast('Superadmin creado. Ahora inicia sesión.');
-      document.getElementById('cfBootstrapForm')?.classList.add('hidden');
-      document.getElementById('cfLoginUser').value = document.getElementById('cfBootUser').value.trim();
-    } catch (err) {
-      toast(err.message || 'Error en bootstrap', 'error');
-    } finally {
-      btn.disabled = false;
     }
   });
 
@@ -3137,10 +3326,17 @@ function bindOverlayEvents() {
   });
 
   document.getElementById('btnAdmOpenSettings')?.addEventListener('click', () => {
+    const nubeSec = document.getElementById('tab-nube');
+    if (nubeSec) {
+      nubeSec.classList.remove('hidden', 'activity-closing');
+      void nubeSec.offsetWidth;
+      nubeSec.classList.add('activity-opening');
+    }
+    refreshSecuritySettingsUI();
     if (typeof window.openActivitySettings === 'function') {
-      if (typeof window.switchTab === 'function') window.switchTab('nube', false);
       window.openActivitySettings();
     }
+    icons();
   });
 
   document.getElementById('btnAdmRefreshAll')?.addEventListener('click', async () => {
@@ -3274,18 +3470,18 @@ function bindOverlayEvents() {
     const btn = document.getElementById('btnCreateCollectorSubmit');
     btn.disabled = true;
     try {
+      const fullName = document.getElementById('newColFullName').value.trim();
+      const username = document.getElementById('newColUsername').value.trim();
+      const password = document.getElementById('newColPassword').value;
       await cfRequest('/api/admin/collectors', {
         method: 'POST',
-        body: {
-          fullName: document.getElementById('newColFullName').value.trim(),
-          username: document.getElementById('newColUsername').value.trim(),
-          password: document.getElementById('newColPassword').value,
-        },
+        body: { fullName, username, password },
       });
       e.target.reset();
       document.getElementById('adminNewCollectorForm')?.classList.add('hidden');
       toast('Cobrador creado correctamente.');
       loadAdminCollectorsList();
+      showCredentialsShareSheet('Cobrador', fullName, username, password);
     } catch (err) {
       toast(err.message, 'error');
     } finally {
@@ -3400,18 +3596,45 @@ function bindOverlayEvents() {
     const btn = document.getElementById('btnSupCreateAdmin');
     btn.disabled = true;
     try {
+      const fullName = document.getElementById('supNewAdmFullName').value.trim();
+      const username = document.getElementById('supNewAdmUsername').value.trim();
+      const password = document.getElementById('supNewAdmPassword').value;
       await cfRequest('/api/super/admins', {
         method: 'POST',
         body: {
           companyId: document.getElementById('supNewAdmCompany').value,
-          fullName: document.getElementById('supNewAdmFullName').value.trim(),
-          username: document.getElementById('supNewAdmUsername').value.trim(),
-          password: document.getElementById('supNewAdmPassword').value,
+          fullName,
+          username,
+          password,
         },
       });
       e.target.reset();
       toast('Administrador creado correctamente.');
       refreshSuperadminData();
+      showCredentialsShareSheet('Administrador', fullName, username, password);
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('supNewSuperadminForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('btnSupCreateSuperadmin');
+    btn.disabled = true;
+    try {
+      const fullName = document.getElementById('supNewSupFullName').value.trim();
+      const username = document.getElementById('supNewSupUsername').value.trim();
+      const password = document.getElementById('supNewSupPassword').value;
+      await cfRequest('/api/super/superadmins', {
+        method: 'POST',
+        body: { fullName, username, password },
+      });
+      e.target.reset();
+      toast('Nuevo Superadmin creado correctamente.');
+      refreshSuperadminData();
+      showCredentialsShareSheet('Superadmin', fullName, username, password);
     } catch (err) {
       toast(err.message, 'error');
     } finally {

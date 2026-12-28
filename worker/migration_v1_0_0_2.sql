@@ -1,7 +1,3 @@
--- Prestafácil SaaS v1.0.0.2 Migration
--- Historial adaptativo de recorridos GPS por cobrador (retención 15 días, aislamiento multi-tenant)
--- Seguro de ejecutar múltiples veces (idempotente).
-
 CREATE TABLE IF NOT EXISTS collector_location_history (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   company_id TEXT NOT NULL,
