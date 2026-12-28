@@ -347,5 +347,125 @@ export async function handleSuperRoutes(path, method, request, env, session) {
     return json({ ok: true });
   }
 
+  // GET /api/super/superadmins — List all superadmin accounts
+  if (path === '/api/super/superadmins' && method === 'GET') {
+    const now = Date.now();
+    const rows = await env.DB.prepare(
+      `SELECT id, username, full_name, status, created_at, pin_hash, pin_attempts, pin_locked_until
+       FROM users
+       WHERE role = 'superadmin'
+       ORDER BY created_at ASC`
+    ).all();
+    const superadmins = (rows.results || []).map((r) => ({
+      id: r.id,
+      username: r.username,
+      full_name: r.full_name,
+      status: r.status,
+      created_at: r.created_at,
+      is_self: r.id === session.user_id,
+      pin_status: computePinStatus(r, now),
+    }));
+    return json({ ok: true, superadmins });
+  }
+
+  // POST /api/super/superadmins — Create another superadmin from inside authenticated superadmin panel
+  if (path === '/api/super/superadmins' && method === 'POST') {
+    const body = await readJson(request);
+    const username = validateUsername(body.username);
+    const password = String(body.password || '');
+    const fullName = cleanText(body.fullName, 80);
+
+    if (!username || !fullName || password.length < 8) {
+      return badRequest('Nombre completo, usuario válido y contraseña (mín. 8 caracteres) requeridos.');
+    }
+    if (await env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(username).first()) {
+      return badRequest('Ese usuario ya existe.');
+    }
+
+    const id = makeId('usr');
+    await env.DB.prepare(
+      `INSERT INTO users (id, company_id, username, password_hash, full_name, role, status, created_by, created_at)
+       VALUES (?, NULL, ?, ?, ?, 'superadmin', 'active', ?, ?)`
+    )
+      .bind(id, username, await hashPassword(password), fullName, session.user_id, Date.now())
+      .run();
+    await logAudit(env, null, session.user_id, 'CREAR_SUPERADMIN', `Nuevo superadmin @${username}`);
+    return json({ ok: true, id }, 201);
+  }
+
+  // PATCH /api/super/superadmins/:id — Edit superadmin (fullName, username, newPassword, status, resetPin)
+  const supMatch = path.match(/^\/api\/super\/superadmins\/([^/]+)$/);
+  if (supMatch && method === 'PATCH') {
+    const targetId = supMatch[1];
+    const target = await env.DB.prepare(`SELECT * FROM users WHERE id = ? AND role = 'superadmin'`).bind(targetId).first();
+    if (!target) return notFound('Superadmin no encontrado.');
+
+    const body = await readJson(request);
+    const stmts = [];
+    const actions = [];
+    let revokeSessions = false;
+
+    if (body.fullName !== undefined) {
+      const fn = cleanText(body.fullName, 80);
+      if (!fn) return badRequest('El nombre no puede quedar vacío.');
+      if (fn !== target.full_name) {
+        stmts.push(env.DB.prepare(`UPDATE users SET full_name = ? WHERE id = ? AND role = 'superadmin'`).bind(fn, targetId));
+        actions.push(`nombre=${fn}`);
+      }
+    }
+
+    if (body.username !== undefined) {
+      const nextUser = validateUsername(body.username);
+      if (!nextUser) return badRequest('Usuario inválido.');
+      if (nextUser !== target.username) {
+        const dup = await env.DB.prepare('SELECT id FROM users WHERE username = ? AND id != ?').bind(nextUser, targetId).first();
+        if (dup) return badRequest('Ese nombre de usuario ya está en uso.');
+        stmts.push(env.DB.prepare(`UPDATE users SET username = ? WHERE id = ? AND role = 'superadmin'`).bind(nextUser, targetId));
+        if (targetId !== session.user_id) revokeSessions = true;
+        actions.push(`usuario=@${target.username}->@${nextUser}`);
+      }
+    }
+
+    if (body.newPassword !== undefined && String(body.newPassword).length > 0) {
+      const np = String(body.newPassword);
+      if (np.length < 8) return badRequest('La clave de Superadmin debe tener mínimo 8 caracteres.');
+      stmts.push(
+        env.DB.prepare(`UPDATE users SET password_hash = ? WHERE id = ? AND role = 'superadmin'`).bind(await hashPassword(np), targetId)
+      );
+      if (targetId !== session.user_id) revokeSessions = true;
+      actions.push('clave actualizada');
+    }
+
+    if (body.status !== undefined) {
+      const nextStatus = body.status === 'disabled' ? 'disabled' : 'active';
+      if (targetId === session.user_id && nextStatus === 'disabled') {
+        return badRequest('No puedes desactivar tu propia cuenta de Superadmin.');
+      }
+      if (nextStatus !== target.status) {
+        stmts.push(env.DB.prepare(`UPDATE users SET status = ? WHERE id = ? AND role = 'superadmin'`).bind(nextStatus, targetId));
+        if (nextStatus === 'disabled') revokeSessions = true;
+        actions.push(`estado=${nextStatus}`);
+      }
+    }
+
+    if (body.resetPin === true) {
+      stmts.push(
+        env.DB.prepare(
+          `UPDATE users SET pin_hash = NULL, pin_attempts = 0, pin_locked_until = NULL, pin_updated_at = NULL
+           WHERE id = ? AND role = 'superadmin'`
+        ).bind(targetId)
+      );
+      actions.push('PIN reseteado');
+    }
+
+    if (!stmts.length) return badRequest('Nada que actualizar.');
+    if (revokeSessions) {
+      stmts.push(env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(targetId));
+    }
+    await env.DB.batch(stmts);
+    await logAudit(env, null, session.user_id, 'EDITAR_SUPERADMIN', `@${target.username}: ${actions.join(', ')}`);
+    return json({ ok: true });
+  }
+
   return notFound('Ruta superadmin no encontrada');
 }
