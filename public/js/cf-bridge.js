@@ -393,21 +393,56 @@ export async function pushCloudMutation(op, colName, id, item, mutationId = null
   return { ok: true };
 }
 
-/* ==================== AUTOMATIC COLLECTOR GPS HEARTBEAT (EVERY 45s) ==================== */
+/* ==================== ADAPTIVE COLLECTOR GPS HEARTBEAT (30s / >25m) ==================== */
 
-export async function sendGpsPingNow(coords = null) {
+let gpsLastCoords = null;
+let gpsVisibilityBound = false;
+let gpsLatestGetter = null;
+
+function haversineMeters(lat1, lng1, lat2, lng2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function getLocalYmd() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export async function sendGpsPingNow(coords = null, force = false) {
   const user = getStoredUser();
   if (!user || user.role !== 'collector' || !getToken() || !navigator.onLine) return false;
 
   const postPos = async (lat, lng, accuracy = null) => {
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+    const now = Date.now();
+    // Adaptive filter: skip redundant pings when stationary (<25m) unless >=90s passed or forced
+    if (!force && gpsLastCoords && now - gpsLastSentTs < 90000) {
+      const dist = haversineMeters(gpsLastCoords[0], gpsLastCoords[1], lat, lng);
+      if (dist < 25) return false;
+    }
     try {
       await cfRequest('/api/app/location', {
         method: 'POST',
-        body: { lat, lng, accuracy: Number.isFinite(accuracy) ? Math.round(accuracy) : null },
+        body: {
+          lat,
+          lng,
+          accuracy: Number.isFinite(accuracy) ? Math.round(accuracy) : null,
+          localDate: getLocalYmd(),
+          forceHistory: force,
+        },
         skipAuthRedirect: true,
       });
-      gpsLastSentTs = Date.now();
+      gpsLastSentTs = now;
+      gpsLastCoords = [lat, lng];
       return true;
     } catch {
       return false;
@@ -435,17 +470,27 @@ export function startCollectorGpsHeartbeat(getLatestCoordsFn = null) {
   stopCollectorGpsHeartbeat();
   const user = getStoredUser();
   if (!user || user.role !== 'collector') return;
+  gpsLatestGetter = getLatestCoordsFn;
 
-  const tick = async () => {
+  const tick = async (force = false) => {
     if (document.visibilityState === 'hidden') return;
-    if (Date.now() - gpsLastSentTs < 28000) return;
-    const latest = typeof getLatestCoordsFn === 'function' ? getLatestCoordsFn() : null;
-    await sendGpsPingNow(latest);
+    if (!force && Date.now() - gpsLastSentTs < 26000) return;
+    const latest = typeof gpsLatestGetter === 'function' ? gpsLatestGetter() : null;
+    await sendGpsPingNow(latest, force);
   };
 
-  // Immediate first ping after 3s, then every 45 seconds while app is open
-  setTimeout(tick, 3000);
-  gpsHeartbeatTimer = setInterval(tick, 45000);
+  if (!gpsVisibilityBound) {
+    gpsVisibilityBound = true;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && getStoredUser()?.role === 'collector' && getToken()) {
+        if (Date.now() - gpsLastSentTs >= 25000) tick(false);
+      }
+    });
+  }
+
+  // Immediate first ping after 2.5s, then adaptive check every 30s while app is open
+  setTimeout(() => tick(true), 2500);
+  gpsHeartbeatTimer = setInterval(() => tick(false), 30000);
 }
 
 export function stopCollectorGpsHeartbeat() {
@@ -453,6 +498,7 @@ export function stopCollectorGpsHeartbeat() {
     clearInterval(gpsHeartbeatTimer);
     gpsHeartbeatTimer = null;
   }
+  gpsLastCoords = null;
 }
 
 /* ==================== PIN LOCK & OPTIONAL WEBAUTHN BIOMETRY HELPERS ==================== */

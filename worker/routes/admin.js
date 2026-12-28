@@ -320,6 +320,110 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     return json({ ok: true, serverTime: now, locations });
   }
 
+  // GET /api/admin/locations/history?collectorId=&date=YYYY-MM-DD&from=HH:MM&to=HH:MM
+  if (path === '/api/admin/locations/history' && method === 'GET') {
+    const url = new URL(request.url);
+    const collectorId = cleanText(url.searchParams.get('collectorId') || '', 64);
+    const dateParam = url.searchParams.get('date') || today;
+    const targetDate = isValidDateStr(dateParam) ? dateParam : today;
+    const fromTime = /^\d{2}:\d{2}$/.test(url.searchParams.get('from') || '') ? url.searchParams.get('from') : '00:00';
+    const toTime = /^\d{2}:\d{2}$/.test(url.searchParams.get('to') || '') ? url.searchParams.get('to') : '23:59';
+
+    if (!collectorId) return badRequest('Selecciona un cobrador para ver su recorrido.');
+
+    const collector = await env.DB.prepare(
+      `SELECT id, full_name, username, status FROM users WHERE id = ? AND company_id = ? AND role = 'collector'`
+    )
+      .bind(collectorId, companyId)
+      .first();
+    if (!collector) return notFound('Cobrador no encontrado en tu empresa.');
+
+    // Compute Peru (UTC-5) epoch range for the requested date and time window
+    const startEpoch = Date.parse(`${targetDate}T${fromTime}:00-05:00`);
+    const endEpoch = Date.parse(`${targetDate}T${toTime}:59-05:00`);
+
+    let rawPoints = [];
+    try {
+      const ptsRes = await env.DB.prepare(
+        `SELECT lat, lng, accuracy, recorded_at
+         FROM collector_location_history
+         WHERE company_id = ? AND user_id = ? AND recorded_date = ?
+           AND recorded_at >= ? AND recorded_at <= ?
+         ORDER BY recorded_at ASC
+         LIMIT 500`
+      )
+        .bind(companyId, collectorId, targetDate, startEpoch, endEpoch)
+        .all();
+      rawPoints = ptsRes.results || [];
+    } catch {
+      rawPoints = [];
+    }
+
+    const fmtPeruTime = (ts) => {
+      const d = new Date(Number(ts) - 5 * 3600 * 1000);
+      const hh = String(d.getUTCHours()).padStart(2, '0');
+      const mm = String(d.getUTCMinutes()).padStart(2, '0');
+      return `${hh}:${mm}`;
+    };
+
+    const points = rawPoints.map((p) => ({
+      lat: Number(p.lat),
+      lng: Number(p.lng),
+      accuracy: p.accuracy !== null && p.accuracy !== undefined ? Number(p.accuracy) : null,
+      recorded_at: Number(p.recorded_at),
+      time: fmtPeruTime(p.recorded_at),
+    }));
+
+    // Also compute total distance walked/driven (meters)
+    let totalMeters = 0;
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1];
+      const b = points[i];
+      const dLat = toRad(b.lat - a.lat);
+      const dLng = toRad(b.lng - a.lng);
+      const h =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+      totalMeters += 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+    }
+
+    // Payment stops made by this collector on that day inside the time window
+    const payRes = await env.DB.prepare(
+      `SELECT p.id, p.amount, p.method, p.paid_time, p.created_at,
+              c.id AS client_id, c.first_name, c.last_name, c.lat, c.lng
+       FROM payments p
+       LEFT JOIN clients c ON c.id = p.client_id AND c.company_id = p.company_id
+       WHERE p.company_id = ? AND p.collector_id = ? AND p.paid_date = ?
+         AND p.paid_time >= ? AND p.paid_time <= ?
+       ORDER BY p.paid_time ASC, p.created_at ASC`
+    )
+      .bind(companyId, collectorId, targetDate, fromTime, `${toTime}:59`)
+      .all();
+
+    const stops = (payRes.results || []).map((r) => ({
+      id: r.id,
+      client_id: r.client_id,
+      client_name: [r.first_name, r.last_name].filter(Boolean).join(' ') || 'Cliente',
+      amount: Number(r.amount || 0),
+      method: r.method || 'Efectivo',
+      paid_time: r.paid_time || '',
+      lat: r.lat !== null && r.lat !== undefined ? Number(r.lat) : null,
+      lng: r.lng !== null && r.lng !== undefined ? Number(r.lng) : null,
+    }));
+
+    return json({
+      ok: true,
+      collector,
+      date: targetDate,
+      from: fromTime,
+      to: toTime,
+      totalKm: Number((totalMeters / 1000).toFixed(2)),
+      points,
+      stops,
+    });
+  }
+
   // GET /api/admin/collectors — Includes PIN status ONLY (never pin_hash!)
   if (path === '/api/admin/collectors' && method === 'GET') {
     const rows = await env.DB.prepare(
@@ -620,13 +724,40 @@ export async function handleAdminRoutes(path, method, request, env, session) {
 
     if (body.fullName !== undefined) {
       const fn = cleanText(body.fullName, 80);
-      if (fn) {
+      if (fn && fn !== target.full_name) {
         stmts.push(
           env.DB.prepare(`UPDATE users SET full_name = ? WHERE id = ? AND company_id = ? AND role = 'collector'`)
             .bind(fn, colId, companyId)
         );
         logParts.push(`nombre=${fn}`);
       }
+    }
+
+    if (body.username !== undefined) {
+      const nextUser = validateUsername(body.username);
+      if (!nextUser) {
+        return badRequest('Usuario inválido (usa 3–32 letras, números, puntos o guiones bajos).');
+      }
+      if (nextUser !== target.username) {
+        const dup = await env.DB.prepare('SELECT id FROM users WHERE username = ? AND id != ?').bind(nextUser, colId).first();
+        if (dup) return badRequest('Ese nombre de usuario ya está en uso.');
+        stmts.push(
+          env.DB.prepare(`UPDATE users SET username = ? WHERE id = ? AND company_id = ? AND role = 'collector'`)
+            .bind(nextUser, colId, companyId),
+          env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND company_id = ?').bind(colId, companyId)
+        );
+        logParts.push(`usuario=@${target.username}->@${nextUser}`);
+      }
+    }
+
+    if (body.resetPin === true) {
+      stmts.push(
+        env.DB.prepare(
+          `UPDATE users SET pin_hash = NULL, pin_attempts = 0, pin_locked_until = NULL, pin_updated_at = NULL
+           WHERE id = ? AND company_id = ? AND role = 'collector'`
+        ).bind(colId, companyId)
+      );
+      logParts.push('PIN reseteado');
     }
 
     if (!stmts.length) return badRequest('Sin cambios especificados.');

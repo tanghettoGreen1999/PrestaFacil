@@ -1,7 +1,8 @@
 /**
- * Prestafácil SaaS — Auth, 4-Digit PIN / Biometry Lock, Logout Confirmation,
- * Admin Live Map Pins ("Actualizar mapa"), Admin Empresa Hub + Ficha de Cobrador + Secure JSON Importer,
- * and Superadmin Dashboard — styled 100% with index_2.html's exact Liquid Glass & Tailwind classes.
+ * Prestafácil SaaS v1.0.0.2 — Auth, Interactive iOS 4-Digit PIN & Biometry Lock,
+ * Logout Confirmation, Superadmin Full CRUD (Companies & Admins),
+ * Dedicated Admin Empresa Interface (5-tab Liquid Glass Dock: Resumen, Equipo, Cartera, En Vivo, Gestión),
+ * Adaptive Live GPS Watch (15s on-demand) + Collector Route History Replay, and Ficha de Cobrador.
  */
 
 import {
@@ -25,13 +26,54 @@ import {
 
 let hostHooks = null;
 let inactivityTimer = null;
+
+// Unlock screen PIN state
 let pinBuffer = '';
 let pinSubmitting = false;
-let adminCollectorMarkers = [];
+
+// Interactive PIN Setup Keypad state (create / change / disable)
+let pinSetupState = {
+  mode: 'set', // 'set' | 'disable'
+  step: 'new', // 'current' | 'new' | 'confirm'
+  usePasswordFallback: false,
+  currentSecret: '',
+  firstPin: '',
+  buffer: '',
+  submitting: false,
+};
+
+// Admin Empresa UI state
+let adminActiveTab = 'resumen';
+let adminGestionSubTab = 'gastos';
+let adminTabCrossfadeTimer = null;
+let adminOverviewCache = null;
+let adminCollectorsCache = [];
+let adminCarteraCollectorFilter = 'todos';
+let adminCarteraStatusFilter = 'todos';
+let adminCarteraSearch = '';
+let pendingImportJson = null;
+
+// Admin Collector Detail modal state
 let activeAdminDetailId = null;
 let activeAdminDetailData = null;
 let activeAdminDetailFilter = 'todos';
-let pendingImportJson = null;
+
+// Admin Live Map & Route Trail state
+let adminMapInstance = null;
+let adminMapCurrentTheme = null;
+let adminCollectorMarkers = [];
+let adminTrailMarkers = [];
+let adminLiveTimer = null;
+let adminLiveEnabled = true;
+let adminMapMode = 'live'; // 'live' | 'history'
+let adminMapFilterCollectorId = 'todos';
+let adminLocationsCache = [];
+
+// Superadmin state
+let supActiveTab = 'empresas';
+let supCompaniesCache = [];
+let supAdminsCache = [];
+let supAdminFilterCompanyId = 'todos';
 
 function esc(str) {
   if (str === null || str === undefined) return '';
@@ -57,6 +99,17 @@ function icons() {
   }
 }
 
+function unlockBodySafe() {
+  if (typeof window.unlockBodyIfNoModals === 'function') {
+    window.unlockBodyIfNoModals();
+  }
+}
+
+function todayPeruYmd() {
+  const d = new Date(Date.now() - 5 * 3600 * 1000);
+  return d.toISOString().slice(0, 10);
+}
+
 function formatMinutesAgo(minutesAgo, updatedAt) {
   if (!updatedAt || minutesAgo === null || minutesAgo === undefined) return 'Sin señal GPS';
   if (minutesAgo < 1) return 'Hace <1 min';
@@ -77,15 +130,99 @@ function pinBadgeHtml(pinStatus) {
   return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-500/15 text-slate-600 dark:text-slate-300 border border-slate-500/20">Sin PIN</span>`;
 }
 
+function getInitials(name) {
+  return (
+    String(name || 'PF')
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((s) => s[0] || '')
+      .join('')
+      .toUpperCase() || 'PF'
+  );
+}
+
 /* ==================== INITIALIZE OVERLAYS & ACCOUNT SECURITY CARD ==================== */
 
 export function initRolesUI(hooks) {
   hostHooks = hooks;
+  injectRoleStyles();
   injectSecuritySettingsCard();
   injectOverlaysHtml();
   bindOverlayEvents();
   setupInactivityTracking();
   icons();
+}
+
+function injectRoleStyles() {
+  if (document.getElementById('cfRolesCustomCss')) return;
+  const st = document.createElement('style');
+  st.id = 'cfRolesCustomCss';
+  st.textContent = `
+    body.role-admin-mode #mainAppHeader,
+    body.role-admin-mode main,
+    body.role-admin-mode #bottomGlassDock,
+    body.role-admin-mode #fabSpeedDial {
+      display: none !important;
+    }
+    .cf-live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 9999px;
+      background: #10b981;
+      box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
+      animation: cfLivePulse 1.8s infinite;
+    }
+    @keyframes cfLivePulse {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
+      70% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+    .cf-pin-key {
+      width: 68px;
+      height: 68px;
+      border-radius: 9999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      font-weight: 700;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.15s ease;
+      cursor: pointer;
+    }
+    .cf-pin-key:active {
+      transform: scale(0.92);
+    }
+    #adminEmpresaShell .adm-dock-nav {
+      background: rgba(var(--lg-dock-rgb, 255, 255, 255), var(--lg-alpha-dock, 0.78));
+      backdrop-filter: blur(20px) saturate(190%);
+      -webkit-backdrop-filter: blur(20px) saturate(190%);
+      border: 1px solid rgba(255, 255, 255, 0.65);
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+    }
+    html.dark #adminEmpresaShell .adm-dock-nav {
+      background: rgba(18, 18, 20, 0.84);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+    }
+    .adm-nav-btn {
+      transition: color 0.18s ease, background-color 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .adm-nav-btn.adm-active {
+      background: rgba(16, 185, 129, 0.14);
+      color: #059669;
+    }
+    html.dark .adm-nav-btn.adm-active {
+      background: rgba(16, 185, 129, 0.22);
+      color: #34d399;
+    }
+    .adm-nav-btn.adm-active svg {
+      transform: scale(1.08);
+    }
+  `;
+  document.head.appendChild(st);
 }
 
 function injectSecuritySettingsCard() {
@@ -109,14 +246,6 @@ function injectSecuritySettingsCard() {
         <div id="secUserPinBadge" class="shrink-0"></div>
       </div>
 
-      <div id="secAdminQuickRow" class="hidden settings-ios-row">
-        <button type="button" id="btnOpenAdminHubFromSettings"
-          class="settings-row-btn w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 transition">
-          <i data-lucide="building-2" class="w-4 h-4"></i>
-          <span>Abrir Panel de Empresa (Equipo, Caja e Importador)</span>
-        </button>
-      </div>
-
       <div class="settings-ios-row flex items-center justify-between gap-2">
         <div class="min-w-0">
           <p class="text-[13px] font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
@@ -125,7 +254,7 @@ function injectSecuritySettingsCard() {
           <p id="secPinHint" class="text-[10.5px] text-slate-500 dark:text-slate-400">Desbloqueo rápido protegido en el servidor</p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button type="button" id="btnConfigPin" class="settings-row-btn px-3 py-1.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">Configurar</button>
+          <button type="button" id="btnConfigPin" class="settings-row-btn px-3 py-1.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">Crear PIN</button>
           <button type="button" id="btnDisablePin" class="hidden settings-row-btn px-2.5 py-1.5 rounded-full text-[11px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300">Quitar</button>
         </div>
       </div>
@@ -178,8 +307,8 @@ function injectOverlaysHtml() {
   wrap.id = 'cfOverlaysRoot';
   wrap.innerHTML = `
     <!-- 1. AUTH OVERLAY (LOGIN + BOOTSTRAP SUPERADMIN) -->
-    <div id="authOverlay" class="hidden fixed inset-0 z-[90] bg-slate-100/95 dark:bg-black/95 backdrop-blur-xl flex items-center justify-center p-4 overflow-y-auto">
-      <div class="glass-panel bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-white/15 space-y-5">
+    <div id="authOverlay" class="hidden fixed inset-0 z-[120] bg-slate-100/95 dark:bg-black/95 backdrop-blur-xl flex items-center justify-center p-4 overflow-y-auto">
+      <div class="glass-panel bg-white dark:bg-[#121214] w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-white/10 space-y-5">
         <div class="flex flex-col items-center text-center space-y-2">
           <img src="./icon-192.png" alt="Prestafácil" class="w-16 h-16 rounded-2xl shadow-md" />
           <div>
@@ -192,16 +321,16 @@ function injectOverlaysHtml() {
           <div class="space-y-1">
             <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Usuario</label>
             <input id="cfLoginUser" type="text" autocomplete="username" required placeholder="Ej: admin o cobrador1"
-              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm outline-none focus:border-emerald-500 dark:text-white" />
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-white/10 text-sm outline-none focus:border-emerald-500 dark:text-white" />
           </div>
           <div class="space-y-1">
             <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Contraseña</label>
             <input id="cfLoginPass" type="password" autocomplete="current-password" required placeholder="••••••••"
-              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm outline-none focus:border-emerald-500 dark:text-white" />
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-white/10 text-sm outline-none focus:border-emerald-500 dark:text-white" />
           </div>
           <p id="cfLoginError" class="hidden text-xs font-bold text-rose-600 dark:text-rose-400 text-center"></p>
           <button type="submit" id="cfLoginSubmitBtn"
-            class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm py-3 rounded-2xl shadow-md transition">
+            class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm py-3 rounded-full shadow-md transition">
             Iniciar Sesión
           </button>
         </form>
@@ -215,15 +344,15 @@ function injectOverlaysHtml() {
         <form id="cfBootstrapForm" class="hidden space-y-2.5 pt-3 border-t border-slate-200 dark:border-white/10">
           <p class="text-[11px] font-bold text-amber-600 dark:text-amber-400">Configuración inicial (requiere BOOTSTRAP_SECRET)</p>
           <input id="cfBootSecret" type="password" required placeholder="BOOTSTRAP_SECRET"
-            class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs outline-none dark:text-white" />
+            class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
           <input id="cfBootName" type="text" required placeholder="Nombre completo"
-            class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs outline-none dark:text-white" />
+            class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
           <input id="cfBootUser" type="text" required placeholder="Usuario superadmin"
-            class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs outline-none dark:text-white" />
+            class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
           <input id="cfBootPass" type="password" required minlength="8" placeholder="Contraseña (mín. 8 caracteres)"
-            class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs outline-none dark:text-white" />
+            class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
           <button type="submit" id="cfBootSubmitBtn"
-            class="w-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-xs py-2.5 rounded-xl">
+            class="w-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-xs py-2.5 rounded-full">
             Crear Superadmin Inicial
           </button>
         </form>
@@ -231,7 +360,7 @@ function injectOverlaysHtml() {
     </div>
 
     <!-- 2. PIN & BIOMETRY LOCK SCREEN (iOS KEYPAD) -->
-    <div id="pinLockOverlay" class="hidden fixed inset-0 z-[95] bg-slate-100/95 dark:bg-black/95 backdrop-blur-2xl flex items-center justify-center p-5">
+    <div id="pinLockOverlay" class="hidden fixed inset-0 z-[115] bg-slate-100/95 dark:bg-black/95 backdrop-blur-2xl flex items-center justify-center p-5">
       <div class="w-full max-w-xs flex flex-col items-center text-center space-y-5">
         <div class="space-y-1">
           <div class="w-12 h-12 mx-auto rounded-2xl bg-emerald-600/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
@@ -254,18 +383,18 @@ function injectOverlaysHtml() {
           ${[1, 2, 3, 4, 5, 6, 7, 8, 9]
             .map(
               (n) =>
-                `<button type="button" data-pin-digit="${n}" class="w-[70px] h-[70px] rounded-full bg-white/80 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 text-2xl font-bold text-slate-900 dark:text-white active:scale-95 transition flex items-center justify-center shadow-xs">${n}</button>`
+                `<button type="button" data-pin-digit="${n}" class="cf-pin-key bg-white/90 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 text-slate-900 dark:text-white shadow-xs">${n}</button>`
             )
             .join('')}
           <button type="button" id="btnPinBioUnlock"
-            class="w-[70px] h-[70px] rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/25 active:scale-95 transition flex items-center justify-center opacity-0 pointer-events-none"
+            class="cf-pin-key bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/25 opacity-0 pointer-events-none"
             title="Usar Face ID / Huella">
             <i data-lucide="fingerprint" class="w-6 h-6"></i>
           </button>
           <button type="button" data-pin-digit="0"
-            class="w-[70px] h-[70px] rounded-full bg-white/80 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 text-2xl font-bold text-slate-900 dark:text-white active:scale-95 transition flex items-center justify-center shadow-xs">0</button>
+            class="cf-pin-key bg-white/90 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 text-slate-900 dark:text-white shadow-xs">0</button>
           <button type="button" id="btnPinBackspace"
-            class="w-[70px] h-[70px] rounded-full bg-slate-200/70 dark:bg-white/10 text-slate-700 dark:text-slate-200 active:scale-95 transition flex items-center justify-center"
+            class="cf-pin-key bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-slate-200"
             title="Borrar">
             <i data-lucide="delete" class="w-5 h-5"></i>
           </button>
@@ -277,192 +406,571 @@ function injectOverlaysHtml() {
       </div>
     </div>
 
-    <!-- 3. MODAL CONFIGURAR / CAMBIAR PIN -->
-    <div id="modalPinSetup" onclick="if(event.target===this) this.classList.add('hidden')" class="hidden fixed inset-0 z-[92] bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4">
-        <div class="flex items-center justify-between border-b border-slate-100 dark:border-white/10 pb-3">
-          <h3 id="modalPinSetupTitle" class="font-bold text-base text-slate-900 dark:text-white">Configurar PIN de 4 dígitos</h3>
-          <button type="button" onclick="document.getElementById('modalPinSetup').classList.add('hidden')" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+    <!-- 3. INTERACTIVE iOS PIN SETUP / CHANGE / DISABLE OVERLAY (ZERO id^="modal" COLLISION!) -->
+    <div id="pinSetupOverlay" class="hidden fixed inset-0 z-[110] bg-slate-900/70 dark:bg-black/85 backdrop-blur-xl flex items-center justify-center p-4 overflow-y-auto">
+      <div class="bg-white dark:bg-[#121214] w-full max-w-xs rounded-[28px] p-5 shadow-2xl border border-slate-200 dark:border-white/15 flex flex-col items-center text-center space-y-4 relative">
+        <button type="button" id="btnPinSetupClose" aria-label="Cerrar"
+          class="absolute top-3.5 right-3.5 w-9 h-9 rounded-full bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-200 flex items-center justify-center active:scale-95 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+
+        <div class="pt-1 space-y-1">
+          <div class="w-11 h-11 mx-auto rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+            <i data-lucide="key-round" class="w-5 h-5"></i>
+          </div>
+          <h3 id="pinSetupHeading" class="font-extrabold text-base text-slate-900 dark:text-white">Crear PIN de 4 dígitos</h3>
+          <p id="pinSetupSubtitle" class="text-xs text-slate-500 dark:text-slate-400">Ingresa los 4 dígitos de tu nuevo PIN</p>
         </div>
-        <form id="cfPinSetupForm" class="space-y-3">
-          <div id="pinCurrentWrap" class="hidden space-y-1">
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">PIN actual o Contraseña de cuenta</label>
-            <input id="cfPinCurrentInput" type="password" placeholder="PIN actual o contraseña"
-              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm outline-none dark:text-white" />
+
+        <!-- Step indicator pills -->
+        <div id="pinSetupStepBadges" class="flex items-center justify-center gap-1.5 text-[10px] font-bold"></div>
+
+        <!-- Keypad mode -->
+        <div id="pinSetupKeypadBox" class="w-full flex flex-col items-center space-y-3">
+          <div id="pinSetupDotsWrap" class="flex items-center justify-center gap-4 py-1">
+            <span class="pin-setup-dot w-3.5 h-3.5 rounded-full border-2 border-slate-400 dark:border-slate-500 transition-all"></span>
+            <span class="pin-setup-dot w-3.5 h-3.5 rounded-full border-2 border-slate-400 dark:border-slate-500 transition-all"></span>
+            <span class="pin-setup-dot w-3.5 h-3.5 rounded-full border-2 border-slate-400 dark:border-slate-500 transition-all"></span>
+            <span class="pin-setup-dot w-3.5 h-3.5 rounded-full border-2 border-slate-400 dark:border-slate-500 transition-all"></span>
           </div>
-          <div id="pinNewWrap" class="space-y-1">
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nuevo PIN (4 dígitos)</label>
-            <input id="cfPinNewInput" type="password" inputmode="numeric" maxlength="4" pattern="\\d{4}" placeholder="••••"
-              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-center text-lg font-black tracking-[0.5em] outline-none dark:text-white" />
+
+          <p id="pinSetupError" class="min-h-[18px] text-xs font-bold text-rose-600 dark:text-rose-400 px-2"></p>
+
+          <div class="grid grid-cols-3 gap-3">
+            ${[1, 2, 3, 4, 5, 6, 7, 8, 9]
+              .map(
+                (n) =>
+                  `<button type="button" data-pin-setup-digit="${n}" class="cf-pin-key bg-slate-100 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 text-slate-900 dark:text-white">${n}</button>`
+              )
+              .join('')}
+            <button type="button" id="btnPinSetupClear"
+              class="cf-pin-key text-xs font-bold bg-transparent text-slate-500 dark:text-slate-400">
+              Limpiar
+            </button>
+            <button type="button" data-pin-setup-digit="0"
+              class="cf-pin-key bg-slate-100 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 text-slate-900 dark:text-white">0</button>
+            <button type="button" id="btnPinSetupBackspace"
+              class="cf-pin-key bg-slate-200/70 dark:bg-white/10 text-slate-700 dark:text-slate-200"
+              title="Borrar dígito">
+              <i data-lucide="delete" class="w-5 h-5"></i>
+            </button>
           </div>
-          <div id="pinConfirmWrap" class="space-y-1">
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Confirmar nuevo PIN</label>
-            <input id="cfPinConfirmInput" type="password" inputmode="numeric" maxlength="4" pattern="\\d{4}" placeholder="••••"
-              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-center text-lg font-black tracking-[0.5em] outline-none dark:text-white" />
+
+          <button type="button" id="btnPinUsePasswordFallback" class="hidden text-[11px] font-bold text-emerald-600 dark:text-emerald-400 pt-1">
+            ¿Olvidaste tu PIN actual? Usar contraseña
+          </button>
+        </div>
+
+        <!-- Optional password fallback (when changing/disabling PIN with account password) -->
+        <form id="pinSetupPasswordBox" class="hidden w-full space-y-3 text-left">
+          <div class="space-y-1">
+            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Contraseña de tu cuenta</label>
+            <input id="pinSetupPasswordInput" type="password" required placeholder="Ingresa tu contraseña"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/15 text-sm outline-none dark:text-white" />
           </div>
-          <p id="cfPinSetupError" class="hidden text-xs font-bold text-rose-600 dark:text-rose-400"></p>
-          <button type="submit" id="cfPinSetupSubmitBtn" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-3 rounded-2xl shadow-sm">
-            Guardar PIN
+          <p id="pinSetupPassError" class="hidden text-xs font-bold text-rose-600 dark:text-rose-400"></p>
+          <button type="submit" id="btnPinSetupPassContinue" class="w-full py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs">
+            Continuar
+          </button>
+          <button type="button" id="btnPinBackToKeypad" class="w-full py-1.5 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+            Volver al teclado numérico
           </button>
         </form>
       </div>
     </div>
 
-    <!-- 4. MODAL PANEL EMPRESA (SOLO ADMIN) -->
-    <div id="modalAdminHub" onclick="if(event.target===this) this.classList.add('hidden')" class="hidden fixed inset-0 z-[70] bg-slate-900/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div class="bg-white dark:bg-slate-900 w-full max-w-2xl rounded-t-3xl sm:rounded-3xl max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-        <div class="shrink-0 p-4 border-b border-slate-100 dark:border-white/10 flex items-center justify-between gap-2">
-          <div>
-            <h3 class="font-extrabold text-base text-slate-900 dark:text-white flex items-center gap-2">
-              <i data-lucide="building-2" class="w-4 h-4 text-emerald-500"></i>
-              <span id="adminHubCompanyTitle">Panel de Empresa</span>
-            </h3>
-            <p class="text-[11px] text-slate-500 dark:text-slate-400">Gestión de equipo, caja, auditoría e importación segura</p>
-          </div>
-          <button type="button" onclick="document.getElementById('modalAdminHub').classList.add('hidden')" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
-        </div>
+    <!-- 4. DEDICATED ADMIN EMPRESA INTERFACE (5-TAB LIQUID GLASS SHELL) -->
+    <div id="adminEmpresaShell" class="hidden fixed inset-0 z-[45] bg-[#F4F6F9] dark:bg-black flex flex-col">
+      <!-- Top Bar Empresa -->
+      <header class="shrink-0 px-3.5 pt-[calc(env(safe-area-inset-top)+10px)] pb-2.5 bg-white/80 dark:bg-black/80 backdrop-blur-xl border-b border-slate-200/70 dark:border-white/10">
+        <div class="max-w-4xl mx-auto flex items-center justify-between gap-2">
+          <button type="button" id="btnAdmOpenSettings" aria-label="Ajustes y cuenta"
+            class="w-10 h-10 rounded-full bg-slate-100 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 flex items-center justify-center text-slate-700 dark:text-slate-200 active:scale-95 transition shrink-0">
+            <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+          </button>
 
-        <div class="shrink-0 px-4 pt-3 pb-2">
-          <div class="wa-chip-row no-scrollbar">
-            <button type="button" data-admin-tab="resumen" class="admin-hub-tab wa-chip active">Resumen</button>
-            <button type="button" data-admin-tab="equipo" class="admin-hub-tab wa-chip">Equipo y PIN</button>
-            <button type="button" data-admin-tab="importar" class="admin-hub-tab wa-chip">Importar .json</button>
-            <button type="button" data-admin-tab="auditoria" class="admin-hub-tab wa-chip">Auditoría</button>
-          </div>
-        </div>
-
-        <div id="adminHubBody" class="flex-1 overflow-y-auto px-4 pb-6 pt-2 space-y-3 text-xs">
-          <!-- Resumen -->
-          <div id="adminTab-resumen" class="space-y-3">
-            <div id="adminKpisGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
-            <div class="bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2.5">
-              <div class="flex items-center justify-between">
-                <h4 class="font-bold text-slate-800 dark:text-slate-100">Gastos Operativos de Hoy</h4>
-                <button type="button" id="btnAdminExportCsv" class="btn-glass-neutral px-2.5 py-1 text-[10.5px] font-bold flex items-center gap-1">
-                  <i data-lucide="download" class="w-3 h-3"></i> Exportar CSV
-                </button>
-              </div>
-              <form id="adminExpenseForm" class="flex gap-2">
-                <input id="adminExpCat" type="text" required placeholder="Concepto (ej. Gasolina)"
-                  class="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs outline-none dark:text-white" />
-                <input id="adminExpAmt" type="number" step="0.50" min="0.50" required placeholder="S/"
-                  class="w-24 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold outline-none dark:text-white" />
-                <button type="submit" class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs shrink-0">+ Gasto</button>
-              </form>
-              <div id="adminExpensesList" class="space-y-1.5"></div>
+          <div class="min-w-0 text-center flex-1">
+            <div class="flex items-center justify-center gap-1.5">
+              <span class="font-black text-base tracking-tight text-slate-900 dark:text-white">Presta<span class="text-[#a3e635]">fácil</span></span>
+              <span class="px-2 py-0.5 rounded-full text-[9.5px] font-extrabold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">Empresa</span>
             </div>
+            <p id="admHeaderCompanyName" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">Panel de Administración</p>
           </div>
 
-          <!-- Equipo -->
-          <div id="adminTab-equipo" class="hidden space-y-3">
-            <form id="adminNewCollectorForm" class="bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2">
-              <p class="font-bold text-slate-800 dark:text-slate-100">Nuevo Cobrador</p>
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <input id="newColFullName" type="text" required placeholder="Nombre completo"
-                  class="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs outline-none dark:text-white" />
-                <input id="newColUsername" type="text" required placeholder="Usuario (sin espacios)"
-                  class="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs outline-none dark:text-white" />
-                <input id="newColPassword" type="password" required minlength="6" placeholder="Contraseña (mín. 6)"
-                  class="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs outline-none dark:text-white" />
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" id="btnAdmRefreshAll" aria-label="Actualizar datos"
+              class="w-10 h-10 rounded-full bg-slate-100 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 flex items-center justify-center text-slate-700 dark:text-slate-200 active:scale-95 transition">
+              <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+            </button>
+            <button type="button" id="btnAdmToggleTheme" aria-label="Cambiar tema"
+              class="w-10 h-10 rounded-full bg-slate-100 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 flex items-center justify-center text-slate-700 dark:text-slate-200 active:scale-95 transition">
+              <i id="admThemeIcon" data-lucide="moon" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Scrollable Viewport for Admin Tabs -->
+      <div id="admViewport" class="flex-1 overflow-y-auto overscroll-contain">
+        <div class="max-w-4xl mx-auto px-3.5 pt-3.5 pb-28">
+          <!-- TAB 1: RESUMEN EJECUTIVO -->
+          <section id="admPanel-resumen" class="space-y-4">
+            <div id="admSummaryHeader" class="flex items-center justify-between gap-2">
+              <div>
+                <h2 class="text-lg font-black text-slate-900 dark:text-white">Resumen de Empresa</h2>
+                <p id="admSummaryDateLabel" class="text-xs text-slate-500 dark:text-slate-400">Cargando métricas del día...</p>
               </div>
-              <button type="submit" id="btnCreateCollectorSubmit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 rounded-xl text-xs">
-                Crear Cobrador
+              <span id="admLiveStatusBadge" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+                Sincronizado
+              </span>
+            </div>
+
+            <div id="admKpisGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+
+            <!-- Desglose medios de pago hoy -->
+            <div id="admPaymentMixCard" class="bg-white dark:bg-[#121214] rounded-2xl p-4 border border-slate-200/80 dark:border-white/10 space-y-2.5"></div>
+
+            <!-- Alertas rápidas -->
+            <div id="admAlertsBox" class="hidden space-y-2"></div>
+
+            <!-- Ranking / Avance del equipo -->
+            <div class="bg-white dark:bg-[#121214] rounded-2xl p-4 border border-slate-200/80 dark:border-white/10 space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="font-extrabold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <i data-lucide="trophy" class="w-4 h-4 text-amber-500"></i> Rendimiento del Equipo Hoy
+                </h3>
+                <button type="button" data-adm-goto="equipo" class="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">Ver todos</button>
+              </div>
+              <div id="admTeamProgressList" class="space-y-2.5"></div>
+            </div>
+          </section>
+
+          <!-- TAB 2: EQUIPO (COBRADORES) -->
+          <section id="admPanel-equipo" class="hidden space-y-3.5">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h2 class="text-lg font-black text-slate-900 dark:text-white">Equipo de Cobradores</h2>
+                <p id="admTeamSubtitle" class="text-xs text-slate-500 dark:text-slate-400">Gestiona accesos, PIN, rutas y cuadres</p>
+              </div>
+              <button type="button" id="btnToggleNewCollectorForm"
+                class="px-3.5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm shrink-0">
+                <i data-lucide="user-plus" class="w-3.5 h-3.5"></i> Nuevo
+              </button>
+            </div>
+
+            <form id="adminNewCollectorForm" class="hidden bg-white dark:bg-[#121214] p-4 rounded-2xl border border-emerald-500/30 space-y-3">
+              <div class="flex items-center justify-between">
+                <p class="font-extrabold text-sm text-slate-900 dark:text-white">Crear cuenta de Cobrador</p>
+                <button type="button" id="btnCloseNewCollectorForm" class="text-xs font-bold text-slate-400">Cerrar</button>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div class="space-y-1">
+                  <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nombre completo</label>
+                  <input id="newColFullName" type="text" required placeholder="Ej: Carlos Mendoza"
+                    class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
+                </div>
+                <div class="space-y-1">
+                  <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Usuario de acceso</label>
+                  <input id="newColUsername" type="text" required placeholder="Ej: carlos_ruta1"
+                    class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
+                </div>
+                <div class="space-y-1">
+                  <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Contraseña (mín. 6)</label>
+                  <input id="newColPassword" type="password" required minlength="6" placeholder="••••••••"
+                    class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
+                </div>
+              </div>
+              <button type="submit" id="btnCreateCollectorSubmit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-full text-xs shadow-sm">
+                Guardar Cobrador
               </button>
             </form>
-            <div id="adminCollectorsList" class="space-y-2"></div>
-          </div>
 
-          <!-- Importador JSON Seguro -->
-          <div id="adminTab-importar" class="hidden space-y-3">
-            <div class="bg-slate-50 dark:bg-slate-800/60 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
+            <div id="adminCollectorsList" class="space-y-2.5"></div>
+          </section>
+
+          <!-- TAB 3: CARTERA GLOBAL (CLIENTES FILTRABLES POR COBRADOR) -->
+          <section id="admPanel-cartera" class="hidden space-y-3">
+            <div class="flex items-center justify-between gap-2">
               <div>
-                <h4 class="font-bold text-sm text-slate-900 dark:text-white">Importador Seguro de Respaldo (.json)</h4>
-                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Paso 1: Vista previa sin guardar (dry-run). Paso 2: Importación idempotente asignada a tu empresa (omite fotos base64 gigantes y recalcula saldos reales).
-                </p>
+                <h2 class="text-lg font-black text-slate-900 dark:text-white">Cartera de Clientes</h2>
+                <p id="admCarteraCounter" class="text-xs text-slate-500 dark:text-slate-400">Filtra por cobrador y revisa a quién pertenece cada cliente</p>
               </div>
-              <div class="space-y-2">
-                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Asignar clientes nuevos a cobrador (opcional)</label>
-                <select id="adminImportCollectorSelect"
-                  class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs outline-none dark:text-white">
-                  <option value="">Sin asignar (empresa)</option>
-                </select>
-              </div>
-              <label class="w-full btn-glass-neutral py-3 px-4 rounded-2xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer">
-                <i data-lucide="file-json" class="w-4 h-4 text-emerald-500"></i>
-                <span id="adminImportFileName">Seleccionar archivo respaldo (.json)</span>
-                <input id="adminImportFileInput" type="file" accept=".json,application/json" class="hidden" />
-              </label>
-              <div id="adminImportPreviewBox" class="hidden bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-emerald-500/30 space-y-2"></div>
-              <button type="button" id="btnAdminImportCommit" class="hidden w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-2xl text-xs shadow-sm">
-                Confirmar e Importar en D1 (Idempotente)
+              <button type="button" id="btnAdmNewClient"
+                class="px-3.5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm shrink-0">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Cliente
               </button>
             </div>
-          </div>
 
-          <!-- Auditoría -->
-          <div id="adminTab-auditoria" class="hidden space-y-2">
-            <div id="adminAuditsList" class="space-y-1.5"></div>
-          </div>
+            <div class="relative">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              <input id="admCarteraSearchInput" type="text" placeholder="Buscar cliente por nombre, DNI, teléfono o dirección..."
+                class="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-white dark:bg-[#121214] border border-slate-200/90 dark:border-white/10 text-xs outline-none focus:border-emerald-500 dark:text-white" />
+            </div>
+
+            <!-- Filtro por Cobrador -->
+            <div class="space-y-1.5">
+              <p class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-0.5">Filtrar por cobrador</p>
+              <div id="admCarteraCollectorChips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+            </div>
+
+            <!-- Filtro por Estado -->
+            <div id="admCarteraStatusChips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <button type="button" data-adm-cstatus="todos" class="adm-cstatus-chip px-3 py-1.5 rounded-full text-[11px] font-bold bg-emerald-600 text-white shrink-0">Todos</button>
+              <button type="button" data-adm-cstatus="al_dia" class="adm-cstatus-chip px-3 py-1.5 rounded-full text-[11px] font-bold bg-white dark:bg-[#121214] border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 shrink-0">Al día</button>
+              <button type="button" data-adm-cstatus="mora" class="adm-cstatus-chip px-3 py-1.5 rounded-full text-[11px] font-bold bg-white dark:bg-[#121214] border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 shrink-0">En mora</button>
+              <button type="button" data-adm-cstatus="pagado" class="adm-cstatus-chip px-3 py-1.5 rounded-full text-[11px] font-bold bg-white dark:bg-[#121214] border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 shrink-0">Liquidados / Sin activo</button>
+            </div>
+
+            <div id="admCarteraList" class="space-y-2.5"></div>
+          </section>
+
+          <!-- TAB 4: MAPA EN VIVO + RECORRIDO POR HORARIO -->
+          <section id="admPanel-mapa" class="hidden space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-lg font-black text-slate-900 dark:text-white">GPS del Equipo</h2>
+                <p id="admMapSubtitle" class="text-xs text-slate-500 dark:text-slate-400">Ubicación en vivo y recorrido por horario</p>
+              </div>
+              <div class="flex items-center gap-1.5 bg-white dark:bg-[#121214] p-1 rounded-full border border-slate-200 dark:border-white/10">
+                <button type="button" data-adm-mapmode="live" class="adm-mapmode-btn px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-600 text-white">En Vivo</button>
+                <button type="button" data-adm-mapmode="history" class="adm-mapmode-btn px-3 py-1 rounded-full text-[11px] font-bold text-slate-600 dark:text-slate-300">Recorrido</button>
+              </div>
+            </div>
+
+            <!-- Controles Modo EN VIVO -->
+            <div id="admMapLiveControls" class="space-y-2">
+              <div class="flex items-center justify-between gap-2 bg-white dark:bg-[#121214] px-3 py-2 rounded-2xl border border-slate-200/80 dark:border-white/10">
+                <button type="button" id="btnAdmToggleLiveAuto" class="flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                  <span id="admLiveDotIndicator" class="cf-live-dot"></span>
+                  <span id="admLiveToggleText">En Vivo automático (15s)</span>
+                </button>
+                <button type="button" id="btnAdmMapManualRefresh"
+                  class="px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1.5 shrink-0">
+                  <i data-lucide="refresh-cw" class="w-3 h-3"></i> Actualizar mapa
+                </button>
+              </div>
+              <div id="admMapCollectorStrip" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+            </div>
+
+            <!-- Controles Modo RECORRIDO (HISTORIAL POR PERIODO) -->
+            <form id="admMapHistoryForm" class="hidden bg-white dark:bg-[#121214] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10 space-y-2.5">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div class="space-y-1">
+                  <label class="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">Cobrador</label>
+                  <select id="admHistCollectorSelect" required
+                    class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-semibold dark:text-white"></select>
+                </div>
+                <div class="space-y-1">
+                  <label class="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">Fecha (últimos 15 días)</label>
+                  <input id="admHistDateInput" type="date" required
+                    class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-semibold dark:text-white" />
+                </div>
+              </div>
+              <div class="grid grid-cols-3 gap-2 items-end">
+                <div class="space-y-1">
+                  <label class="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">Desde</label>
+                  <input id="admHistFromTime" type="time" value="07:00" required
+                    class="w-full px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-semibold dark:text-white" />
+                </div>
+                <div class="space-y-1">
+                  <label class="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">Hasta</label>
+                  <input id="admHistToTime" type="time" value="20:00" required
+                    class="w-full px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-semibold dark:text-white" />
+                </div>
+                <button type="submit" id="btnAdmLoadHistoryTrail"
+                  class="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1">
+                  <i data-lucide="route" class="w-3.5 h-3.5"></i> Trazar
+                </button>
+              </div>
+              <div id="admHistSummaryBar" class="hidden rounded-xl bg-emerald-500/10 border border-emerald-500/20 px-3 py-2 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-2"></div>
+            </form>
+
+            <!-- Contenedor del Mapa MapLibre -->
+            <div class="relative rounded-3xl overflow-hidden border border-slate-200/90 dark:border-white/15 shadow-sm bg-slate-200 dark:bg-slate-900" style="height: 54dvh; min-height: 340px;">
+              <div id="adminLiveMapCanvas" class="w-full h-full"></div>
+              <div id="admMapLastSyncPill" class="absolute bottom-3 left-3 z-10 px-3 py-1 rounded-full bg-white/90 dark:bg-black/80 backdrop-blur-md border border-slate-200/70 dark:border-white/15 text-[10.5px] font-bold text-slate-700 dark:text-slate-200 shadow-sm">
+                Esperando ubicación...
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 5: GESTIÓN (GASTOS, CUADRES, IMPORTADOR, AUDITORÍA) -->
+          <section id="admPanel-gestion" class="hidden space-y-3.5">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h2 class="text-lg font-black text-slate-900 dark:text-white">Gestión y Control</h2>
+                <p class="text-xs text-slate-500 dark:text-slate-400">Gastos, cuadres de caja, respaldos y auditoría</p>
+              </div>
+              <button type="button" id="btnAdminExportCsv" class="px-3 py-1.5 rounded-full bg-white dark:bg-[#121214] border border-slate-200 dark:border-white/10 text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 shrink-0">
+                <i data-lucide="download" class="w-3.5 h-3.5 text-emerald-500"></i> CSV Pagos
+              </button>
+            </div>
+
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <button type="button" data-adm-gsub="gastos" class="adm-gsub-btn px-3.5 py-1.5 rounded-full text-xs font-bold bg-emerald-600 text-white shrink-0">Gastos</button>
+              <button type="button" data-adm-gsub="cuadres" class="adm-gsub-btn px-3.5 py-1.5 rounded-full text-xs font-bold bg-white dark:bg-[#121214] border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 shrink-0">Cuadre de Caja</button>
+              <button type="button" data-adm-gsub="importar" class="adm-gsub-btn px-3.5 py-1.5 rounded-full text-xs font-bold bg-white dark:bg-[#121214] border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 shrink-0">Importar .json</button>
+              <button type="button" data-adm-gsub="auditoria" class="adm-gsub-btn px-3.5 py-1.5 rounded-full text-xs font-bold bg-white dark:bg-[#121214] border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 shrink-0">Auditoría</button>
+            </div>
+
+            <!-- Subtab Gastos -->
+            <div id="admGSub-gastos" class="space-y-3">
+              <div class="bg-white dark:bg-[#121214] p-4 rounded-2xl border border-slate-200/80 dark:border-white/10 space-y-3">
+                <h4 class="font-extrabold text-sm text-slate-900 dark:text-white">Gastos Operativos de Hoy</h4>
+                <form id="adminExpenseForm" class="flex gap-2">
+                  <input id="adminExpCat" type="text" required placeholder="Concepto (ej. Gasolina, almuerzo)"
+                    class="flex-1 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
+                  <input id="adminExpAmt" type="number" step="0.50" min="0.50" required placeholder="S/"
+                    class="w-24 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold outline-none dark:text-white" />
+                  <button type="submit" class="px-4 py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-xs shrink-0">+ Gasto</button>
+                </form>
+                <div id="adminExpensesList" class="space-y-2"></div>
+              </div>
+            </div>
+
+            <!-- Subtab Cuadre de Caja -->
+            <div id="admGSub-cuadres" class="hidden space-y-3">
+              <form id="admQuickClosureForm" class="bg-white dark:bg-[#121214] p-4 rounded-2xl border border-slate-200/80 dark:border-white/10 space-y-3">
+                <div>
+                  <h4 class="font-extrabold text-sm text-slate-900 dark:text-white">Registrar Cuadre Diario</h4>
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400">Compara lo cobrado en sistema vs. el dinero entregado por el cobrador.</p>
+                </div>
+                <div class="space-y-1">
+                  <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Cobrador</label>
+                  <select id="admClosureCollectorSelect" required
+                    class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-semibold dark:text-white"></select>
+                </div>
+                <div id="admClosureExpectedInfo" class="rounded-xl bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-xs text-slate-700 dark:text-slate-200">
+                  Selecciona un cobrador para ver el monto esperado de hoy.
+                </div>
+                <div class="space-y-1">
+                  <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Monto entregado (S/)</label>
+                  <input id="admClosureDeliveredInput" type="number" step="0.50" min="0" required placeholder="0.00"
+                    class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-sm font-black dark:text-white" />
+                </div>
+                <button type="submit" class="w-full py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs">
+                  Guardar Cuadre de Caja
+                </button>
+              </form>
+            </div>
+
+            <!-- Subtab Importar JSON -->
+            <div id="admGSub-importar" class="hidden space-y-3">
+              <div class="bg-white dark:bg-[#121214] p-4 rounded-2xl border border-slate-200/80 dark:border-white/10 space-y-3">
+                <div>
+                  <h4 class="font-extrabold text-sm text-slate-900 dark:text-white">Importador Seguro de Respaldo (.json)</h4>
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Paso 1: Vista previa sin guardar (dry-run). Paso 2: Importación idempotente asignada a tu empresa (omite fotos base64 gigantes y recalcula saldos).
+                  </p>
+                </div>
+                <div class="space-y-1">
+                  <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Asignar clientes nuevos a cobrador (opcional)</label>
+                  <select id="adminImportCollectorSelect"
+                    class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white">
+                    <option value="">Sin asignar (empresa)</option>
+                  </select>
+                </div>
+                <label class="w-full bg-slate-100 dark:bg-white/10 py-3 px-4 rounded-2xl font-bold text-xs text-slate-800 dark:text-slate-100 flex items-center justify-center gap-2 cursor-pointer">
+                  <i data-lucide="file-json" class="w-4 h-4 text-emerald-500"></i>
+                  <span id="adminImportFileName">Seleccionar archivo respaldo (.json)</span>
+                  <input id="adminImportFileInput" type="file" accept=".json,application/json" class="hidden" />
+                </label>
+                <div id="adminImportPreviewBox" class="hidden bg-slate-50 dark:bg-slate-900 p-3.5 rounded-2xl border border-emerald-500/30 space-y-2"></div>
+                <button type="button" id="btnAdminImportCommit" class="hidden w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-full text-xs shadow-sm">
+                  Confirmar e Importar en D1 (Idempotente)
+                </button>
+              </div>
+            </div>
+
+            <!-- Subtab Auditoría -->
+            <div id="admGSub-auditoria" class="hidden space-y-2">
+              <div id="adminAuditsList" class="space-y-2"></div>
+            </div>
+          </section>
         </div>
+      </div>
+
+      <!-- Floating Liquid Glass 5-Slot Dock for Admin Empresa -->
+      <div class="fixed left-0 right-0 bottom-[max(12px,env(safe-area-inset-bottom))] z-20 px-3 pointer-events-none">
+        <nav class="adm-dock-nav max-w-md mx-auto rounded-full p-1.5 grid grid-cols-5 gap-1 pointer-events-auto">
+          <button type="button" data-adm-tab="resumen" class="adm-nav-btn adm-active flex flex-col items-center justify-center py-1.5 rounded-full text-[10px] font-bold gap-0.5 text-slate-500 dark:text-slate-400">
+            <i data-lucide="layout-dashboard" class="w-[18px] h-[18px]"></i>
+            <span>Resumen</span>
+          </button>
+          <button type="button" data-adm-tab="equipo" class="adm-nav-btn flex flex-col items-center justify-center py-1.5 rounded-full text-[10px] font-bold gap-0.5 text-slate-500 dark:text-slate-400">
+            <i data-lucide="users" class="w-[18px] h-[18px]"></i>
+            <span>Equipo</span>
+          </button>
+          <button type="button" data-adm-tab="cartera" class="adm-nav-btn flex flex-col items-center justify-center py-1.5 rounded-full text-[10px] font-bold gap-0.5 text-slate-500 dark:text-slate-400">
+            <i data-lucide="wallet" class="w-[18px] h-[18px]"></i>
+            <span>Cartera</span>
+          </button>
+          <button type="button" data-adm-tab="mapa" class="adm-nav-btn flex flex-col items-center justify-center py-1.5 rounded-full text-[10px] font-bold gap-0.5 text-slate-500 dark:text-slate-400">
+            <i data-lucide="radar" class="w-[18px] h-[18px]"></i>
+            <span>En Vivo</span>
+          </button>
+          <button type="button" data-adm-tab="gestion" class="adm-nav-btn flex flex-col items-center justify-center py-1.5 rounded-full text-[10px] font-bold gap-0.5 text-slate-500 dark:text-slate-400">
+            <i data-lucide="briefcase" class="w-[18px] h-[18px]"></i>
+            <span>Gestión</span>
+          </button>
+        </nav>
       </div>
     </div>
 
     <!-- 5. MODAL FICHA DE COBRADOR (SOLO ADMIN) -->
-    <div id="modalAdminCollectorDetail" onclick="if(event.target===this) this.classList.add('hidden')" class="hidden fixed inset-0 z-[75] bg-slate-900/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div class="bg-white dark:bg-slate-900 w-full max-w-xl rounded-t-3xl sm:rounded-3xl max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+    <div id="modalAdminCollectorDetail" onclick="if(event.target===this){ this.classList.add('hidden'); window.unlockBodyIfNoModals?.(); }" class="hidden fixed inset-0 z-[85] bg-slate-900/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="bg-white dark:bg-[#121214] w-full max-w-xl rounded-t-3xl sm:rounded-3xl max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 dark:border-white/15 overflow-hidden">
         <div class="shrink-0 p-4 border-b border-slate-100 dark:border-white/10 flex items-center justify-between gap-2">
           <div class="min-w-0">
             <h3 id="colDetName" class="font-extrabold text-base text-slate-900 dark:text-white truncate">Ficha de Cobrador</h3>
             <p id="colDetMeta" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">@usuario</p>
           </div>
-          <button type="button" onclick="document.getElementById('modalAdminCollectorDetail').classList.add('hidden')" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" id="btnColDetEditTop" class="px-3 py-1.5 rounded-full bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100 font-bold text-xs flex items-center gap-1">
+              <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Editar
+            </button>
+            <button type="button" onclick="document.getElementById('modalAdminCollectorDetail').classList.add('hidden'); window.unlockBodyIfNoModals?.();" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
         </div>
         <div id="colDetBody" class="flex-1 overflow-y-auto p-4 space-y-3 text-xs"></div>
       </div>
     </div>
 
-    <!-- 6. SUPERADMIN OVERLAY -->
-    <div id="superadminOverlay" class="hidden fixed inset-0 z-[80] bg-slate-50 dark:bg-black overflow-y-auto">
-      <div class="max-w-3xl mx-auto p-4 pb-12 space-y-4">
-        <div class="glass-panel bg-white dark:bg-slate-900 p-4 rounded-3xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+    <!-- 6. SUPERADMIN OVERLAY (COMPANIES & ADMINS FULL CRUD) -->
+    <div id="superadminOverlay" class="hidden fixed inset-0 z-[80] bg-[#F4F6F9] dark:bg-black overflow-y-auto">
+      <div class="max-w-3xl mx-auto px-4 pt-[calc(env(safe-area-inset-top)+14px)] pb-14 space-y-4">
+        <div class="bg-white dark:bg-[#121214] p-4 rounded-3xl border border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2.5 shadow-sm">
           <div class="flex items-center gap-2.5 min-w-0">
-            <img src="./icon-192.png" alt="Prestafácil" class="w-10 h-10 rounded-xl shadow-sm shrink-0" />
+            <img src="./icon-192.png" alt="Prestafácil" class="w-10 h-10 rounded-2xl shadow-sm shrink-0" />
             <div class="min-w-0">
-              <h1 class="font-black text-base text-slate-900 dark:text-white truncate">Presta<span class="text-[#a3e635]">fácil</span> Superadmin</h1>
-              <p id="supUserMeta" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Plataforma Multi-Empresa</p>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <h1 class="font-black text-base text-slate-900 dark:text-white leading-tight">Presta<span class="text-[#a3e635]">fácil</span></h1>
+                <span class="px-2 py-0.5 rounded-full text-[9.5px] font-extrabold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">Superadmin</span>
+              </div>
+              <p id="supUserMeta" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">@superadmin · Control Global</p>
             </div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <button type="button" id="btnSupPin" class="btn-glass-neutral px-3 py-1.5 text-xs font-bold">PIN</button>
-            <button type="button" id="btnSupLogout" class="px-3 py-1.5 rounded-full text-xs font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300">Salir</button>
+            <button type="button" id="btnSupPin" class="px-3.5 py-2 rounded-full text-xs font-bold bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-white active:scale-95 transition flex items-center gap-1">
+              <i data-lucide="key-round" class="w-3.5 h-3.5 text-emerald-500"></i> PIN
+            </button>
+            <button type="button" id="btnSupLogout" class="px-3.5 py-2 rounded-full text-xs font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300 active:scale-95 transition">
+              Salir
+            </button>
           </div>
         </div>
 
         <div id="supHealthGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
 
-        <form id="supNewCompanyForm" class="glass-panel bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2.5">
-          <h3 class="font-bold text-sm text-slate-900 dark:text-white">Nueva Empresa + Administrador</h3>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input id="supCmpName" type="text" required placeholder="Nombre de la empresa"
-              class="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs outline-none dark:text-white" />
-            <input id="supAdmName" type="text" required placeholder="Nombre del Admin"
-              class="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs outline-none dark:text-white" />
-            <input id="supAdmUser" type="text" required placeholder="Usuario Admin"
-              class="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs outline-none dark:text-white" />
-            <input id="supAdmPass" type="password" required minlength="6" placeholder="Contraseña Admin (mín. 6)"
-              class="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs outline-none dark:text-white" />
-            <input id="supMaxCol" type="number" min="1" value="10" required placeholder="Máx. cobradores"
-              class="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs outline-none dark:text-white" />
-            <input id="supMaxMb" type="number" min="50" value="500" required placeholder="Límite R2 (MB)"
-              class="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs outline-none dark:text-white" />
-          </div>
-          <button type="submit" id="btnSupCreateCompany" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs">
-            Crear Empresa
-          </button>
-        </form>
+        <!-- Superadmin Navigation Tabs -->
+        <div class="flex items-center gap-2">
+          <button type="button" data-sup-tab="empresas" class="sup-tab-btn px-4 py-2 rounded-full text-xs font-bold bg-emerald-600 text-white">Empresas</button>
+          <button type="button" data-sup-tab="admins" class="sup-tab-btn px-4 py-2 rounded-full text-xs font-bold bg-white dark:bg-[#121214] border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300">Administradores</button>
+        </div>
 
-        <div id="supCompaniesList" class="space-y-2.5"></div>
+        <!-- SUPERADMIN TAB: EMPRESAS -->
+        <div id="supPanel-empresas" class="space-y-4">
+          <form id="supNewCompanyForm" class="bg-white dark:bg-[#121214] p-4 rounded-3xl border border-slate-200/80 dark:border-white/10 space-y-3">
+            <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">Nueva Empresa + Administrador</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="space-y-1">
+                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nombre de la empresa</label>
+                <input id="supCmpName" type="text" required placeholder="Ej: CrediVictoria SAC"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
+              </div>
+              <div class="space-y-1">
+                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nombre completo del Administrador</label>
+                <input id="supAdmName" type="text" required placeholder="Ej: Ana Torres"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
+              </div>
+              <div class="space-y-1">
+                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Usuario del Administrador</label>
+                <input id="supAdmUser" type="text" required placeholder="Ej: admin_victoria"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
+              </div>
+              <div class="space-y-1">
+                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Contraseña inicial (mín. 6 caracteres)</label>
+                <input id="supAdmPass" type="password" required minlength="6" placeholder="••••••••"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
+              </div>
+              <div class="space-y-1">
+                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center justify-between">
+                  <span>Límite de cobradores</span>
+                  <span class="text-[10px] font-normal text-slate-400">Cuentas activas</span>
+                </label>
+                <input id="supMaxCol" type="number" min="1" max="500" value="10" required
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold outline-none dark:text-white" />
+              </div>
+              <div class="space-y-1">
+                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center justify-between">
+                  <span>Almacenamiento en nube (MB)</span>
+                  <span class="text-[10px] font-normal text-slate-400">Fotos y videos R2</span>
+                </label>
+                <input id="supMaxMb" type="number" min="50" max="100000" value="500" required
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold outline-none dark:text-white" />
+              </div>
+            </div>
+            <button type="submit" id="btnSupCreateCompany" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-full text-xs shadow-sm">
+              Crear Empresa y Administrador
+            </button>
+          </form>
+
+          <div id="supCompaniesList" class="space-y-2.5"></div>
+        </div>
+
+        <!-- SUPERADMIN TAB: ADMINISTRADORES -->
+        <div id="supPanel-admins" class="hidden space-y-4">
+          <form id="supNewAdminForm" class="bg-white dark:bg-[#121214] p-4 rounded-3xl border border-slate-200/80 dark:border-white/10 space-y-3">
+            <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">Agregar Administrador a Empresa</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div class="space-y-1">
+                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Empresa</label>
+                <select id="supNewAdmCompany" required
+                  class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white"></select>
+              </div>
+              <div class="space-y-1">
+                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nombre completo</label>
+                <input id="supNewAdmFullName" type="text" required placeholder="Ej: Luis Ramírez"
+                  class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
+              </div>
+              <div class="space-y-1">
+                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Usuario</label>
+                <input id="supNewAdmUsername" type="text" required placeholder="Ej: luis_admin"
+                  class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
+              </div>
+              <div class="space-y-1">
+                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Contraseña (mín. 6)</label>
+                <input id="supNewAdmPassword" type="password" required minlength="6" placeholder="••••••••"
+                  class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
+              </div>
+            </div>
+            <button type="submit" id="btnSupCreateAdmin" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-full text-xs">
+              Crear Administrador
+            </button>
+          </form>
+
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs font-bold text-slate-600 dark:text-slate-300">Administradores registrados</p>
+            <select id="supFilterAdminCompany"
+              class="px-3 py-1.5 rounded-full bg-white dark:bg-[#121214] border border-slate-200 dark:border-white/10 text-[11px] font-bold dark:text-white">
+              <option value="todos">Todas las empresas</option>
+            </select>
+          </div>
+          <div id="supAdminsList" class="space-y-2.5"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7. UNIVERSAL EDIT SHEET (COMPANY / ADMIN / COLLECTOR / REASSIGN CLIENT) — ZERO id^="modal" COLLISION -->
+    <div id="cfEditSheet" class="hidden fixed inset-0 z-[105] bg-slate-900/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="bg-white dark:bg-[#121214] w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[88vh] flex flex-col shadow-2xl border border-slate-200 dark:border-white/15 overflow-hidden">
+        <div class="shrink-0 p-4 border-b border-slate-100 dark:border-white/10 flex items-center justify-between gap-2">
+          <h3 id="cfEditSheetHeading" class="font-extrabold text-base text-slate-900 dark:text-white">Editar</h3>
+          <button type="button" id="btnCloseCfEditSheet" class="w-9 h-9 rounded-full bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-200 flex items-center justify-center">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div id="cfEditSheetBody" class="flex-1 overflow-y-auto p-4 text-xs"></div>
       </div>
     </div>
   `;
@@ -473,10 +981,14 @@ function injectOverlaysHtml() {
 
 export function showAuthOverlay(errorMsg = '') {
   stopCollectorGpsHeartbeat();
+  stopAdminLivePolling();
+  exitAdminEmpresaMode();
   document.getElementById('pinLockOverlay')?.classList.add('hidden');
+  document.getElementById('pinSetupOverlay')?.classList.add('hidden');
   document.getElementById('superadminOverlay')?.classList.add('hidden');
-  document.getElementById('modalAdminHub')?.classList.add('hidden');
   document.getElementById('modalAdminCollectorDetail')?.classList.add('hidden');
+  document.getElementById('cfEditSheet')?.classList.add('hidden');
+  unlockBodySafe();
   const overlay = document.getElementById('authOverlay');
   if (overlay) overlay.classList.remove('hidden');
   const errEl = document.getElementById('cfLoginError');
@@ -493,14 +1005,8 @@ export function hideAuthOverlay() {
 export async function refreshSecuritySettingsUI() {
   const user = getStoredUser();
   if (!user) return;
-  const initials = (user.fullName || user.username || 'PF')
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((s) => s[0] || '')
-    .join('')
-    .toUpperCase();
   const av = document.getElementById('secUserAvatar');
-  if (av) av.textContent = initials || 'PF';
+  if (av) av.textContent = getInitials(user.fullName || user.username);
   const fn = document.getElementById('secUserFullName');
   if (fn) fn.textContent = user.fullName || user.username;
   const rm = document.getElementById('secUserRoleMeta');
@@ -518,26 +1024,18 @@ export async function refreshSecuritySettingsUI() {
   const timeoutSel = document.getElementById('secLockTimeoutSelect');
   if (timeoutSel) timeoutSel.value = String(getLockTimeoutMinutes());
 
-  const adminRow = document.getElementById('secAdminQuickRow');
-  if (adminRow) adminRow.classList.toggle('hidden', user.role !== 'admin');
-
-  // Role-based UI visibility in index_2.html
   const isAdmin = user.role === 'admin';
   document.getElementById('adminHeaderHubBtn')?.classList.toggle('hidden', !isAdmin);
   document.getElementById('adminRefreshMapBtn')?.classList.toggle('hidden', !isAdmin);
   document.getElementById('adminFloatingRefreshMapBtn')?.classList.toggle('hidden', !isAdmin);
-
-  // Hide JSON backup row for collectors (strict RBAC!)
   document.getElementById('settingsBackupRow')?.classList.toggle('hidden', user.role === 'collector');
 
-  // Biometry capability
   const bioSupported = await isBiometrySupported();
   const bioRow = document.getElementById('secBiometryRow');
   const bioBtn = document.getElementById('btnToggleBiometry');
   if (bioRow) bioRow.classList.toggle('hidden', !bioSupported);
   if (bioBtn) {
-    const enabled = hasBiometryEnabledForUser(user.id);
-    bioBtn.textContent = enabled ? 'Desactivar' : 'Activar';
+    bioBtn.textContent = hasBiometryEnabledForUser(user.id) ? 'Desactivar' : 'Activar';
   }
 }
 
@@ -550,6 +1048,7 @@ export async function confirmLogoutFlow() {
 
   const doLogout = async () => {
     stopCollectorGpsHeartbeat();
+    stopAdminLivePolling();
     try {
       await cfRequest('/api/auth/logout', { method: 'POST', skipAuthRedirect: true });
     } catch {}
@@ -569,7 +1068,7 @@ export async function confirmLogoutFlow() {
   }
 }
 
-/* ==================== PIN LOCK & INACTIVITY TIMER ==================== */
+/* ==================== PIN LOCK SCREEN (UNLOCK) ==================== */
 
 function renderPinDots() {
   const dots = document.querySelectorAll('#pinDotsWrap .pin-dot');
@@ -586,7 +1085,7 @@ export async function lockAppNow(force = false) {
   const user = getStoredUser();
   if (!user || !getToken()) return;
   if (!user.hasPin && !force) {
-    toast('Primero crea un PIN de 4 dígitos en Configuración.', 'info');
+    toast('Primero crea un PIN de 4 dígitos.', 'info');
     return;
   }
   setAppLockedFlag(true);
@@ -629,7 +1128,6 @@ async function submitPinBuffer() {
     pinBuffer = '';
     renderPinDots();
     if (err.status === 401 && !err.data?.attemptsRemaining && err.data?.attemptsRemaining !== 0) {
-      // Session was revoked by admin or company suspended!
       clearLocalSessionStorage();
       if (hostHooks?.wipeLocalDataOnLogout) await hostHooks.wipeLocalDataOnLogout();
       showAuthOverlay('Tu sesión fue revocada. Inicia sesión nuevamente.');
@@ -659,28 +1157,723 @@ function setupInactivityTracking() {
   });
 }
 
+/* ==================== INTERACTIVE 2-STEP iOS PIN SETUP KEYPAD ==================== */
+
+function renderPinSetupUI(errorMsg = '') {
+  const user = getStoredUser();
+  const heading = document.getElementById('pinSetupHeading');
+  const subtitle = document.getElementById('pinSetupSubtitle');
+  const badges = document.getElementById('pinSetupStepBadges');
+  const keypadBox = document.getElementById('pinSetupKeypadBox');
+  const passBox = document.getElementById('pinSetupPasswordBox');
+  const fallbackBtn = document.getElementById('btnPinUsePasswordFallback');
+  const errEl = document.getElementById('pinSetupError');
+
+  if (pinSetupState.mode === 'disable') {
+    heading.textContent = 'Desactivar PIN';
+    subtitle.textContent = pinSetupState.usePasswordFallback
+      ? 'Confirma con la contraseña de tu cuenta'
+      : 'Ingresa tu PIN actual de 4 dígitos para quitarlo';
+    badges.innerHTML = `<span class="px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300">Confirmar baja de PIN</span>`;
+  } else if (pinSetupState.step === 'current') {
+    heading.textContent = 'Cambiar PIN';
+    subtitle.textContent = pinSetupState.usePasswordFallback
+      ? 'Confirma tu contraseña actual'
+      : 'Primero ingresa tu PIN actual';
+    badges.innerHTML = `<span class="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">Paso 1 de 3 · Actual</span>`;
+  } else if (pinSetupState.step === 'new') {
+    heading.textContent = user?.hasPin ? 'Nuevo PIN de 4 dígitos' : 'Crear PIN de 4 dígitos';
+    subtitle.textContent = 'Toca 4 números en el teclado';
+    badges.innerHTML = `<span class="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">${user?.hasPin ? 'Paso 2 de 3' : 'Paso 1 de 2'} · Nuevo PIN</span>`;
+  } else {
+    heading.textContent = 'Confirmar PIN';
+    subtitle.textContent = 'Vuelve a ingresar los mismos 4 dígitos';
+    badges.innerHTML = `<span class="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">${user?.hasPin ? 'Paso 3 de 3' : 'Paso 2 de 2'} · Confirmar</span>`;
+  }
+
+  keypadBox.classList.toggle('hidden', pinSetupState.usePasswordFallback);
+  passBox.classList.toggle('hidden', !pinSetupState.usePasswordFallback);
+  fallbackBtn.classList.toggle('hidden', pinSetupState.step !== 'current');
+
+  const dots = document.querySelectorAll('#pinSetupDotsWrap .pin-setup-dot');
+  dots.forEach((d, idx) => {
+    if (idx < pinSetupState.buffer.length) {
+      d.classList.add('bg-emerald-500', 'border-emerald-500', 'scale-110');
+    } else {
+      d.classList.remove('bg-emerald-500', 'border-emerald-500', 'scale-110');
+    }
+  });
+
+  if (errEl) errEl.textContent = errorMsg || '';
+}
+
 function openPinSetupModal(mode = 'set') {
   const user = getStoredUser();
-  const modal = document.getElementById('modalPinSetup');
-  if (!modal || !user) return;
-  modal.dataset.mode = mode;
-  document.getElementById('modalPinSetupTitle').textContent =
-    mode === 'disable' ? 'Desactivar PIN de 4 dígitos' : user.hasPin ? 'Cambiar PIN de 4 dígitos' : 'Crear PIN de 4 dígitos';
-  document.getElementById('pinCurrentWrap').classList.toggle('hidden', !user.hasPin);
-  document.getElementById('pinNewWrap').classList.toggle('hidden', mode === 'disable');
-  document.getElementById('pinConfirmWrap').classList.toggle('hidden', mode === 'disable');
-  document.getElementById('cfPinCurrentInput').value = '';
-  document.getElementById('cfPinNewInput').value = '';
-  document.getElementById('cfPinConfirmInput').value = '';
-  const errEl = document.getElementById('cfPinSetupError');
-  errEl.classList.add('hidden');
-  errEl.textContent = '';
-  document.getElementById('cfPinSetupSubmitBtn').textContent = mode === 'disable' ? 'Desactivar PIN' : 'Guardar PIN';
-  modal.classList.remove('hidden');
+  const overlay = document.getElementById('pinSetupOverlay');
+  if (!overlay || !user) return;
+  pinSetupState = {
+    mode,
+    step: user.hasPin ? 'current' : 'new',
+    usePasswordFallback: false,
+    currentSecret: '',
+    firstPin: '',
+    buffer: '',
+    submitting: false,
+  };
+  document.getElementById('pinSetupPasswordInput').value = '';
+  document.getElementById('pinSetupPassError')?.classList.add('hidden');
+  renderPinSetupUI('');
+  overlay.classList.remove('hidden');
   icons();
 }
 
-/* ==================== ADMIN LIVE MAP: "ACTUALIZAR MAPA" ==================== */
+function closePinSetupOverlay() {
+  document.getElementById('pinSetupOverlay')?.classList.add('hidden');
+  unlockBodySafe();
+}
+
+async function handlePinSetupCompleteDigit() {
+  if (pinSetupState.submitting || pinSetupState.buffer.length !== 4) return;
+  const code = pinSetupState.buffer;
+
+  if (pinSetupState.mode === 'disable') {
+    pinSetupState.submitting = true;
+    renderPinSetupUI('Desactivando PIN...');
+    try {
+      await cfRequest('/api/auth/pin/disable', { method: 'POST', body: { currentPin: code } });
+      const me = await cfRequest('/api/auth/me');
+      setSession(getToken(), me.user);
+      closePinSetupOverlay();
+      refreshSecuritySettingsUI();
+      toast('PIN desactivado.');
+    } catch (err) {
+      if (navigator.vibrate) navigator.vibrate([40, 40, 40]);
+      pinSetupState.buffer = '';
+      renderPinSetupUI(err.message || 'PIN actual incorrecto.');
+    } finally {
+      pinSetupState.submitting = false;
+    }
+    return;
+  }
+
+  if (pinSetupState.step === 'current') {
+    pinSetupState.currentSecret = code;
+    pinSetupState.buffer = '';
+    pinSetupState.step = 'new';
+    renderPinSetupUI('');
+    return;
+  }
+
+  if (pinSetupState.step === 'new') {
+    pinSetupState.firstPin = code;
+    pinSetupState.buffer = '';
+    pinSetupState.step = 'confirm';
+    renderPinSetupUI('');
+    return;
+  }
+
+  if (pinSetupState.step === 'confirm') {
+    if (code !== pinSetupState.firstPin) {
+      if (navigator.vibrate) navigator.vibrate([40, 40, 40]);
+      pinSetupState.firstPin = '';
+      pinSetupState.buffer = '';
+      pinSetupState.step = 'new';
+      renderPinSetupUI('Los PIN no coincidieron. Intenta nuevamente.');
+      return;
+    }
+
+    pinSetupState.submitting = true;
+    renderPinSetupUI('Guardando PIN...');
+    try {
+      const body = { pin: code };
+      if (getStoredUser()?.hasPin) {
+        if (/^\d{4}$/.test(pinSetupState.currentSecret)) body.currentPin = pinSetupState.currentSecret;
+        else body.password = pinSetupState.currentSecret;
+      }
+      await cfRequest('/api/auth/pin/set', { method: 'POST', body });
+      const me = await cfRequest('/api/auth/me');
+      setSession(getToken(), me.user);
+      closePinSetupOverlay();
+      refreshSecuritySettingsUI();
+      resetInactivityTimer();
+      toast('PIN de 4 dígitos guardado correctamente.');
+    } catch (err) {
+      if (navigator.vibrate) navigator.vibrate([40, 40, 40]);
+      pinSetupState.buffer = '';
+      if (getStoredUser()?.hasPin) {
+        pinSetupState.step = 'current';
+        pinSetupState.currentSecret = '';
+        pinSetupState.firstPin = '';
+      } else {
+        pinSetupState.step = 'new';
+        pinSetupState.firstPin = '';
+      }
+      renderPinSetupUI(err.message || 'No se pudo guardar el PIN.');
+    } finally {
+      pinSetupState.submitting = false;
+    }
+  }
+}
+
+/* ==================== DEDICATED ADMIN EMPRESA MODE ==================== */
+
+export async function enterAdminEmpresaMode() {
+  const user = getStoredUser();
+  if (!user || user.role !== 'admin') return;
+  document.body.classList.add('role-admin-mode');
+  const shell = document.getElementById('adminEmpresaShell');
+  if (shell) shell.classList.remove('hidden');
+  const titleEl = document.getElementById('admHeaderCompanyName');
+  if (titleEl) titleEl.textContent = `${user.companyName || 'Mi Empresa'} · @${user.username}`;
+  syncAdminThemeIcon();
+  switchAdminEmpresaTab(adminActiveTab || 'resumen', false);
+  await refreshAdminEmpresaViews();
+  icons();
+}
+
+export function exitAdminEmpresaMode() {
+  stopAdminLivePolling();
+  document.body.classList.remove('role-admin-mode');
+  document.getElementById('adminEmpresaShell')?.classList.add('hidden');
+}
+
+function syncAdminThemeIcon() {
+  const isDark = document.documentElement.classList.contains('dark');
+  const ico = document.getElementById('admThemeIcon');
+  if (ico) ico.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+  if (adminMapInstance && adminMapCurrentTheme !== isDark) {
+    applyAdminMapThemeStyle();
+  }
+  icons();
+}
+
+export async function refreshAdminEmpresaViews() {
+  const user = getStoredUser();
+  if (!user || user.role !== 'admin') return;
+  await Promise.all([loadAdminOverviewData(), loadAdminCollectorsList()]);
+  renderAdminCarteraList();
+  if (adminActiveTab === 'mapa' && adminMapMode === 'live') {
+    await refreshAdminLiveMap(false);
+  }
+  if (adminActiveTab === 'gestion' && adminGestionSubTab === 'auditoria') {
+    await loadAdminAuditsList();
+  }
+  icons();
+}
+
+function switchAdminEmpresaTab(tabName, animate = true) {
+  const prevTab = adminActiveTab;
+  if (prevTab === tabName && animate) {
+    document.getElementById('admViewport')?.scrollTo({ top: 0, behavior: 'smooth' });
+    return;
+  }
+  if (adminTabCrossfadeTimer) {
+    clearTimeout(adminTabCrossfadeTimer);
+    adminTabCrossfadeTimer = null;
+  }
+
+  adminActiveTab = tabName;
+  document.querySelectorAll('.adm-nav-btn').forEach((b) => {
+    b.classList.toggle('adm-active', b.dataset.admTab === tabName);
+  });
+
+  if (tabName !== 'mapa') {
+    stopAdminLivePolling();
+  }
+
+  const swapPanels = () => {
+    ['resumen', 'equipo', 'cartera', 'mapa', 'gestion'].forEach((t) => {
+      const sec = document.getElementById('admPanel-' + t);
+      if (!sec) return;
+      if (t === tabName) {
+        sec.classList.remove('hidden', 'lg-tab-enter', 'lg-tab-exit');
+        void sec.offsetWidth;
+        sec.classList.add('lg-tab-enter');
+      } else {
+        sec.classList.add('hidden');
+        sec.classList.remove('lg-tab-enter', 'lg-tab-exit');
+      }
+    });
+    document.getElementById('admViewport')?.scrollTo(0, 0);
+
+    if (tabName === 'resumen') loadAdminOverviewData();
+    if (tabName === 'equipo') loadAdminCollectorsList();
+    if (tabName === 'cartera') renderAdminCarteraList();
+    if (tabName === 'mapa') {
+      initOrResizeAdminMap();
+      populateAdminHistoryCollectors();
+      if (adminMapMode === 'live') {
+        refreshAdminLiveMap(false);
+        startAdminLivePolling();
+      }
+    }
+    if (tabName === 'gestion') {
+      loadAdminCollectorsList();
+      if (adminGestionSubTab === 'auditoria') loadAdminAuditsList();
+    }
+    icons();
+  };
+
+  const prevEl = prevTab ? document.getElementById('admPanel-' + prevTab) : null;
+  if (animate && prevEl && !prevEl.classList.contains('hidden') && prevTab !== tabName) {
+    prevEl.classList.remove('lg-tab-enter');
+    prevEl.classList.add('lg-tab-exit');
+    adminTabCrossfadeTimer = setTimeout(() => {
+      adminTabCrossfadeTimer = null;
+      swapPanels();
+    }, 95);
+  } else {
+    swapPanels();
+  }
+}
+
+function switchAdminGestionSubTab(sub) {
+  adminGestionSubTab = sub;
+  document.querySelectorAll('.adm-gsub-btn').forEach((b) => {
+    const active = b.dataset.admGsub === sub;
+    b.className = active
+      ? 'adm-gsub-btn px-3.5 py-1.5 rounded-full text-xs font-bold bg-emerald-600 text-white shrink-0'
+      : 'adm-gsub-btn px-3.5 py-1.5 rounded-full text-xs font-bold bg-white dark:bg-[#121214] border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 shrink-0';
+  });
+  ['gastos', 'cuadres', 'importar', 'auditoria'].forEach((s) => {
+    const el = document.getElementById('admGSub-' + s);
+    if (!el) return;
+    el.classList.toggle('hidden', s !== sub);
+    if (s === sub) {
+      el.classList.remove('lg-tab-enter');
+      void el.offsetWidth;
+      el.classList.add('lg-tab-enter');
+    }
+  });
+  if (sub === 'auditoria') loadAdminAuditsList();
+  if (sub === 'cuadres' || sub === 'importar') loadAdminCollectorsList();
+}
+
+export async function openAdminHub(initialTab = 'resumen') {
+  const user = getStoredUser();
+  if (!user || user.role !== 'admin') return;
+  await enterAdminEmpresaMode();
+  const mapTab = { resumen: 'resumen', equipo: 'equipo', importar: 'gestion', auditoria: 'gestion' };
+  switchAdminEmpresaTab(mapTab[initialTab] || 'resumen', false);
+  if (initialTab === 'importar' || initialTab === 'auditoria') {
+    switchAdminGestionSubTab(initialTab);
+  }
+}
+
+async function loadAdminOverviewData() {
+  try {
+    const ov = await cfRequest('/api/admin/overview');
+    adminOverviewCache = ov;
+    const k = ov.kpis || {};
+    const isSunday = new Date().getDay() === 0;
+    const dateLbl = document.getElementById('admSummaryDateLabel');
+    if (dateLbl) {
+      dateLbl.textContent = isSunday
+        ? `${ov.date || todayPeruYmd()} · Domingo (Día no laborable)`
+        : `Jornada del ${ov.date || todayPeruYmd()} · ${k.payments_count_today || 0} pagos registrados`;
+    }
+
+    const grid = document.getElementById('admKpisGrid');
+    if (grid) {
+      grid.innerHTML = `
+        <div class="bg-white dark:bg-[#121214] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10">
+          <p class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Cobrado hoy</p>
+          <p class="text-lg font-black text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">${money(k.collected_today)}</p>
+        </div>
+        <div class="bg-white dark:bg-[#121214] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10">
+          <p class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Prestado hoy</p>
+          <p class="text-lg font-black text-amber-600 dark:text-amber-400 tabular-nums mt-0.5">${money(k.lent_today)}</p>
+        </div>
+        <div class="bg-white dark:bg-[#121214] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10">
+          <p class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Caja neta hoy</p>
+          <p class="text-lg font-black text-slate-900 dark:text-white tabular-nums mt-0.5">${money(k.net_cash_today)}</p>
+        </div>
+        <div class="bg-white dark:bg-[#121214] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10">
+          <p class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Morosidad</p>
+          <p class="text-lg font-black text-rose-600 dark:text-rose-400 tabular-nums mt-0.5">${Number(k.delinquency_rate || 0).toFixed(1)}%</p>
+        </div>
+      `;
+    }
+
+    const mixCard = document.getElementById('admPaymentMixCard');
+    if (mixCard) {
+      const cash = Number(k.cash_today || 0);
+      const yape = Number(k.yape_today || 0);
+      const plin = Number(k.plin_today || 0);
+      const exps = Number(k.expenses_today || 0);
+      mixCard.innerHTML = `
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-extrabold text-slate-900 dark:text-white">Desglose de Caja de Hoy</span>
+          <span class="text-[11px] font-bold text-rose-600 dark:text-rose-400">Gastos: -${money(exps)}</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="bg-slate-50 dark:bg-white/5 rounded-xl p-2.5">
+            <p class="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">Efectivo</p>
+            <p class="text-sm font-black text-slate-900 dark:text-white tabular-nums">${money(cash)}</p>
+          </div>
+          <div class="bg-slate-50 dark:bg-white/5 rounded-xl p-2.5">
+            <p class="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">Yape</p>
+            <p class="text-sm font-black text-purple-600 dark:text-purple-400 tabular-nums">${money(yape)}</p>
+          </div>
+          <div class="bg-slate-50 dark:bg-white/5 rounded-xl p-2.5">
+            <p class="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">Plin</p>
+            <p class="text-sm font-black text-sky-600 dark:text-sky-400 tabular-nums">${money(plin)}</p>
+          </div>
+        </div>
+      `;
+    }
+
+    // Alerts
+    const alertsBox = document.getElementById('admAlertsBox');
+    const alerts = ov.alerts || [];
+    if (alertsBox) {
+      if (alerts.length > 0) {
+        alertsBox.classList.remove('hidden');
+        alertsBox.innerHTML = alerts
+          .slice(0, 4)
+          .map(
+            (a) => `
+          <div class="bg-amber-500/10 border border-amber-500/25 rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-amber-800 dark:text-amber-200 flex items-center gap-2">
+            <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-500 shrink-0"></i>
+            <span>${esc(a.message || a)}</span>
+          </div>`
+          )
+          .join('');
+      } else {
+        alertsBox.classList.add('hidden');
+        alertsBox.innerHTML = '';
+      }
+    }
+
+    // Team ranking / progress
+    const rankingEl = document.getElementById('admTeamProgressList');
+    const ranking = ov.ranking || [];
+    if (rankingEl) {
+      rankingEl.innerHTML = ranking.length
+        ? ranking
+            .map((r) => {
+              const collected = Number(r.collected_today || 0);
+              const goal = Number(r.daily_goal || 0);
+              const pct = goal > 0 ? Math.min(100, Math.round((collected / goal) * 100)) : collected > 0 ? 100 : 0;
+              return `
+                <div onclick="window.openAdminCollectorDetail('${esc(r.id)}')"
+                  class="cursor-pointer bg-slate-50 dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/10 p-3 rounded-2xl transition space-y-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <div class="w-8 h-8 rounded-full bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 font-black text-xs flex items-center justify-center shrink-0">${esc(getInitials(r.full_name))}</div>
+                      <div class="min-w-0">
+                        <p class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${esc(r.full_name)}</p>
+                        <p class="text-[10.5px] text-slate-500 dark:text-slate-400">@${esc(r.username)} · ${r.payments_count || 0} cobros</p>
+                      </div>
+                    </div>
+                    <div class="text-right shrink-0">
+                      <p class="text-xs font-black text-emerald-600 dark:text-emerald-400 tabular-nums">${money(collected)}</p>
+                      <p class="text-[10px] text-slate-400 tabular-nums">${pct}%</p>
+                    </div>
+                  </div>
+                  <div class="w-full h-1.5 rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
+                    <div class="h-full rounded-full bg-emerald-500" style="width:${pct}%"></div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')
+        : '<p class="text-xs text-slate-400 text-center py-3">Aún no tienes cobradores registrados. Ve a la pestaña Equipo para crear uno.</p>';
+    }
+
+    // Expenses list in Gestión
+    const expEl = document.getElementById('adminExpensesList');
+    if (expEl) {
+      const exps = ov.expenses || [];
+      expEl.innerHTML = exps.length
+        ? exps
+            .map(
+              (e) => `
+          <div class="flex items-center justify-between gap-2 bg-slate-50 dark:bg-white/5 px-3 py-2.5 rounded-xl">
+            <span class="font-bold text-xs text-slate-700 dark:text-slate-200 truncate">${esc(e.category)} ${e.note ? `· ${esc(e.note)}` : ''}</span>
+            <span class="font-black text-xs text-rose-600 dark:text-rose-400 tabular-nums shrink-0">-${money(e.amount)}</span>
+          </div>`
+            )
+            .join('')
+        : '<p class="text-xs text-slate-400 text-center py-2">Sin gastos registrados hoy.</p>';
+    }
+    icons();
+  } catch (err) {
+    toast(err.message || 'Error cargando resumen de empresa', 'error');
+  }
+}
+
+async function loadAdminCollectorsList() {
+  try {
+    const res = await cfRequest('/api/admin/collectors');
+    const list = res.collectors || [];
+    adminCollectorsCache = list;
+
+    const sub = document.getElementById('admTeamSubtitle');
+    if (sub) {
+      const activeCnt = list.filter((c) => c.status === 'active').length;
+      sub.textContent = `${activeCnt} activo(s) de ${list.length} cobrador(es) · Toca para abrir Ficha o Editar`;
+    }
+
+    const el = document.getElementById('adminCollectorsList');
+    if (el) {
+      el.innerHTML = list.length
+        ? list
+            .map(
+              (c) => `
+          <div class="bg-white dark:bg-[#121214] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10 space-y-2.5">
+            <div class="flex items-center justify-between gap-2.5">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-10 h-10 rounded-2xl bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 font-black text-sm flex items-center justify-center shrink-0">${esc(getInitials(c.full_name))}</div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <p class="font-extrabold text-sm text-slate-900 dark:text-white truncate">${esc(c.full_name)}</p>
+                    ${pinBadgeHtml(c.pin_status)}
+                    ${c.status !== 'active' ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600">Desactivado</span>' : ''}
+                  </div>
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">@${esc(c.username)} · ${c.client_count || 0} clientes · Hoy: <b class="text-emerald-600 dark:text-emerald-400 tabular-nums">${money(c.collected_today)}</b></p>
+                </div>
+              </div>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 pt-1 border-t border-slate-100 dark:border-white/10">
+              <button type="button" onclick="window.openAdminCollectorDetail('${esc(c.id)}')"
+                class="py-2 rounded-xl bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 font-bold text-[11px] flex items-center justify-center gap-1">
+                <i data-lucide="id-card" class="w-3.5 h-3.5"></i> Ficha
+              </button>
+              <button type="button" onclick="window.openEditCollectorSheet('${esc(c.id)}')"
+                class="py-2 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100 font-bold text-[11px] flex items-center justify-center gap-1">
+                <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Editar
+              </button>
+              <button type="button" onclick="window.filterCarteraByCollector('${esc(c.id)}')"
+                class="py-2 rounded-xl bg-sky-500/12 text-sky-700 dark:text-sky-300 font-bold text-[11px] flex items-center justify-center gap-1">
+                <i data-lucide="users" class="w-3.5 h-3.5"></i> Clientes
+              </button>
+            </div>
+          </div>`
+            )
+            .join('')
+        : '<div class="bg-white dark:bg-[#121214] p-6 rounded-2xl border border-slate-200/80 dark:border-white/10 text-center text-xs text-slate-400">Aún no hay cobradores registrados. Pulsa <b>+ Nuevo</b> arriba para crear el primero.</div>';
+    }
+
+    // Populate dropdowns (Import, Cuadre, History Trail)
+    const activeCols = list.filter((c) => c.status === 'active');
+    const impSel = document.getElementById('adminImportCollectorSelect');
+    if (impSel) {
+      impSel.innerHTML =
+        `<option value="">Sin asignar (empresa)</option>` +
+        activeCols.map((c) => `<option value="${esc(c.id)}">${esc(c.full_name)} (@${esc(c.username)})</option>`).join('');
+    }
+
+    const closSel = document.getElementById('admClosureCollectorSelect');
+    if (closSel) {
+      const prevVal = closSel.value;
+      closSel.innerHTML =
+        `<option value="">Elegir cobrador...</option>` +
+        list.map((c) => `<option value="${esc(c.id)}">${esc(c.full_name)} — Cobrado hoy: ${money(c.collected_today)}</option>`).join('');
+      if (prevVal) closSel.value = prevVal;
+    }
+
+    populateAdminHistoryCollectors();
+    renderAdminCarteraCollectorChips();
+    icons();
+  } catch (err) {
+    toast(err.message || 'Error cargando equipo', 'error');
+  }
+}
+
+/* ==================== ADMIN CARTERA (CLIENTS BY COLLECTOR + 1-CLICK REASSIGN) ==================== */
+
+function renderAdminCarteraCollectorChips() {
+  const wrap = document.getElementById('admCarteraCollectorChips');
+  if (!wrap) return;
+  const chips = [
+    { id: 'todos', label: 'Todos' },
+    ...adminCollectorsCache.map((c) => ({
+      id: c.id,
+      label: String(c.full_name || c.username).split(/\s+/).slice(0, 2).join(' '),
+    })),
+    { id: 'unassigned', label: 'Sin asignar' },
+  ];
+  wrap.innerHTML = chips
+    .map((ch) => {
+      const active = adminCarteraCollectorFilter === ch.id;
+      return `<button type="button" data-adm-ccol="${esc(ch.id)}"
+        class="px-3 py-1.5 rounded-full text-[11px] font-bold shrink-0 transition ${
+          active
+            ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+            : 'bg-white dark:bg-[#121214] border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300'
+        }">${esc(ch.label)}</button>`;
+    })
+    .join('');
+
+  wrap.querySelectorAll('[data-adm-ccol]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      adminCarteraCollectorFilter = btn.dataset.admCcol;
+      renderAdminCarteraCollectorChips();
+      renderAdminCarteraList();
+    });
+  });
+}
+
+function getClientStatusForAdmin(client, loans) {
+  const clientLoans = loans.filter((l) => l.clientId === client.id);
+  const activeLoans = clientLoans.filter((l) => l.status === 'activo');
+  if (!activeLoans.length) return { status: 'pagado', remaining: 0, dailyQuota: 0, overdueDays: 0 };
+
+  const todayStr = todayPeruYmd();
+  let remaining = 0;
+  let dailyQuota = 0;
+  let overdueDays = 0;
+  for (const l of activeLoans) {
+    const rem = Math.max(0, Number(l.total || 0) - Number(l.paidAmount || 0));
+    remaining += rem;
+    dailyQuota += Number(l.dailyQuota || 0);
+    const sched = Array.isArray(l.schedule) ? l.schedule : [];
+    const dueUntilYesterday = sched.filter((d) => d < todayStr).length;
+    const paidQuotas = l.dailyQuota > 0 ? Math.floor((Number(l.paidAmount || 0) + 0.01) / Number(l.dailyQuota)) : 0;
+    const lag = Math.max(0, dueUntilYesterday - paidQuotas);
+    if (lag > overdueDays) overdueDays = lag;
+  }
+  return {
+    status: overdueDays > 0 ? 'mora' : 'al_dia',
+    remaining,
+    dailyQuota,
+    overdueDays,
+  };
+}
+
+function renderAdminCarteraList() {
+  const listEl = document.getElementById('admCarteraList');
+  if (!listEl) return;
+  const data = hostHooks?.getAppData ? hostHooks.getAppData() : { clients: [], loans: [] };
+  const clients = data.clients || [];
+  const loans = data.loans || [];
+  const colMap = new Map(adminCollectorsCache.map((c) => [c.id, c]));
+  const q = adminCarteraSearch.trim().toLowerCase();
+
+  const filtered = clients
+    .map((c) => ({ client: c, fin: getClientStatusForAdmin(c, loans) }))
+    .filter(({ client, fin }) => {
+      if (adminCarteraCollectorFilter === 'unassigned') {
+        if (client.assignedCollectorId) return false;
+      } else if (adminCarteraCollectorFilter !== 'todos') {
+        if (client.assignedCollectorId !== adminCarteraCollectorFilter) return false;
+      }
+      if (adminCarteraStatusFilter !== 'todos' && fin.status !== adminCarteraStatusFilter) return false;
+      if (q) {
+        const hay = `${client.name || ''} ${client.firstName || ''} ${client.lastName || ''} ${client.dni || ''} ${client.phone || ''} ${client.address || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => b.fin.overdueDays - a.fin.overdueDays || b.fin.remaining - a.fin.remaining);
+
+  const counterEl = document.getElementById('admCarteraCounter');
+  if (counterEl) {
+    counterEl.textContent = `Mostrando ${filtered.length} de ${clients.length} cliente(s) en la empresa`;
+  }
+
+  listEl.innerHTML = filtered.length
+    ? filtered
+        .map(({ client, fin }) => {
+          const owner = client.assignedCollectorId ? colMap.get(client.assignedCollectorId) : null;
+          const ownerLabel = owner ? owner.full_name : 'Sin asignar';
+          const statusBadge =
+            fin.status === 'mora'
+              ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300">Mora ${fin.overdueDays}d</span>`
+              : fin.status === 'al_dia'
+              ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">Al día</span>`
+              : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-slate-300">Sin activo</span>`;
+
+          return `
+            <div class="bg-white dark:bg-[#121214] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10 space-y-2.5">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <p class="font-extrabold text-sm text-slate-900 dark:text-white truncate">${esc(client.name || `${client.firstName} ${client.lastName}`)}</p>
+                    ${statusBadge}
+                  </div>
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    ${client.dni ? `DNI ${esc(client.dni)} · ` : ''}${esc(client.phone || client.address || 'Sin teléfono')}
+                  </p>
+                  <div class="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
+                    owner ? 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                  }">
+                    <i data-lucide="user-check" class="w-3 h-3"></i>
+                    <span>Cobrador: ${esc(ownerLabel)}</span>
+                  </div>
+                </div>
+                <div class="text-right shrink-0">
+                  <p class="text-[10px] text-slate-400">Saldo</p>
+                  <p class="text-sm font-black text-slate-900 dark:text-white tabular-nums">${money(fin.remaining)}</p>
+                  ${fin.dailyQuota > 0 ? `<p class="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold tabular-nums">Cuota ${money(fin.dailyQuota)}</p>` : ''}
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-100 dark:border-white/10">
+                <button type="button" onclick="window.openClientDetail && window.openClientDetail('${esc(client.id)}')"
+                  class="py-2 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100 font-bold text-[11px] flex items-center justify-center gap-1">
+                  <i data-lucide="folder-open" class="w-3.5 h-3.5 text-emerald-500"></i> Ver Ficha / R2
+                </button>
+                <button type="button" onclick="window.openReassignSingleClientSheet('${esc(client.id)}')"
+                  class="py-2 rounded-xl bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 font-bold text-[11px] flex items-center justify-center gap-1">
+                  <i data-lucide="arrow-left-right" class="w-3.5 h-3.5"></i> Reasignar
+                </button>
+              </div>
+            </div>
+          `;
+        })
+        .join('')
+    : '<div class="bg-white dark:bg-[#121214] p-6 rounded-2xl border border-slate-200/80 dark:border-white/10 text-center text-xs text-slate-400">No se encontraron clientes con estos filtros.</div>';
+
+  icons();
+}
+
+window.filterCarteraByCollector = function (collectorId) {
+  adminCarteraCollectorFilter = collectorId || 'todos';
+  renderAdminCarteraCollectorChips();
+  switchAdminEmpresaTab('cartera', true);
+  renderAdminCarteraList();
+};
+
+/* ==================== ADMIN LIVE MAP (15s ON-DEMAND) + ROUTE TRAIL REPLAY ==================== */
+
+function getAdminMapStyleUrl() {
+  const isDark = document.documentElement.classList.contains('dark');
+  return isDark
+    ? 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'
+    : 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json';
+}
+
+function applyAdminMapThemeStyle() {
+  if (!adminMapInstance) return;
+  const isDark = document.documentElement.classList.contains('dark');
+  adminMapCurrentTheme = isDark;
+  adminMapInstance.setStyle(getAdminMapStyleUrl());
+}
+
+function initOrResizeAdminMap() {
+  const container = document.getElementById('adminLiveMapCanvas');
+  const maplibregl = window.maplibregl;
+  if (!container || !maplibregl) return;
+
+  if (!adminMapInstance) {
+    adminMapCurrentTheme = document.documentElement.classList.contains('dark');
+    adminMapInstance = new maplibregl.Map({
+      container,
+      style: getAdminMapStyleUrl(),
+      center: [-77.0428, -12.0464],
+      zoom: 12,
+      attributionControl: false,
+    });
+    adminMapInstance.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'top-right');
+  } else {
+    requestAnimationFrame(() => {
+      try {
+        adminMapInstance.resize();
+      } catch {}
+    });
+  }
+}
 
 export function clearAdminCollectorMarkers() {
   adminCollectorMarkers.forEach((m) => {
@@ -691,197 +1884,355 @@ export function clearAdminCollectorMarkers() {
   adminCollectorMarkers = [];
 }
 
-export async function refreshAdminCollectorPins(btnEl = null, focusUserId = null) {
-  const user = getStoredUser();
-  if (!user || user.role !== 'admin') return;
-  const map = hostHooks?.getMapInstance ? hostHooks.getMapInstance() : null;
+function clearAdminTrailVisuals() {
+  adminTrailMarkers.forEach((m) => {
+    try {
+      m.remove();
+    } catch {}
+  });
+  adminTrailMarkers = [];
+  if (adminMapInstance) {
+    try {
+      if (adminMapInstance.getLayer('adm-trail-line')) adminMapInstance.removeLayer('adm-trail-line');
+      if (adminMapInstance.getSource('adm-trail-src')) adminMapInstance.removeSource('adm-trail-src');
+    } catch {}
+  }
+}
+
+function stopAdminLivePolling() {
+  if (adminLiveTimer) {
+    clearInterval(adminLiveTimer);
+    adminLiveTimer = null;
+  }
+}
+
+function startAdminLivePolling() {
+  stopAdminLivePolling();
+  if (!adminLiveEnabled || adminActiveTab !== 'mapa' || adminMapMode !== 'live') return;
+  adminLiveTimer = setInterval(() => {
+    if (document.visibilityState === 'visible' && adminActiveTab === 'mapa' && adminMapMode === 'live' && getStoredUser()?.role === 'admin') {
+      refreshAdminLiveMap(false);
+    }
+  }, 15000);
+}
+
+function renderAdminMapCollectorStrip() {
+  const strip = document.getElementById('admMapCollectorStrip');
+  if (!strip) return;
+  const items = [{ user_id: 'todos', full_name: 'Todos', is_live: false, updated_at: null }, ...adminLocationsCache];
+  strip.innerHTML = items
+    .map((loc) => {
+      const active = adminMapFilterCollectorId === loc.user_id;
+      const dot =
+        loc.user_id === 'todos'
+          ? ''
+          : `<span class="w-2 h-2 rounded-full inline-block ${loc.is_live ? 'bg-emerald-500' : loc.updated_at ? 'bg-amber-500' : 'bg-slate-400'}"></span>`;
+      const name = String(loc.full_name || loc.username || 'Cobrador').split(/\s+/).slice(0, 2).join(' ');
+      return `<button type="button" data-adm-mapcol="${esc(loc.user_id)}"
+        class="px-3 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 shrink-0 transition ${
+          active
+            ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+            : 'bg-white dark:bg-[#121214] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200'
+        }">${dot}<span>${esc(name)}</span></button>`;
+    })
+    .join('');
+
+  strip.querySelectorAll('[data-adm-mapcol]').forEach((b) => {
+    b.addEventListener('click', () => {
+      adminMapFilterCollectorId = b.dataset.admMapcol;
+      renderAdminMapCollectorStrip();
+      drawAdminLiveMarkers(adminMapFilterCollectorId !== 'todos' ? adminMapFilterCollectorId : null, true);
+    });
+  });
+}
+
+function drawAdminLiveMarkers(focusUserId = null, fit = false) {
+  const map = adminMapInstance || (hostHooks?.getMapInstance ? hostHooks.getMapInstance() : null);
   const maplibregl = window.maplibregl;
   if (!map || !maplibregl) return;
 
-  const setLoading = window.setButtonLoading;
-  if (btnEl && setLoading) setLoading(btnEl, true, 'Actualizando...');
-  try {
-    const res = await cfRequest('/api/admin/locations');
-    const locs = res.locations || [];
-    clearAdminCollectorMarkers();
+  clearAdminCollectorMarkers();
+  const list =
+    adminMapFilterCollectorId === 'todos'
+      ? adminLocationsCache
+      : adminLocationsCache.filter((l) => l.user_id === adminMapFilterCollectorId);
 
-    let liveCount = 0;
-    const bounds = new maplibregl.LngLatBounds();
-    let focusCoords = null;
+  const bounds = new maplibregl.LngLatBounds();
+  let focusCoords = null;
+  let markersAdded = 0;
 
-    locs.forEach((loc) => {
-      if (loc.lat === null || loc.lng === null) return;
-      if (loc.is_live) liveCount++;
-      bounds.extend([loc.lng, loc.lat]);
-      if (focusUserId && loc.user_id === focusUserId) {
-        focusCoords = [loc.lng, loc.lat];
-      }
-
-      const agoText = formatMinutesAgo(loc.minutes_ago, loc.updated_at);
-      const shortName = String(loc.full_name || loc.username || 'Cobrador').split(/\s+/).slice(0, 2).join(' ');
-
-      const el = document.createElement('div');
-      el.className = 'flex items-center gap-1.5 px-2.5 py-1 rounded-full shadow-lg border cursor-pointer transition active:scale-95';
-      el.style.cssText = loc.is_live
-        ? 'background:rgba(16,185,129,0.95);color:#fff;border-color:rgba(255,255,255,0.85);font-size:11px;font-weight:800;white-space:nowrap;'
-        : 'background:rgba(51,65,85,0.92);color:#e2e8f0;border-color:rgba(255,255,255,0.45);font-size:11px;font-weight:700;white-space:nowrap;';
-      el.innerHTML = `
-        <span style="width:8px;height:8px;border-radius:9999px;background:${loc.is_live ? '#bbf7d0' : '#f59e0b'};display:inline-block;${loc.is_live ? 'box-shadow:0 0 0 4px rgba(187,247,208,0.35);' : ''}"></span>
-        <span>${esc(shortName)}</span>
-        <span style="opacity:.85;font-size:10px;font-weight:600;">· ${esc(agoText)}</span>
-      `;
-
-      const popupHtml = `
-        <div class="min-w-[195px] space-y-2 text-xs">
-          <div>
-            <p class="font-extrabold text-slate-900 dark:text-white">${esc(loc.full_name)}</p>
-            <p class="text-[10.5px] text-slate-500 dark:text-slate-300">@${esc(loc.username)} · ${esc(agoText)}</p>
-            ${loc.accuracy ? `<p class="text-[10px] text-slate-400">Precisión GPS: ±${Math.round(loc.accuracy)}m</p>` : ''}
-          </div>
-          <button type="button" onclick="window.openAdminCollectorDetail('${esc(loc.user_id)}')"
-            class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-1.5 px-3 rounded-full text-[11px]">
-            Ver Ficha de Cobrador
-          </button>
-        </div>
-      `;
-
-      const popup = new maplibregl.Popup({ offset: 16, closeButton: false, className: 'lg-map-popup' }).setHTML(popupHtml);
-      const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' })
-        .setLngLat([loc.lng, loc.lat])
-        .setPopup(popup)
-        .addTo(map);
-      adminCollectorMarkers.push(marker);
-    });
-
-    if (focusCoords) {
-      map.flyTo({ center: focusCoords, zoom: 16, essential: true });
-    } else if (adminCollectorMarkers.length > 0 && btnEl) {
-      map.fitBounds(bounds, { padding: 60, maxZoom: 15, animate: true });
+  list.forEach((loc) => {
+    if (loc.lat === null || loc.lng === null) return;
+    markersAdded++;
+    bounds.extend([loc.lng, loc.lat]);
+    if (focusUserId && loc.user_id === focusUserId) {
+      focusCoords = [loc.lng, loc.lat];
     }
 
-    if (btnEl) {
-      const withGps = locs.filter((l) => l.lat !== null && l.lng !== null).length;
+    const agoText = formatMinutesAgo(loc.minutes_ago, loc.updated_at);
+    const shortName = String(loc.full_name || loc.username || 'Cobrador').split(/\s+/).slice(0, 2).join(' ');
+
+    const el = document.createElement('div');
+    el.className = 'flex items-center gap-1.5 px-2.5 py-1 rounded-full shadow-lg border cursor-pointer transition active:scale-95';
+    el.style.cssText = loc.is_live
+      ? 'background:rgba(16,185,129,0.95);color:#fff;border-color:rgba(255,255,255,0.85);font-size:11px;font-weight:800;white-space:nowrap;'
+      : 'background:rgba(51,65,85,0.92);color:#e2e8f0;border-color:rgba(255,255,255,0.45);font-size:11px;font-weight:700;white-space:nowrap;';
+    el.innerHTML = `
+      <span style="width:8px;height:8px;border-radius:9999px;background:${loc.is_live ? '#bbf7d0' : '#f59e0b'};display:inline-block;${loc.is_live ? 'box-shadow:0 0 0 4px rgba(187,247,208,0.35);' : ''}"></span>
+      <span>${esc(shortName)}</span>
+      <span style="opacity:.85;font-size:10px;font-weight:600;">· ${esc(agoText)}</span>
+    `;
+
+    const popupHtml = `
+      <div class="min-w-[205px] space-y-2 text-xs">
+        <div>
+          <p class="font-extrabold text-slate-900 dark:text-white">${esc(loc.full_name)}</p>
+          <p class="text-[10.5px] text-slate-500 dark:text-slate-300">@${esc(loc.username)} · ${esc(agoText)}</p>
+          ${loc.accuracy ? `<p class="text-[10px] text-slate-400">Precisión GPS: ±${Math.round(loc.accuracy)}m</p>` : ''}
+        </div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button type="button" onclick="window.openAdminCollectorDetail('${esc(loc.user_id)}')"
+            class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-1.5 px-2 rounded-full text-[10.5px]">
+            Ver Ficha
+          </button>
+          <button type="button" onclick="window.openCollectorTrailToday('${esc(loc.user_id)}')"
+            class="bg-sky-600 hover:bg-sky-700 text-white font-bold py-1.5 px-2 rounded-full text-[10.5px]">
+            Recorrido hoy
+          </button>
+        </div>
+      </div>
+    `;
+
+    const popup = new maplibregl.Popup({ offset: 16, closeButton: false, className: 'lg-map-popup' }).setHTML(popupHtml);
+    const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+      .setLngLat([loc.lng, loc.lat])
+      .setPopup(popup)
+      .addTo(map);
+    adminCollectorMarkers.push(marker);
+  });
+
+  if (focusCoords) {
+    map.flyTo({ center: focusCoords, zoom: 16, essential: true });
+  } else if (fit && markersAdded > 0) {
+    map.fitBounds(bounds, { padding: 60, maxZoom: 15, animate: true });
+  }
+}
+
+async function refreshAdminLiveMap(showFeedback = false, focusUserId = null) {
+  const user = getStoredUser();
+  if (!user || user.role !== 'admin') return;
+  initOrResizeAdminMap();
+  clearAdminTrailVisuals();
+  try {
+    const res = await cfRequest('/api/admin/locations');
+    adminLocationsCache = res.locations || [];
+    renderAdminMapCollectorStrip();
+    drawAdminLiveMarkers(focusUserId, showFeedback || Boolean(focusUserId));
+
+    const liveCount = adminLocationsCache.filter((l) => l.is_live).length;
+    const withGps = adminLocationsCache.filter((l) => l.lat !== null && l.lng !== null).length;
+    const pill = document.getElementById('admMapLastSyncPill');
+    if (pill) {
+      const hhmm = new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      pill.textContent = `Actualizado ${hhmm} · ${liveCount} en vivo / ${withGps} con señal`;
+    }
+    if (showFeedback) {
       toast(
         withGps > 0
-          ? `Mapa actualizado: ${withGps} cobrador(es) (${liveCount} en ruta)`
+          ? `Mapa actualizado: ${withGps} cobrador(es) (${liveCount} en vivo)`
           : 'Mapa actualizado: aún ningún cobrador reportó GPS.',
         'info'
       );
     }
   } catch (err) {
-    if (btnEl) toast(err.message || 'No se pudo actualizar ubicaciones.', 'error');
-  } finally {
-    if (btnEl && setLoading) setLoading(btnEl, false);
+    if (showFeedback) toast(err.message || 'No se pudo actualizar el mapa.', 'error');
   }
 }
 
-/* ==================== ADMIN EMPRESA HUB & FICHA DE COBRADOR ==================== */
-
-export async function openAdminHub(initialTab = 'resumen') {
-  const user = getStoredUser();
-  if (!user || user.role !== 'admin') return;
-  document.getElementById('adminHubCompanyTitle').textContent = user.companyName || 'Panel de Empresa';
-  document.getElementById('modalAdminHub')?.classList.remove('hidden');
-  switchAdminHubTab(initialTab);
-  await loadAdminOverviewData();
-  icons();
+export async function refreshAdminCollectorPins(btnEl = null, focusUserId = null) {
+  await refreshAdminLiveMap(Boolean(btnEl), focusUserId);
 }
 
-function switchAdminHubTab(tabName) {
-  document.querySelectorAll('.admin-hub-tab').forEach((b) => {
-    b.classList.toggle('active', b.dataset.adminTab === tabName);
-  });
-  ['resumen', 'equipo', 'importar', 'auditoria'].forEach((t) => {
-    document.getElementById('adminTab-' + t)?.classList.toggle('hidden', t !== tabName);
-  });
-  if (tabName === 'equipo' || tabName === 'importar') loadAdminCollectorsList();
-  if (tabName === 'auditoria') loadAdminAuditsList();
+function populateAdminHistoryCollectors() {
+  const sel = document.getElementById('admHistCollectorSelect');
+  const dateInp = document.getElementById('admHistDateInput');
+  if (dateInp && !dateInp.value) {
+    dateInp.value = todayPeruYmd();
+    dateInp.max = todayPeruYmd();
+  }
+  if (!sel) return;
+  const prev = sel.value;
+  sel.innerHTML = adminCollectorsCache.length
+    ? adminCollectorsCache.map((c) => `<option value="${esc(c.id)}">${esc(c.full_name)} (@${esc(c.username)})</option>`).join('')
+    : '<option value="">Sin cobradores</option>';
+  if (prev && adminCollectorsCache.some((c) => c.id === prev)) sel.value = prev;
 }
 
-async function loadAdminOverviewData() {
+function setAdminMapMode(mode) {
+  adminMapMode = mode;
+  document.querySelectorAll('.adm-mapmode-btn').forEach((b) => {
+    const active = b.dataset.admMapmode === mode;
+    b.className = active
+      ? 'adm-mapmode-btn px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-600 text-white'
+      : 'adm-mapmode-btn px-3 py-1 rounded-full text-[11px] font-bold text-slate-600 dark:text-slate-300';
+  });
+  document.getElementById('admMapLiveControls')?.classList.toggle('hidden', mode !== 'live');
+  document.getElementById('admMapHistoryForm')?.classList.toggle('hidden', mode !== 'history');
+
+  if (mode === 'live') {
+    clearAdminTrailVisuals();
+    refreshAdminLiveMap(false);
+    startAdminLivePolling();
+  } else {
+    stopAdminLivePolling();
+    clearAdminCollectorMarkers();
+    populateAdminHistoryCollectors();
+  }
+}
+
+async function loadAdminHistoryTrail() {
+  const collectorId = document.getElementById('admHistCollectorSelect')?.value;
+  const date = document.getElementById('admHistDateInput')?.value || todayPeruYmd();
+  const from = document.getElementById('admHistFromTime')?.value || '07:00';
+  const to = document.getElementById('admHistToTime')?.value || '20:00';
+  if (!collectorId) return toast('Selecciona un cobrador.', 'error');
+
+  initOrResizeAdminMap();
+  clearAdminCollectorMarkers();
+  clearAdminTrailVisuals();
+
+  const btn = document.getElementById('btnAdmLoadHistoryTrail');
+  if (btn) btn.disabled = true;
   try {
-    const ov = await cfRequest('/api/admin/overview');
-    const k = ov.kpis || {};
-    const grid = document.getElementById('adminKpisGrid');
-    if (grid) {
-      grid.innerHTML = `
-        <div class="bg-slate-50 dark:bg-slate-800/70 p-3 rounded-2xl border border-slate-200 dark:border-slate-700">
-          <p class="text-[10px] text-slate-500">Cobrado hoy</p>
-          <p class="text-base font-black text-emerald-600 dark:text-emerald-400">${money(k.collected_today)}</p>
-        </div>
-        <div class="bg-slate-50 dark:bg-slate-800/70 p-3 rounded-2xl border border-slate-200 dark:border-slate-700">
-          <p class="text-[10px] text-slate-500">Prestado hoy</p>
-          <p class="text-base font-black text-amber-600 dark:text-amber-400">${money(k.lent_today)}</p>
-        </div>
-        <div class="bg-slate-50 dark:bg-slate-800/70 p-3 rounded-2xl border border-slate-200 dark:border-slate-700">
-          <p class="text-[10px] text-slate-500">Caja neta</p>
-          <p class="text-base font-black text-slate-900 dark:text-white">${money(k.net_cash_today)}</p>
-        </div>
-        <div class="bg-slate-50 dark:bg-slate-800/70 p-3 rounded-2xl border border-slate-200 dark:border-slate-700">
-          <p class="text-[10px] text-slate-500">Morosidad</p>
-          <p class="text-base font-black text-rose-600 dark:text-rose-400">${Number(k.delinquency_rate || 0).toFixed(1)}%</p>
-        </div>
+    const res = await cfRequest(
+      `/api/admin/locations/history?collectorId=${encodeURIComponent(collectorId)}&date=${encodeURIComponent(date)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
+    );
+    const pts = res.points || [];
+    const stops = res.stops || [];
+    const map = adminMapInstance;
+    const maplibregl = window.maplibregl;
+
+    const sumBar = document.getElementById('admHistSummaryBar');
+    if (sumBar) {
+      sumBar.classList.remove('hidden');
+      sumBar.innerHTML = `
+        <span>${esc(res.collector?.full_name || 'Cobrador')} · ${esc(date)} (${esc(from)}–${esc(to)})</span>
+        <span>${res.totalKm || 0} km · ${pts.length} pts · ${stops.length} cobros</span>
       `;
     }
-    const expEl = document.getElementById('adminExpensesList');
-    if (expEl) {
-      const exps = ov.expenses || [];
-      expEl.innerHTML = exps.length
-        ? exps
-            .map(
-              (e) => `
-          <div class="flex items-center justify-between gap-2 bg-white dark:bg-slate-900 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700">
-            <span class="font-bold text-slate-700 dark:text-slate-200 truncate">${esc(e.category)} ${e.note ? `· ${esc(e.note)}` : ''}</span>
-            <span class="font-black text-rose-600 dark:text-rose-400 shrink-0">-${money(e.amount)}</span>
-          </div>`
-            )
-            .join('')
-        : '<p class="text-[11px] text-slate-400 text-center py-2">Sin gastos registrados hoy.</p>';
+
+    const pill = document.getElementById('admMapLastSyncPill');
+    if (pill) {
+      pill.textContent = pts.length ? `Recorrido trazado: ${res.totalKm || 0} km (${pts.length} puntos)` : 'Sin puntos GPS registrados en este rango';
+    }
+
+    if (!map || !maplibregl) return;
+    const bounds = new maplibregl.LngLatBounds();
+    let hasBounds = false;
+
+    const drawTrailLayer = () => {
+      if (pts.length >= 2) {
+        const coords = pts.map((p) => [p.lng, p.lat]);
+        if (map.getLayer('adm-trail-line')) map.removeLayer('adm-trail-line');
+        if (map.getSource('adm-trail-src')) map.removeSource('adm-trail-src');
+        map.addSource('adm-trail-src', {
+          type: 'geojson',
+          data: {
+            type: 'Feature',
+            geometry: { type: 'LineString', coordinates: coords },
+          },
+        });
+        map.addLayer({
+          id: 'adm-trail-line',
+          type: 'line',
+          source: 'adm-trail-src',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: {
+            'line-color': '#10b981',
+            'line-width': 4.5,
+            'line-opacity': 0.9,
+          },
+        });
+      }
+    };
+
+    if (map.isStyleLoaded()) drawTrailLayer();
+    else map.once('styledata', drawTrailLayer);
+
+    // Start & End markers
+    if (pts.length > 0) {
+      const first = pts[0];
+      const last = pts[pts.length - 1];
+      pts.forEach((p) => {
+        bounds.extend([p.lng, p.lat]);
+        hasBounds = true;
+      });
+
+      const mkBadge = (label, bg) => {
+        const d = document.createElement('div');
+        d.style.cssText = `background:${bg};color:#fff;padding:3px 9px;border-radius:9999px;font-size:10.5px;font-weight:800;border:2px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,0.3);white-space:nowrap;`;
+        d.textContent = label;
+        return d;
+      };
+
+      adminTrailMarkers.push(
+        new maplibregl.Marker({ element: mkBadge(`Inicio ${first.time}`, '#0284c7'), anchor: 'bottom' })
+          .setLngLat([first.lng, first.lat])
+          .addTo(map)
+      );
+      if (pts.length > 1) {
+        adminTrailMarkers.push(
+          new maplibregl.Marker({ element: mkBadge(`Fin ${last.time}`, '#059669'), anchor: 'bottom' })
+            .setLngLat([last.lng, last.lat])
+            .addTo(map)
+        );
+      }
+    }
+
+    // Payment stop markers along the trail
+    stops.forEach((s) => {
+      if (s.lat === null || s.lng === null) return;
+      bounds.extend([s.lng, s.lat]);
+      hasBounds = true;
+      const dot = document.createElement('div');
+      dot.style.cssText =
+        'width:24px;height:24px;border-radius:9999px;background:#f59e0b;color:#fff;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:900;box-shadow:0 3px 10px rgba(0,0,0,0.28);cursor:pointer;';
+      dot.textContent = 'S/';
+      const popup = new maplibregl.Popup({ offset: 14, closeButton: false }).setHTML(`
+        <div class="text-xs space-y-0.5">
+          <p class="font-extrabold text-slate-900">${esc(s.client_name)}</p>
+          <p class="font-bold text-emerald-600">${money(s.amount)} (${esc(s.method)})</p>
+          <p class="text-[10.5px] text-slate-500">Hora: ${esc(s.paid_time)}</p>
+        </div>
+      `);
+      adminTrailMarkers.push(
+        new maplibregl.Marker({ element: dot }).setLngLat([s.lng, s.lat]).setPopup(popup).addTo(map)
+      );
+    });
+
+    if (hasBounds) {
+      map.fitBounds(bounds, { padding: 60, maxZoom: 16, animate: true });
+    } else {
+      toast('No hay puntos GPS registrados en ese periodo.', 'info');
     }
   } catch (err) {
-    toast(err.message || 'Error cargando resumen de empresa', 'error');
+    toast(err.message || 'Error consultando recorrido.', 'error');
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
-async function loadAdminCollectorsList() {
-  try {
-    const res = await cfRequest('/api/admin/collectors');
-    const list = res.collectors || [];
-    const el = document.getElementById('adminCollectorsList');
-    if (el) {
-      el.innerHTML = list.length
-        ? list
-            .map(
-              (c) => `
-          <div onclick="window.openAdminCollectorDetail('${esc(c.id)}')"
-            class="cursor-pointer bg-slate-50 dark:bg-slate-800/70 hover:border-emerald-500/50 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 transition">
-            <div class="min-w-0">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <p class="font-extrabold text-sm text-slate-900 dark:text-white truncate">${esc(c.full_name)}</p>
-                ${pinBadgeHtml(c.pin_status)}
-                ${c.status !== 'active' ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600">Desactivado</span>' : ''}
-              </div>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">@${esc(c.username)} · ${c.client_count || 0} clientes · Hoy: <b class="text-emerald-600 dark:text-emerald-400">${money(c.collected_today)}</b></p>
-            </div>
-            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400 shrink-0"></i>
-          </div>`
-            )
-            .join('')
-        : '<p class="text-slate-400 text-center py-4">Aún no hay cobradores registrados.</p>';
-    }
+window.openCollectorTrailToday = function (collectorId) {
+  switchAdminEmpresaTab('mapa', false);
+  setAdminMapMode('history');
+  const sel = document.getElementById('admHistCollectorSelect');
+  if (sel) sel.value = collectorId;
+  const dt = document.getElementById('admHistDateInput');
+  if (dt) dt.value = todayPeruYmd();
+  loadAdminHistoryTrail();
+};
 
-    const impSel = document.getElementById('adminImportCollectorSelect');
-    if (impSel) {
-      const activeCols = list.filter((c) => c.status === 'active');
-      impSel.innerHTML =
-        `<option value="">Sin asignar (empresa)</option>` +
-        activeCols.map((c) => `<option value="${esc(c.id)}">${esc(c.full_name)} (@${esc(c.username)})</option>`).join('');
-    }
-    icons();
-  } catch (err) {
-    toast(err.message || 'Error cargando equipo', 'error');
-  }
-}
+/* ==================== ADMIN COLLECTOR DETAIL SHEET ==================== */
 
 async function loadAdminAuditsList() {
   try {
@@ -893,9 +2244,9 @@ async function loadAdminAuditsList() {
       ? items
           .map(
             (a) => `
-        <div class="bg-slate-50 dark:bg-slate-800/70 p-3 rounded-2xl border border-slate-200 dark:border-slate-700">
+        <div class="bg-white dark:bg-[#121214] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10">
           <div class="flex items-center justify-between gap-2">
-            <span class="font-extrabold text-slate-800 dark:text-slate-100">${esc(a.action)}</span>
+            <span class="font-extrabold text-xs text-slate-800 dark:text-slate-100">${esc(a.action)}</span>
             <span class="text-[10px] text-slate-400">${new Date(Number(a.created_at)).toLocaleString('es-PE')}</span>
           </div>
           <p class="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">${esc(a.detail || '')}</p>
@@ -903,7 +2254,7 @@ async function loadAdminAuditsList() {
         </div>`
           )
           .join('')
-      : '<p class="text-slate-400 text-center py-4">Sin registros de auditoría.</p>';
+      : '<p class="text-slate-400 text-center py-4 text-xs">Sin registros de auditoría.</p>';
   } catch (err) {
     toast(err.message || 'Error cargando auditoría', 'error');
   }
@@ -922,7 +2273,10 @@ export async function openAdminCollectorDetail(collectorId) {
       cfRequest(`/api/admin/collectors/${encodeURIComponent(collectorId)}/detail`),
       cfRequest('/api/admin/collectors'),
     ]);
-    activeAdminDetailData = { detail, allCollectors: (colsRes.collectors || []).filter((c) => c.status === 'active' && c.id !== collectorId) };
+    activeAdminDetailData = {
+      detail,
+      allCollectors: (colsRes.collectors || []).filter((c) => c.status === 'active' && c.id !== collectorId),
+    };
     renderCollectorDetailBody();
   } catch (err) {
     document.getElementById('colDetBody').innerHTML = `<p class="text-center text-rose-500 py-8">${esc(err.message)}</p>`;
@@ -939,6 +2293,11 @@ function renderCollectorDetailBody() {
   document.getElementById('colDetName').textContent = c.full_name;
   document.getElementById('colDetMeta').textContent = `@${c.username} · ${c.status === 'active' ? 'Activo' : 'Desactivado'}`;
 
+  const topEditBtn = document.getElementById('btnColDetEditTop');
+  if (topEditBtn) {
+    topEditBtn.onclick = () => openEditCollectorSheet(c.id);
+  }
+
   const filteredClients = (detail.clients || []).filter((cl) => {
     if (activeAdminDetailFilter === 'todos') return true;
     return cl.loan_status === activeAdminDetailFilter;
@@ -954,51 +2313,50 @@ function renderCollectorDetailBody() {
         <span class="font-black text-emerald-600 dark:text-emerald-400">${t.effectiveness_pct || 0}% meta</span>
       </div>
       <div class="flex items-baseline justify-between">
-        <span class="text-xl font-black text-slate-900 dark:text-white">${money(t.collected_today)}</span>
-        <span class="text-[11px] text-slate-500">Meta ruta: <b>${money(t.daily_goal)}</b></span>
+        <span class="text-xl font-black text-slate-900 dark:text-white tabular-nums">${money(t.collected_today)}</span>
+        <span class="text-[11px] text-slate-500">Meta ruta: <b class="tabular-nums">${money(t.daily_goal)}</b></span>
       </div>
       <div class="grid grid-cols-3 gap-2 text-center pt-1.5 border-t border-emerald-500/15">
-        <div><p class="text-[10px] text-slate-500">Efectivo</p><p class="font-extrabold text-slate-900 dark:text-white">${money(t.cash_today)}</p></div>
-        <div><p class="text-[10px] text-slate-500">Yape</p><p class="font-extrabold text-slate-900 dark:text-white">${money(t.yape_today)}</p></div>
-        <div><p class="text-[10px] text-slate-500">Plin</p><p class="font-extrabold text-slate-900 dark:text-white">${money(t.plin_today)}</p></div>
+        <div><p class="text-[10px] text-slate-500">Efectivo</p><p class="font-extrabold text-slate-900 dark:text-white tabular-nums">${money(t.cash_today)}</p></div>
+        <div><p class="text-[10px] text-slate-500">Yape</p><p class="font-extrabold text-slate-900 dark:text-white tabular-nums">${money(t.yape_today)}</p></div>
+        <div><p class="text-[10px] text-slate-500">Plin</p><p class="font-extrabold text-slate-900 dark:text-white tabular-nums">${money(t.plin_today)}</p></div>
       </div>
     </div>
 
-    <div class="bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2.5">
+    <div class="bg-slate-50 dark:bg-white/5 p-3.5 rounded-2xl border border-slate-200 dark:border-white/10 space-y-2.5">
       <div class="flex items-center justify-between gap-2">
         <span class="font-bold text-slate-800 dark:text-slate-100">Seguridad y GPS</span>
         ${pinBadgeHtml(c.pin_status)}
       </div>
       <div class="flex items-center justify-between gap-2 text-[11px]">
         <span class="text-slate-500 dark:text-slate-300">Último GPS: <b>${esc(locAgo)}</b></span>
-        ${
-          loc
-            ? `<button type="button" id="btnFocusColOnMap" class="px-2.5 py-1 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-300 font-bold text-[10.5px]">Ver en Mapa</button>`
-            : ''
-        }
+        <div class="flex items-center gap-1.5">
+          ${loc ? `<button type="button" id="btnFocusColOnMap" class="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-[10.5px]">En Vivo</button>` : ''}
+          <button type="button" id="btnColViewTrailToday" class="px-2.5 py-1 rounded-full bg-sky-500/15 text-sky-700 dark:text-sky-300 font-bold text-[10.5px]">Recorrido hoy</button>
+        </div>
       </div>
       <div class="grid grid-cols-3 gap-1.5 pt-1">
         <button type="button" id="btnColResetPin" class="py-2 px-2 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold text-[11px]">Resetear PIN</button>
-        <button type="button" id="btnColChangePass" class="py-2 px-2 rounded-xl bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 font-bold text-[11px]">Cambiar clave</button>
+        <button type="button" id="btnColEditAll" class="py-2 px-2 rounded-xl bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 font-bold text-[11px]">Editar datos</button>
         <button type="button" id="btnColToggleStatus" class="py-2 px-2 rounded-xl bg-rose-500/15 text-rose-700 dark:text-rose-300 font-bold text-[11px]">${c.status === 'active' ? 'Desactivar' : 'Reactivar'}</button>
       </div>
     </div>
 
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-      <form id="colClosureForm" class="bg-slate-50 dark:bg-slate-800/60 p-3 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2">
+      <form id="colClosureForm" class="bg-slate-50 dark:bg-white/5 p-3 rounded-2xl border border-slate-200 dark:border-white/10 space-y-2">
         <p class="font-bold text-slate-800 dark:text-slate-100">Cuadrar Caja de Hoy</p>
         <input id="colClosureDelivered" type="number" step="0.50" min="0" value="${Number(t.collected_today || 0).toFixed(2)}" required
-          class="w-full px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold dark:text-white" />
-        <button type="submit" class="w-full bg-emerald-600 text-white font-bold py-1.5 rounded-xl text-[11px]">Registrar Cuadre</button>
+          class="w-full px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/15 text-xs font-bold dark:text-white" />
+        <button type="submit" class="w-full bg-emerald-600 text-white font-bold py-1.5 rounded-full text-[11px]">Registrar Cuadre</button>
       </form>
 
-      <form id="colReassignForm" class="bg-slate-50 dark:bg-slate-800/60 p-3 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2">
+      <form id="colReassignForm" class="bg-slate-50 dark:bg-white/5 p-3 rounded-2xl border border-slate-200 dark:border-white/10 space-y-2">
         <p class="font-bold text-slate-800 dark:text-slate-100">Reasignar Toda su Ruta</p>
-        <select id="colReassignTarget" class="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs dark:text-white">
+        <select id="colReassignTarget" class="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/15 text-xs dark:text-white">
           <option value="">Elegir cobrador destino...</option>
           ${allCollectors.map((x) => `<option value="${esc(x.id)}">${esc(x.full_name)}</option>`).join('')}
         </select>
-        <button type="submit" class="w-full bg-indigo-600 text-white font-bold py-1.5 rounded-xl text-[11px]">Transferir Ruta</button>
+        <button type="submit" class="w-full bg-indigo-600 text-white font-bold py-1.5 rounded-full text-[11px]">Transferir Ruta</button>
       </form>
     </div>
 
@@ -1025,8 +2383,8 @@ function renderCollectorDetailBody() {
             ? filteredClients
                 .map(
                   (cl) => `
-            <div onclick="document.getElementById('modalAdminCollectorDetail').classList.add('hidden'); document.getElementById('modalAdminHub').classList.add('hidden'); window.openClientDetail && window.openClientDetail('${esc(cl.id)}')"
-              class="cursor-pointer bg-slate-50 dark:bg-slate-800/70 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
+            <div onclick="document.getElementById('modalAdminCollectorDetail').classList.add('hidden'); window.unlockBodyIfNoModals?.(); window.openClientDetail && window.openClientDetail('${esc(cl.id)}')"
+              class="cursor-pointer bg-slate-50 dark:bg-white/5 p-2.5 rounded-xl border border-slate-200 dark:border-white/10 flex items-center justify-between gap-2">
               <div class="min-w-0">
                 <p class="font-bold text-slate-900 dark:text-white truncate">${esc(cl.first_name)} ${esc(cl.last_name)}</p>
                 <p class="text-[10px] text-slate-500">Saldo: ${money(cl.remaining)} · ${cl.media_count || 0} fotos R2</p>
@@ -1050,13 +2408,21 @@ function renderCollectorDetailBody() {
 
   document.getElementById('btnFocusColOnMap')?.addEventListener('click', () => {
     document.getElementById('modalAdminCollectorDetail')?.classList.add('hidden');
-    document.getElementById('modalAdminHub')?.classList.add('hidden');
-    if (typeof window.switchTab === 'function') window.switchTab('mapa', true);
-    setTimeout(() => refreshAdminCollectorPins(null, c.id), 450);
+    unlockBodySafe();
+    switchAdminEmpresaTab('mapa', true);
+    setAdminMapMode('live');
+    adminMapFilterCollectorId = c.id;
+    setTimeout(() => refreshAdminLiveMap(false, c.id), 300);
+  });
+
+  document.getElementById('btnColViewTrailToday')?.addEventListener('click', () => {
+    document.getElementById('modalAdminCollectorDetail')?.classList.add('hidden');
+    unlockBodySafe();
+    window.openCollectorTrailToday(c.id);
   });
 
   document.getElementById('btnColResetPin')?.addEventListener('click', () => {
-    window.askConfirmAction?.(`¿Resetear el PIN de ${c.full_name}? Deberá crear un nuevo PIN de 4 dígitos.`, async () => {
+    window.askConfirmAction?.(`¿Resetear el PIN de ${c.full_name}? Deberá crear uno nuevo de 4 dígitos.`, async () => {
       await cfRequest(`/api/admin/collectors/${encodeURIComponent(c.id)}/reset-pin`, { method: 'POST' });
       toast('PIN reseteado y registrado en auditoría.');
       await openAdminCollectorDetail(c.id);
@@ -1064,33 +2430,8 @@ function renderCollectorDetailBody() {
     });
   });
 
-  document.getElementById('btnColChangePass')?.addEventListener('click', async () => {
-    const newPassword = window.prompt ? null : null;
-    // Inline password input inside modal (zero native prompt!)
-    const wrap = document.getElementById('colInlinePassWrap');
-    if (wrap) return;
-    const form = document.createElement('form');
-    form.id = 'colInlinePassWrap';
-    form.className = 'flex gap-1.5 pt-2';
-    form.innerHTML = `
-      <input type="password" minlength="6" required placeholder="Nueva contraseña (mín. 6)" class="flex-1 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-400 text-xs dark:text-white" />
-      <button type="submit" class="px-3 py-1.5 rounded-xl bg-indigo-600 text-white font-bold text-xs">Guardar</button>
-    `;
-    document.getElementById('btnColChangePass').closest('div').after(form);
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const pw = form.querySelector('input').value;
-      try {
-        await cfRequest(`/api/admin/collectors/${encodeURIComponent(c.id)}`, {
-          method: 'PATCH',
-          body: { newPassword: pw },
-        });
-        toast('Contraseña actualizada y sesiones previas revocadas.');
-        form.remove();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
-    });
+  document.getElementById('btnColEditAll')?.addEventListener('click', () => {
+    openEditCollectorSheet(c.id);
   });
 
   document.getElementById('btnColToggleStatus')?.addEventListener('click', () => {
@@ -1137,93 +2478,464 @@ function renderCollectorDetailBody() {
       });
       toast(`Ruta transferida (${res.reassigned || 0} clientes).`);
       await openAdminCollectorDetail(c.id);
-      if (hostHooks?.syncFromCloud) hostHooks.syncFromCloud(true);
+      if (hostHooks?.syncFromCloud) await hostHooks.syncFromCloud(true);
+      renderAdminCarteraList();
     } catch (err) {
       toast(err.message, 'error');
     }
   });
 }
 
-/* ==================== SUPERADMIN DASHBOARD ==================== */
+/* ==================== UNIVERSAL EDIT SHEETS (COMPANY, ADMIN, COLLECTOR, CLIENT REASSIGN) ==================== */
+
+function openCfEditSheet(title, html, onReady) {
+  const sheet = document.getElementById('cfEditSheet');
+  if (!sheet) return;
+  document.getElementById('cfEditSheetHeading').textContent = title;
+  const body = document.getElementById('cfEditSheetBody');
+  body.innerHTML = html;
+  sheet.classList.remove('hidden');
+  icons();
+  if (typeof onReady === 'function') onReady(body, () => closeCfEditSheet());
+}
+
+function closeCfEditSheet() {
+  document.getElementById('cfEditSheet')?.classList.add('hidden');
+  unlockBodySafe();
+}
+
+window.openEditCollectorSheet = function (collectorId) {
+  const c = adminCollectorsCache.find((x) => x.id === collectorId) || activeAdminDetailData?.detail?.collector;
+  if (!c) return toast('No se encontró la información del cobrador.', 'error');
+
+  openCfEditSheet(
+    'Editar Cobrador',
+    `
+      <form id="editCollectorSheetForm" class="space-y-3">
+        <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nombre completo</label>
+          <input id="edColFullName" type="text" required value="${esc(c.full_name)}"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
+        </div>
+        <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Usuario de acceso (@username)</label>
+          <input id="edColUsername" type="text" required value="${esc(c.username)}"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
+          <p class="text-[10px] text-slate-400">Cambiar el usuario cierra su sesión activa para iniciar con el nuevo.</p>
+        </div>
+        <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nueva contraseña (dejar vacío para no cambiar)</label>
+          <input id="edColNewPass" type="password" minlength="6" placeholder="Mín. 6 caracteres"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
+        </div>
+        <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Estado de cuenta</label>
+          <select id="edColStatus" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white">
+            <option value="active" ${c.status === 'active' ? 'selected' : ''}>Activo</option>
+            <option value="disabled" ${c.status !== 'active' ? 'selected' : ''}>Desactivado</option>
+          </select>
+        </div>
+        <label class="flex items-center gap-2 pt-1 text-xs font-semibold text-amber-700 dark:text-amber-300 cursor-pointer">
+          <input id="edColResetPin" type="checkbox" class="w-4 h-4 accent-amber-500 rounded" />
+          <span>Resetear PIN de 4 dígitos al guardar</span>
+        </label>
+        <button type="submit" class="w-full py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm">
+          Guardar cambios
+        </button>
+      </form>
+    `,
+    (body, close) => {
+      body.querySelector('#editCollectorSheetForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const payload = {
+          fullName: body.querySelector('#edColFullName').value.trim(),
+          username: body.querySelector('#edColUsername').value.trim(),
+          status: body.querySelector('#edColStatus').value,
+        };
+        const pw = body.querySelector('#edColNewPass').value;
+        if (pw) payload.newPassword = pw;
+        if (body.querySelector('#edColResetPin').checked) payload.resetPin = true;
+
+        try {
+          await cfRequest(`/api/admin/collectors/${encodeURIComponent(c.id)}`, { method: 'PATCH', body: payload });
+          toast('Cobrador actualizado correctamente.');
+          close();
+          await loadAdminCollectorsList();
+          if (activeAdminDetailId === c.id && !document.getElementById('modalAdminCollectorDetail')?.classList.contains('hidden')) {
+            await openAdminCollectorDetail(c.id);
+          }
+          renderAdminCarteraList();
+        } catch (err) {
+          toast(err.message || 'No se pudo actualizar el cobrador.', 'error');
+        }
+      });
+    }
+  );
+};
+
+window.openReassignSingleClientSheet = function (clientId) {
+  const data = hostHooks?.getAppData ? hostHooks.getAppData() : { clients: [] };
+  const client = (data.clients || []).find((c) => c.id === clientId);
+  if (!client) return;
+  const activeCols = adminCollectorsCache.filter((c) => c.status === 'active');
+  if (!activeCols.length) return toast('Primero crea al menos un cobrador activo.', 'info');
+
+  openCfEditSheet(
+    'Reasignar Cliente',
+    `
+      <form id="reassignSingleForm" class="space-y-3">
+        <div class="bg-slate-50 dark:bg-white/5 p-3 rounded-2xl">
+          <p class="font-extrabold text-sm text-slate-900 dark:text-white">${esc(client.name || `${client.firstName} ${client.lastName}`)}</p>
+          <p class="text-[11px] text-slate-500">Elige el nuevo cobrador responsable de este cliente:</p>
+        </div>
+        <select id="reassignSingleTarget" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white">
+          ${activeCols
+            .map(
+              (c) =>
+                `<option value="${esc(c.id)}" ${client.assignedCollectorId === c.id ? 'selected' : ''}>${esc(c.full_name)} (@${esc(c.username)})</option>`
+            )
+            .join('')}
+        </select>
+        <button type="submit" class="w-full py-3 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs">
+          Confirmar reasignación
+        </button>
+      </form>
+    `,
+    (body, close) => {
+      body.querySelector('#reassignSingleForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const toCollectorId = body.querySelector('#reassignSingleTarget').value;
+        try {
+          await cfRequest('/api/admin/reassign', { method: 'POST', body: { clientId, toCollectorId } });
+          toast('Cliente reasignado correctamente.');
+          close();
+          if (hostHooks?.syncFromCloud) await hostHooks.syncFromCloud(false);
+          await loadAdminCollectorsList();
+          renderAdminCarteraList();
+        } catch (err) {
+          toast(err.message || 'No se pudo reasignar.', 'error');
+        }
+      });
+    }
+  );
+};
+
+/* ==================== SUPERADMIN DASHBOARD (FULL CRUD) ==================== */
 
 export async function openSuperadminDashboard() {
   const user = getStoredUser();
   if (!user || user.role !== 'superadmin') return;
-  document.getElementById('supUserMeta').textContent = `@${user.username} · Superadmin Global`;
+  exitAdminEmpresaMode();
+  document.getElementById('supUserMeta').textContent = `@${user.username} · Control Global`;
   document.getElementById('superadminOverlay')?.classList.remove('hidden');
+  switchSuperadminTab(supActiveTab || 'empresas');
   await refreshSuperadminData();
   icons();
 }
 
+function switchSuperadminTab(tab) {
+  supActiveTab = tab;
+  document.querySelectorAll('.sup-tab-btn').forEach((b) => {
+    const active = b.dataset.supTab === tab;
+    b.className = active
+      ? 'sup-tab-btn px-4 py-2 rounded-full text-xs font-bold bg-emerald-600 text-white'
+      : 'sup-tab-btn px-4 py-2 rounded-full text-xs font-bold bg-white dark:bg-[#121214] border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300';
+  });
+  ['empresas', 'admins'].forEach((t) => {
+    const el = document.getElementById('supPanel-' + t);
+    if (!el) return;
+    el.classList.toggle('hidden', t !== tab);
+    if (t === tab) {
+      el.classList.remove('lg-tab-enter');
+      void el.offsetWidth;
+      el.classList.add('lg-tab-enter');
+    }
+  });
+}
+
 async function refreshSuperadminData() {
   try {
-    const [cmpRes, healthRes] = await Promise.all([
+    const [cmpRes, healthRes, admRes] = await Promise.all([
       cfRequest('/api/super/companies'),
       cfRequest('/api/super/health'),
+      cfRequest('/api/super/admins'),
     ]);
+    supCompaniesCache = cmpRes.companies || [];
+    supAdminsCache = admRes.admins || [];
+
     const st = healthRes.stats || {};
     const hg = document.getElementById('supHealthGrid');
     if (hg) {
       hg.innerHTML = `
-        <div class="glass-panel bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-slate-800">
-          <p class="text-[10px] text-slate-500">Empresas</p><p class="text-lg font-black text-slate-900 dark:text-white">${st.total_companies || 0}</p>
+        <div class="bg-white dark:bg-[#121214] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10">
+          <p class="text-[11px] font-semibold text-slate-500">Empresas</p><p class="text-xl font-black text-slate-900 dark:text-white tabular-nums">${st.total_companies || 0}</p>
         </div>
-        <div class="glass-panel bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-slate-800">
-          <p class="text-[10px] text-slate-500">Activas</p><p class="text-lg font-black text-emerald-600">${st.active_companies || 0}</p>
+        <div class="bg-white dark:bg-[#121214] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10">
+          <p class="text-[11px] font-semibold text-slate-500">Activas</p><p class="text-xl font-black text-emerald-600 tabular-nums">${st.active_companies || 0}</p>
         </div>
-        <div class="glass-panel bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-slate-800">
-          <p class="text-[10px] text-slate-500">Suspendidas</p><p class="text-lg font-black text-rose-600">${st.suspended_companies || 0}</p>
+        <div class="bg-white dark:bg-[#121214] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10">
+          <p class="text-[11px] font-semibold text-slate-500">Suspendidas</p><p class="text-xl font-black text-rose-600 tabular-nums">${st.suspended_companies || 0}</p>
         </div>
-        <div class="glass-panel bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-slate-800">
-          <p class="text-[10px] text-slate-500">Usuarios</p><p class="text-lg font-black text-indigo-600">${st.total_users || 0}</p>
+        <div class="bg-white dark:bg-[#121214] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10">
+          <p class="text-[11px] font-semibold text-slate-500">Usuarios</p><p class="text-xl font-black text-indigo-600 tabular-nums">${st.total_users || 0}</p>
         </div>
       `;
     }
-    const listEl = document.getElementById('supCompaniesList');
-    if (listEl) {
-      const companies = cmpRes.companies || [];
-      listEl.innerHTML = companies
-        .map(
-          (cmp) => `
-        <div class="glass-panel bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-          <div class="min-w-0">
-            <div class="flex items-center gap-2">
-              <p class="font-extrabold text-sm text-slate-900 dark:text-white truncate">${esc(cmp.name)}</p>
-              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${cmp.status === 'active' ? 'bg-emerald-500/15 text-emerald-600' : 'bg-rose-500/15 text-rose-600'}">${esc(cmp.status)}</span>
-            </div>
-            <p class="text-[11px] text-slate-500 mt-0.5">Cobradores: ${cmp.collectors_count || 0}/${cmp.max_collectors} · R2: ${((cmp.storage_bytes || 0) / (1024 * 1024)).toFixed(1)}/${cmp.storage_limit_mb} MB</p>
-          </div>
-          <button type="button" data-sup-toggle="${esc(cmp.id)}" data-sup-next="${cmp.status === 'active' ? 'suspended' : 'active'}"
-            class="px-3 py-1.5 rounded-full text-xs font-bold shrink-0 ${cmp.status === 'active' ? 'bg-rose-500/15 text-rose-600' : 'bg-emerald-500/15 text-emerald-600'}">
-            ${cmp.status === 'active' ? 'Suspender' : 'Reactivar'}
-          </button>
-        </div>`
-        )
-        .join('');
-      listEl.querySelectorAll('[data-sup-toggle]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          try {
-            await cfRequest(`/api/super/companies/${encodeURIComponent(btn.dataset.supToggle)}`, {
-              method: 'PATCH',
-              body: { status: btn.dataset.supNext },
-            });
-            toast('Estado de empresa actualizado.');
-            refreshSuperadminData();
-          } catch (err) {
-            toast(err.message, 'error');
-          }
-        });
-      });
+
+    // Populate company dropdowns in Admins tab
+    const newAdmCmpSel = document.getElementById('supNewAdmCompany');
+    if (newAdmCmpSel) {
+      newAdmCmpSel.innerHTML = supCompaniesCache.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
     }
+    const filterCmpSel = document.getElementById('supFilterAdminCompany');
+    if (filterCmpSel) {
+      filterCmpSel.innerHTML =
+        `<option value="todos">Todas las empresas</option>` +
+        supCompaniesCache.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+      filterCmpSel.value = supAdminFilterCompanyId;
+    }
+
+    renderSuperCompaniesList();
+    renderSuperAdminsList();
+    icons();
   } catch (err) {
     toast(err.message || 'Error cargando panel superadmin', 'error');
   }
 }
 
+function renderSuperCompaniesList() {
+  const listEl = document.getElementById('supCompaniesList');
+  if (!listEl) return;
+  listEl.innerHTML = supCompaniesCache.length
+    ? supCompaniesCache
+        .map((cmp) => {
+          const cmpAdmins = supAdminsCache.filter((a) => a.company_id === cmp.id);
+          return `
+        <div class="bg-white dark:bg-[#121214] p-4 rounded-3xl border border-slate-200/80 dark:border-white/10 space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <p class="font-extrabold text-sm text-slate-900 dark:text-white truncate">${esc(cmp.name)}</p>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${cmp.status === 'active' ? 'bg-emerald-500/15 text-emerald-600' : 'bg-rose-500/15 text-rose-600'}">${cmp.status === 'active' ? 'Activa' : 'Suspendida'}</span>
+              </div>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                Cobradores: <b>${cmp.collectors_count || 0}/${cmp.max_collectors}</b> · Nube R2: <b>${((cmp.storage_bytes || 0) / (1024 * 1024)).toFixed(1)}/${cmp.storage_limit_mb} MB</b> · Admins: <b>${cmpAdmins.length}</b>
+              </p>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-100 dark:border-white/10">
+            <button type="button" onclick="window.openEditCompanySheet('${esc(cmp.id)}')"
+              class="py-2 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100 font-bold text-[11px] flex items-center justify-center gap-1">
+              <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Editar
+            </button>
+            <button type="button" onclick="window.openCompanyAdminsTab('${esc(cmp.id)}')"
+              class="py-2 rounded-xl bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 font-bold text-[11px] flex items-center justify-center gap-1">
+              <i data-lucide="shield-check" class="w-3.5 h-3.5"></i> Admins (${cmpAdmins.length})
+            </button>
+            <button type="button" data-sup-toggle="${esc(cmp.id)}" data-sup-next="${cmp.status === 'active' ? 'suspended' : 'active'}"
+              class="py-2 rounded-xl font-bold text-[11px] ${cmp.status === 'active' ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300' : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'}">
+              ${cmp.status === 'active' ? 'Suspender' : 'Reactivar'}
+            </button>
+          </div>
+        </div>`;
+        })
+        .join('')
+    : '<p class="text-center text-xs text-slate-400 py-4">No hay empresas registradas.</p>';
+
+  listEl.querySelectorAll('[data-sup-toggle]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        await cfRequest(`/api/super/companies/${encodeURIComponent(btn.dataset.supToggle)}`, {
+          method: 'PATCH',
+          body: { status: btn.dataset.supNext },
+        });
+        toast('Estado de empresa actualizado.');
+        refreshSuperadminData();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+  });
+}
+
+function renderSuperAdminsList() {
+  const listEl = document.getElementById('supAdminsList');
+  if (!listEl) return;
+  const rows =
+    supAdminFilterCompanyId === 'todos'
+      ? supAdminsCache
+      : supAdminsCache.filter((a) => a.company_id === supAdminFilterCompanyId);
+
+  listEl.innerHTML = rows.length
+    ? rows
+        .map(
+          (a) => `
+        <div class="bg-white dark:bg-[#121214] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2.5">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <p class="font-extrabold text-sm text-slate-900 dark:text-white truncate">${esc(a.full_name)}</p>
+              ${pinBadgeHtml(a.pin_status)}
+              ${a.status !== 'active' ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600">Desactivado</span>' : ''}
+            </div>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">@${esc(a.username)} · Empresa: <b>${esc(a.company_name || 'Sin empresa')}</b></p>
+          </div>
+          <button type="button" onclick="window.openEditAdminSheet('${esc(a.id)}')"
+            class="px-3.5 py-2 rounded-full bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100 font-bold text-xs shrink-0 flex items-center gap-1">
+            <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Editar
+          </button>
+        </div>`
+        )
+        .join('')
+    : '<p class="text-center text-xs text-slate-400 py-4">No hay administradores en este filtro.</p>';
+  icons();
+}
+
+window.openCompanyAdminsTab = function (companyId) {
+  supAdminFilterCompanyId = companyId;
+  const sel = document.getElementById('supFilterAdminCompany');
+  if (sel) sel.value = companyId;
+  const createSel = document.getElementById('supNewAdmCompany');
+  if (createSel) createSel.value = companyId;
+  switchSuperadminTab('admins');
+  renderSuperAdminsList();
+};
+
+window.openEditCompanySheet = function (companyId) {
+  const cmp = supCompaniesCache.find((c) => c.id === companyId);
+  if (!cmp) return;
+  openCfEditSheet(
+    'Editar Empresa',
+    `
+      <form id="editCompanyForm" class="space-y-3">
+        <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nombre de la empresa</label>
+          <input id="edCmpName" type="text" required value="${esc(cmp.name)}"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="space-y-1">
+            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Límite de cobradores</label>
+            <input id="edCmpMaxCol" type="number" min="1" max="500" required value="${Number(cmp.max_collectors || 10)}"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white" />
+          </div>
+          <div class="space-y-1">
+            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nube R2 (MB)</label>
+            <input id="edCmpMaxMb" type="number" min="50" max="100000" required value="${Number(cmp.storage_limit_mb || 500)}"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white" />
+          </div>
+        </div>
+        <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Estado de la empresa</label>
+          <select id="edCmpStatus" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white">
+            <option value="active" ${cmp.status === 'active' ? 'selected' : ''}>Activa</option>
+            <option value="suspended" ${cmp.status !== 'active' ? 'selected' : ''}>Suspendida (revoca sesiones)</option>
+          </select>
+        </div>
+        <button type="submit" class="w-full py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs">
+          Guardar cambios de empresa
+        </button>
+      </form>
+    `,
+    (body, close) => {
+      body.querySelector('#editCompanyForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await cfRequest(`/api/super/companies/${encodeURIComponent(cmp.id)}`, {
+            method: 'PATCH',
+            body: {
+              name: body.querySelector('#edCmpName').value.trim(),
+              maxCollectors: Number(body.querySelector('#edCmpMaxCol').value || 10),
+              storageLimitMb: Number(body.querySelector('#edCmpMaxMb').value || 500),
+              status: body.querySelector('#edCmpStatus').value,
+            },
+          });
+          toast('Empresa actualizada correctamente.');
+          close();
+          refreshSuperadminData();
+        } catch (err) {
+          toast(err.message || 'Error actualizando empresa.', 'error');
+        }
+      });
+    }
+  );
+};
+
+window.openEditAdminSheet = function (adminId) {
+  const adm = supAdminsCache.find((a) => a.id === adminId);
+  if (!adm) return;
+  openCfEditSheet(
+    'Editar Administrador',
+    `
+      <form id="editAdminForm" class="space-y-3">
+        <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nombre completo</label>
+          <input id="edAdmFullName" type="text" required value="${esc(adm.full_name)}"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
+        </div>
+        <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Usuario (@username)</label>
+          <input id="edAdmUsername" type="text" required value="${esc(adm.username)}"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
+        </div>
+        <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Empresa asignada</label>
+          <select id="edAdmCompany" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white">
+            ${supCompaniesCache
+              .map((c) => `<option value="${esc(c.id)}" ${c.id === adm.company_id ? 'selected' : ''}>${esc(c.name)}</option>`)
+              .join('')}
+          </select>
+        </div>
+        <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nueva contraseña (opcional)</label>
+          <input id="edAdmPassword" type="password" minlength="6" placeholder="Dejar vacío para conservar actual"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
+        </div>
+        <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Estado</label>
+          <select id="edAdmStatus" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white">
+            <option value="active" ${adm.status === 'active' ? 'selected' : ''}>Activo</option>
+            <option value="disabled" ${adm.status !== 'active' ? 'selected' : ''}>Desactivado</option>
+          </select>
+        </div>
+        <label class="flex items-center gap-2 pt-1 text-xs font-semibold text-amber-700 dark:text-amber-300 cursor-pointer">
+          <input id="edAdmResetPin" type="checkbox" class="w-4 h-4 accent-amber-500 rounded" />
+          <span>Resetear PIN de 4 dígitos al guardar</span>
+        </label>
+        <button type="submit" class="w-full py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs">
+          Guardar cambios del Administrador
+        </button>
+      </form>
+    `,
+    (body, close) => {
+      body.querySelector('#editAdminForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const payload = {
+          fullName: body.querySelector('#edAdmFullName').value.trim(),
+          username: body.querySelector('#edAdmUsername').value.trim(),
+          companyId: body.querySelector('#edAdmCompany').value,
+          status: body.querySelector('#edAdmStatus').value,
+        };
+        const pw = body.querySelector('#edAdmPassword').value;
+        if (pw) payload.newPassword = pw;
+        if (body.querySelector('#edAdmResetPin').checked) payload.resetPin = true;
+
+        try {
+          await cfRequest(`/api/super/admins/${encodeURIComponent(adm.id)}`, { method: 'PATCH', body: payload });
+          toast('Administrador actualizado correctamente.');
+          close();
+          refreshSuperadminData();
+        } catch (err) {
+          toast(err.message || 'Error actualizando administrador.', 'error');
+        }
+      });
+    }
+  );
+};
+
 /* ==================== BIND ALL OVERLAY EVENTS ==================== */
 
 function bindOverlayEvents() {
-  // Login form
+  // Login & Bootstrap
   document.getElementById('cfLoginForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = document.getElementById('cfLoginSubmitBtn');
@@ -1277,7 +2989,7 @@ function bindOverlayEvents() {
     }
   });
 
-  // PIN keypad
+  // Unlock screen PIN keypad
   document.querySelectorAll('[data-pin-digit]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (pinSubmitting || pinBuffer.length >= 4) return;
@@ -1312,15 +3024,79 @@ function bindOverlayEvents() {
     }
   });
 
-  document.getElementById('btnPinSwitchPassword')?.addEventListener('click', () => {
-    confirmLogoutFlow();
+  document.getElementById('btnPinSwitchPassword')?.addEventListener('click', () => confirmLogoutFlow());
+
+  // Interactive PIN Setup Keypad events
+  document.getElementById('btnPinSetupClose')?.addEventListener('click', closePinSetupOverlay);
+  document.getElementById('pinSetupOverlay')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closePinSetupOverlay();
+  });
+
+  document.querySelectorAll('[data-pin-setup-digit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (pinSetupState.submitting || pinSetupState.buffer.length >= 4) return;
+      if (navigator.vibrate) navigator.vibrate(8);
+      pinSetupState.buffer += btn.dataset.pinSetupDigit;
+      renderPinSetupUI('');
+      if (pinSetupState.buffer.length === 4) {
+        setTimeout(() => handlePinSetupCompleteDigit(), 110);
+      }
+    });
+  });
+
+  document.getElementById('btnPinSetupBackspace')?.addEventListener('click', () => {
+    if (pinSetupState.submitting || !pinSetupState.buffer.length) return;
+    pinSetupState.buffer = pinSetupState.buffer.slice(0, -1);
+    renderPinSetupUI('');
+  });
+
+  document.getElementById('btnPinSetupClear')?.addEventListener('click', () => {
+    if (pinSetupState.submitting) return;
+    pinSetupState.buffer = '';
+    renderPinSetupUI('');
+  });
+
+  document.getElementById('btnPinUsePasswordFallback')?.addEventListener('click', () => {
+    pinSetupState.usePasswordFallback = true;
+    renderPinSetupUI('');
+    setTimeout(() => document.getElementById('pinSetupPasswordInput')?.focus(), 80);
+  });
+
+  document.getElementById('btnPinBackToKeypad')?.addEventListener('click', () => {
+    pinSetupState.usePasswordFallback = false;
+    renderPinSetupUI('');
+  });
+
+  document.getElementById('pinSetupPasswordBox')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pw = document.getElementById('pinSetupPasswordInput').value;
+    const errEl = document.getElementById('pinSetupPassError');
+    errEl.classList.add('hidden');
+    if (!pw) return;
+
+    if (pinSetupState.mode === 'disable') {
+      try {
+        await cfRequest('/api/auth/pin/disable', { method: 'POST', body: { password: pw } });
+        const me = await cfRequest('/api/auth/me');
+        setSession(getToken(), me.user);
+        closePinSetupOverlay();
+        refreshSecuritySettingsUI();
+        toast('PIN desactivado.');
+      } catch (err) {
+        errEl.textContent = err.message || 'Contraseña incorrecta.';
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
+
+    pinSetupState.currentSecret = pw;
+    pinSetupState.usePasswordFallback = false;
+    pinSetupState.step = 'new';
+    pinSetupState.buffer = '';
+    renderPinSetupUI('');
   });
 
   // Settings security controls
-  document.getElementById('btnOpenAdminHubFromSettings')?.addEventListener('click', () => {
-    if (typeof window.closeActivityView === 'function') window.closeActivityView();
-    openAdminHub('resumen');
-  });
   document.getElementById('btnConfigPin')?.addEventListener('click', () => openPinSetupModal('set'));
   document.getElementById('btnDisablePin')?.addEventListener('click', () => openPinSetupModal('disable'));
   document.getElementById('btnLockAppNow')?.addEventListener('click', () => lockAppNow(false));
@@ -1349,61 +3125,92 @@ function bindOverlayEvents() {
     refreshSecuritySettingsUI();
   });
 
-  // PIN setup form
-  document.getElementById('cfPinSetupForm')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const modal = document.getElementById('modalPinSetup');
-    const mode = modal.dataset.mode || 'set';
-    const errEl = document.getElementById('cfPinSetupError');
-    errEl.classList.add('hidden');
-    const currentSecret = document.getElementById('cfPinCurrentInput').value.trim();
-    const newPin = document.getElementById('cfPinNewInput').value.trim();
-    const confPin = document.getElementById('cfPinConfirmInput').value.trim();
+  // Dedicated Admin Empresa Navigation & Controls
+  document.querySelectorAll('.adm-nav-btn').forEach((btn) => {
+    btn.addEventListener('click', () => switchAdminEmpresaTab(btn.dataset.admTab, true));
+  });
+  document.querySelectorAll('[data-adm-goto]').forEach((btn) => {
+    btn.addEventListener('click', () => switchAdminEmpresaTab(btn.dataset.admGoto, true));
+  });
+  document.querySelectorAll('.adm-gsub-btn').forEach((btn) => {
+    btn.addEventListener('click', () => switchAdminGestionSubTab(btn.dataset.admGsub));
+  });
 
-    try {
-      if (mode === 'disable') {
-        const body = /^\d{4}$/.test(currentSecret) ? { currentPin: currentSecret } : { password: currentSecret };
-        await cfRequest('/api/auth/pin/disable', { method: 'POST', body });
-        const me = await cfRequest('/api/auth/me');
-        setSession(getToken(), me.user);
-        modal.classList.add('hidden');
-        refreshSecuritySettingsUI();
-        toast('PIN desactivado.');
-        return;
-      }
-      if (!/^\d{4}$/.test(newPin)) {
-        errEl.textContent = 'El PIN debe tener exactamente 4 dígitos numéricos.';
-        errEl.classList.remove('hidden');
-        return;
-      }
-      if (newPin !== confPin) {
-        errEl.textContent = 'Los PIN ingresados no coinciden.';
-        errEl.classList.remove('hidden');
-        return;
-      }
-      const body = { pin: newPin };
-      if (getStoredUser()?.hasPin) {
-        if (/^\d{4}$/.test(currentSecret)) body.currentPin = currentSecret;
-        else body.password = currentSecret;
-      }
-      await cfRequest('/api/auth/pin/set', { method: 'POST', body });
-      const me = await cfRequest('/api/auth/me');
-      setSession(getToken(), me.user);
-      modal.classList.add('hidden');
-      refreshSecuritySettingsUI();
-      resetInactivityTimer();
-      toast('PIN de 4 dígitos guardado.');
-    } catch (err) {
-      errEl.textContent = err.message || 'Error guardando PIN.';
-      errEl.classList.remove('hidden');
+  document.getElementById('btnAdmOpenSettings')?.addEventListener('click', () => {
+    if (typeof window.openActivitySettings === 'function') {
+      if (typeof window.switchTab === 'function') window.switchTab('nube', false);
+      window.openActivitySettings();
     }
   });
 
-  // Admin Hub tabs & forms
-  document.querySelectorAll('.admin-hub-tab').forEach((btn) => {
-    btn.addEventListener('click', () => switchAdminHubTab(btn.dataset.adminTab));
+  document.getElementById('btnAdmRefreshAll')?.addEventListener('click', async () => {
+    toast('Actualizando datos de empresa...', 'info');
+    if (hostHooks?.syncFromCloud) await hostHooks.syncFromCloud(false);
+    await refreshAdminEmpresaViews();
+    toast('Datos actualizados.');
   });
 
+  document.getElementById('btnAdmToggleTheme')?.addEventListener('click', () => {
+    if (typeof window.toggleTheme === 'function') window.toggleTheme();
+    syncAdminThemeIcon();
+  });
+
+  document.getElementById('btnToggleNewCollectorForm')?.addEventListener('click', () => {
+    document.getElementById('adminNewCollectorForm')?.classList.toggle('hidden');
+  });
+  document.getElementById('btnCloseNewCollectorForm')?.addEventListener('click', () => {
+    document.getElementById('adminNewCollectorForm')?.classList.add('hidden');
+  });
+
+  document.getElementById('btnAdmNewClient')?.addEventListener('click', () => {
+    if (typeof window.openNewClientModal === 'function') window.openNewClientModal();
+  });
+
+  document.getElementById('admCarteraSearchInput')?.addEventListener('input', (e) => {
+    adminCarteraSearch = e.target.value || '';
+    renderAdminCarteraList();
+  });
+
+  document.querySelectorAll('.adm-cstatus-chip').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      adminCarteraStatusFilter = btn.dataset.admCstatus;
+      document.querySelectorAll('.adm-cstatus-chip').forEach((b) => {
+        const active = b.dataset.admCstatus === adminCarteraStatusFilter;
+        b.className = active
+          ? 'adm-cstatus-chip px-3 py-1.5 rounded-full text-[11px] font-bold bg-emerald-600 text-white shrink-0'
+          : 'adm-cstatus-chip px-3 py-1.5 rounded-full text-[11px] font-bold bg-white dark:bg-[#121214] border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 shrink-0';
+      });
+      renderAdminCarteraList();
+    });
+  });
+
+  // Admin Map Live / History controls
+  document.querySelectorAll('.adm-mapmode-btn').forEach((btn) => {
+    btn.addEventListener('click', () => setAdminMapMode(btn.dataset.admMapmode));
+  });
+
+  document.getElementById('btnAdmToggleLiveAuto')?.addEventListener('click', () => {
+    adminLiveEnabled = !adminLiveEnabled;
+    const dot = document.getElementById('admLiveDotIndicator');
+    const txt = document.getElementById('admLiveToggleText');
+    if (dot) dot.style.opacity = adminLiveEnabled ? '1' : '0.35';
+    if (txt) txt.textContent = adminLiveEnabled ? 'En Vivo automático (15s)' : 'En Vivo pausado (toca para reanudar)';
+    if (adminLiveEnabled) {
+      refreshAdminLiveMap(false);
+      startAdminLivePolling();
+    } else {
+      stopAdminLivePolling();
+    }
+  });
+
+  document.getElementById('btnAdmMapManualRefresh')?.addEventListener('click', () => refreshAdminLiveMap(true));
+
+  document.getElementById('admMapHistoryForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    loadAdminHistoryTrail();
+  });
+
+  // Admin Gestión forms
   document.getElementById('btnAdminExportCsv')?.addEventListener('click', async () => {
     try {
       const csv = await cfRequest('/api/admin/export/payments.csv');
@@ -1411,7 +3218,7 @@ function bindOverlayEvents() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `pagos_prestafacil_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `pagos_prestafacil_${todayPeruYmd()}.csv`;
       a.click();
       URL.revokeObjectURL(url);
       toast('CSV descargado.');
@@ -1438,6 +3245,30 @@ function bindOverlayEvents() {
     }
   });
 
+  document.getElementById('admClosureCollectorSelect')?.addEventListener('change', (e) => {
+    const c = adminCollectorsCache.find((x) => x.id === e.target.value);
+    const info = document.getElementById('admClosureExpectedInfo');
+    const inp = document.getElementById('admClosureDeliveredInput');
+    if (c && info && inp) {
+      info.innerHTML = `Esperado hoy de <b>${esc(c.full_name)}</b>: <b class="text-emerald-600 dark:text-emerald-400">${money(c.collected_today)}</b> (Efectivo ${money(c.cash_today)} · Yape ${money(c.yape_today)} · Plin ${money(c.plin_today)})`;
+      inp.value = Number(c.collected_today || 0).toFixed(2);
+    }
+  });
+
+  document.getElementById('admQuickClosureForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const collectorId = document.getElementById('admClosureCollectorSelect').value;
+    const deliveredAmount = Number(document.getElementById('admClosureDeliveredInput').value || 0);
+    if (!collectorId) return toast('Selecciona un cobrador.', 'error');
+    try {
+      const res = await cfRequest('/api/admin/closures', { method: 'POST', body: { collectorId, deliveredAmount } });
+      toast(`Cuadre registrado (Diferencia: ${money(res.diff)}).`);
+      loadAdminOverviewData();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+
   document.getElementById('adminNewCollectorForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = document.getElementById('btnCreateCollectorSubmit');
@@ -1452,6 +3283,7 @@ function bindOverlayEvents() {
         },
       });
       e.target.reset();
+      document.getElementById('adminNewCollectorForm')?.classList.add('hidden');
       toast('Cobrador creado correctamente.');
       loadAdminCollectorsList();
     } catch (err) {
@@ -1461,7 +3293,7 @@ function bindOverlayEvents() {
     }
   });
 
-  // Admin JSON Backup Importer (Step 1 dry-run + Step 2 idempotent commit)
+  // Admin JSON Importer
   document.getElementById('adminImportFileInput')?.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -1479,11 +3311,11 @@ function bindOverlayEvents() {
         box.innerHTML = `
           <p class="font-extrabold text-emerald-700 dark:text-emerald-400">Vista previa (Lote ${esc(res.batchHash)})</p>
           <div class="grid grid-cols-3 gap-2 text-center pt-1">
-            <div class="bg-slate-50 dark:bg-slate-800 p-2 rounded-xl"><p class="text-[10px] text-slate-400">Clientes</p><p class="font-black text-slate-900 dark:text-white">+${s.clientsToCreate || 0} <span class="text-[10px] font-normal text-slate-400">(${s.clientsExisting || 0} exist.)</span></p></div>
-            <div class="bg-slate-50 dark:bg-slate-800 p-2 rounded-xl"><p class="text-[10px] text-slate-400">Préstamos</p><p class="font-black text-slate-900 dark:text-white">+${s.loansToCreate || 0}</p></div>
-            <div class="bg-slate-50 dark:bg-slate-800 p-2 rounded-xl"><p class="text-[10px] text-slate-400">Pagos</p><p class="font-black text-slate-900 dark:text-white">+${s.paymentsToCreate || 0}</p></div>
+            <div class="bg-white dark:bg-slate-800 p-2 rounded-xl"><p class="text-[10px] text-slate-400">Clientes</p><p class="font-black text-slate-900 dark:text-white">+${s.clientsToCreate || 0} <span class="text-[10px] font-normal text-slate-400">(${s.clientsExisting || 0} exist.)</span></p></div>
+            <div class="bg-white dark:bg-slate-800 p-2 rounded-xl"><p class="text-[10px] text-slate-400">Préstamos</p><p class="font-black text-slate-900 dark:text-white">+${s.loansToCreate || 0}</p></div>
+            <div class="bg-white dark:bg-slate-800 p-2 rounded-xl"><p class="text-[10px] text-slate-400">Pagos</p><p class="font-black text-slate-900 dark:text-white">+${s.paymentsToCreate || 0}</p></div>
           </div>
-          ${s.skippedMediaCount > 0 ? `<p class="text-[11px] text-amber-600 dark:text-amber-400 font-semibold">⚠️ ${s.skippedMediaCount} foto(s)/video base64 detectados: se omitirán de D1 y los clientes quedarán marcados para subir evidencias a R2.</p>` : ''}
+          ${s.skippedMediaCount > 0 ? `<p class="text-[11px] text-amber-600 dark:text-amber-400 font-semibold">⚠️ ${s.skippedMediaCount} foto(s)/video base64 detectados: se omitirán de D1 y quedarán pendientes de subir a R2.</p>` : ''}
         `;
         box.classList.remove('hidden');
         document.getElementById('btnAdminImportCommit')?.classList.remove('hidden');
@@ -1513,6 +3345,7 @@ function bindOverlayEvents() {
       document.getElementById('adminImportPreviewBox')?.classList.add('hidden');
       btn.classList.add('hidden');
       if (hostHooks?.syncFromCloud) await hostHooks.syncFromCloud(true);
+      await refreshAdminEmpresaViews();
     } catch (err) {
       toast(err.message || 'Error durante la importación.', 'error');
     } finally {
@@ -1524,6 +3357,16 @@ function bindOverlayEvents() {
   // Superadmin events
   document.getElementById('btnSupPin')?.addEventListener('click', () => openPinSetupModal('set'));
   document.getElementById('btnSupLogout')?.addEventListener('click', () => confirmLogoutFlow());
+
+  document.querySelectorAll('.sup-tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => switchSuperadminTab(btn.dataset.supTab));
+  });
+
+  document.getElementById('supFilterAdminCompany')?.addEventListener('change', (e) => {
+    supAdminFilterCompanyId = e.target.value;
+    renderSuperAdminsList();
+  });
+
   document.getElementById('supNewCompanyForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = document.getElementById('btnSupCreateCompany');
@@ -1541,6 +3384,8 @@ function bindOverlayEvents() {
         },
       });
       e.target.reset();
+      document.getElementById('supMaxCol').value = '10';
+      document.getElementById('supMaxMb').value = '500';
       toast('Empresa y administrador creados.');
       refreshSuperadminData();
     } catch (err) {
@@ -1550,10 +3395,42 @@ function bindOverlayEvents() {
     }
   });
 
-  // Expose global helpers for inline onclick buttons
+  document.getElementById('supNewAdminForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('btnSupCreateAdmin');
+    btn.disabled = true;
+    try {
+      await cfRequest('/api/super/admins', {
+        method: 'POST',
+        body: {
+          companyId: document.getElementById('supNewAdmCompany').value,
+          fullName: document.getElementById('supNewAdmFullName').value.trim(),
+          username: document.getElementById('supNewAdmUsername').value.trim(),
+          password: document.getElementById('supNewAdmPassword').value,
+        },
+      });
+      e.target.reset();
+      toast('Administrador creado correctamente.');
+      refreshSuperadminData();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // Universal Edit Sheet close
+  document.getElementById('btnCloseCfEditSheet')?.addEventListener('click', closeCfEditSheet);
+  document.getElementById('cfEditSheet')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeCfEditSheet();
+  });
+
+  // Expose global helpers
   window.openAdminHub = openAdminHub;
   window.openAdminCollectorDetail = openAdminCollectorDetail;
   window.refreshAdminCollectorPins = refreshAdminCollectorPins;
   window.confirmLogoutFlow = confirmLogoutFlow;
   window.lockAppNow = lockAppNow;
+  window.refreshAdminEmpresaViews = refreshAdminEmpresaViews;
+  window.renderAdminCarteraList = renderAdminCarteraList;
 }
