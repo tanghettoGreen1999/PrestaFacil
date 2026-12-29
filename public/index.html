@@ -1835,6 +1835,21 @@
       right: 12px !important;
     }
 
+    /* Botón Mapa offline solo fuera del mapa expandido */
+    #tab-mapa.map-is-expanded #btnOfflineMapDownload {
+      display: none !important;
+    }
+
+    /* Animación suave spring para popups de trabajadores y clientes en el mapa */
+    @keyframes mapPopupSpring {
+      0% { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.92); }
+      100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+    }
+    .maplibregl-popup-content {
+      animation: mapPopupSpring 0.28s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+      transform-origin: bottom center;
+    }
+
     /* Píldora Liquid Glass de parada activa en el mapa */
     #activeNavHud {
       position: absolute;
@@ -2887,7 +2902,7 @@
                     <i data-lucide="download-cloud" class="w-4 h-4 text-sky-500 shrink-0"></i> Versión y Actualizaciones
                   </p>
                   <div class="flex items-center gap-2 shrink-0">
-                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.6</span>
+                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.7</span>
                     <i id="actChev-appUpdate" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
                   </div>
                 </button>
@@ -2905,12 +2920,6 @@
                     <i data-lucide="download-cloud" class="w-3.5 h-3.5"></i>
                     <span id="applyAppUpdateLabel">Instalar nueva versión ahora</span>
                   </button>
-                  <div class="pt-2.5 border-t border-slate-100 dark:border-white/10 space-y-2">
-                    <h4 class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                      <i data-lucide="history" class="w-3.5 h-3.5 text-emerald-500"></i> Historial de cambios
-                    </h4>
-                    <div id="appChangelogList" class="space-y-2 max-h-64 overflow-y-auto pr-0.5"></div>
-                  </div>
                 </div>
               </div>
             </div>
@@ -5925,6 +5934,30 @@
       if (!container) return;
       ensureActivityStickyScrollBound();
 
+      const curUser = typeof getStoredUser === 'function' ? getStoredUser() : null;
+      const actQuery = (document.getElementById('activitySearchInput')?.value || '').trim().toLowerCase();
+
+      if (curUser?.role === 'admin' && typeof window.renderAdminActivityInUnifiedDrawer === 'function') {
+        window.renderAdminActivityInUnifiedDrawer(menuHistoryFilter, actQuery);
+        requestAnimationFrame(updateActivityStickyMonth);
+        return;
+      }
+      if (curUser?.role === 'superadmin' && typeof window.renderSuperadminActivityInUnifiedDrawer === 'function') {
+        window.renderSuperadminActivityInUnifiedDrawer(menuHistoryFilter, actQuery);
+        requestAnimationFrame(updateActivityStickyMonth);
+        return;
+      }
+
+      // Restore Collector bottom chip labels
+      const lblTodo = document.querySelector('#menuHistFilter-todo > span:first-child');
+      const lblPago = document.querySelector('#menuHistFilter-pago > span:first-child');
+      const lblPrest = document.querySelector('#menuHistFilter-prestamo > span:first-child');
+      const lblPap = document.querySelector('#menuHistFilter-papelera > span:first-child');
+      if (lblTodo) lblTodo.textContent = 'Todo';
+      if (lblPago) lblPago.textContent = 'Pagos';
+      if (lblPrest) lblPrest.textContent = 'Préstamos';
+      if (lblPap) lblPap.textContent = 'Papelera';
+
       const payCount = (appData.payments || []).length;
       const loanCount = (appData.loans || []).length;
       const trashCount = (appData.trash || []).length;
@@ -5934,7 +5967,6 @@
       setA('actChipCount-prestamo', loanCount);
       setA('actChipCount-papelera', trashCount);
 
-      const actQuery = (document.getElementById('activitySearchInput')?.value || '').trim().toLowerCase();
       const events = [];
       const SIXTY_DAYS_MS = 60 * 24 * 60 * 60 * 1000;
       const nowTs = Date.now();
@@ -10244,6 +10276,11 @@
         showToast('Este cliente no tiene coordenadas GPS válidas.', 'error');
         return;
       }
+      if (getStoredUser()?.role === 'admin' && typeof window.startAdminRouteToClient === 'function') {
+        closeModal('modalClientDetail');
+        window.startAdminRouteToClient(clientId);
+        return;
+      }
       if (isRouteActive) {
         pendingRouteChoiceClientId = clientId;
         const sub = document.getElementById('routeChoiceSubtitle');
@@ -11600,7 +11637,7 @@
     };
 
     /* ==================== ACTUALIZAR APLICACIÓN (VERIFICACIÓN REAL POR SEMVER SIN FALSOS POSITIVOS) ==================== */
-    const APP_VERSION = 'v1.0.0.6';
+    const APP_VERSION = 'v1.0.0.7';
     let pendingRemoteVersion = null;
 
     function compareSemverVersions(a, b) {
@@ -11616,181 +11653,8 @@
       return 0;
     }
 
-    const APP_CHANGELOG = [
-      {
-        version: 'v1.0.0.6',
-        date: '28 Dic 2026',
-        title: 'Prestafácil SaaS v1.0.0.6 — Anti-duplicados por Empresa, GPS Corregido, KPIs Flotantes, Rentabilidad y Actualizador Real',
-        items: [
-          'Actualizador corregido con version.json y comparación semver real: nunca vuelve a pedir actualizar si ya tienes la última versión y conserva tus mapas offline al actualizar.',
-          'Protección estricta anti-duplicados por empresa (DNI único por compañía con aviso antifraude por teléfono, manteniendo aislamiento total entre distintas empresas).',
-          'GPS Cobrador corregido: sin doble scrollbar, sin franja negra sobre el dock y sin banner informativo molesto.',
-          'En Vivo Empresa corregido: inicia centrado en tu ciudad/equipo (nunca en África), con botón Mi ubicación GPS en tiempo real y capa opcional de Clientes.',
-          'Identidad y gestos unificados: dock de Empresa con lente deslizable táctil, botón Sinc. OK con historial de sincronización, Actividad + Configuración unificados en Cobrador, Empresa y Superadmin, y ciudad de mapas offline editable por cada usuario.',
-          'Cartera Empresa simplificada (sin desorden de chips de cobradores), KPIs flotantes con animación spring, Rentabilidad real (capital vs. interés ganado), Score de puntualidad (A+/B/C), Lista Negra por empresa, tope autónomo de préstamos con aprobación en 1 toque y motivos de visita / promesas de pago.'
-        ]
-      },
-      {
-        version: 'v1.0.0.5',
-        date: '28 Dic 2026',
-        title: 'Prestafácil SaaS v1.0.0.5 — Identidad Unificada Empresa/Cobrador, Recorrido Interactivo y Actividad Superadmin',
-        items: [
-          'Cabecera y dock inferior Liquid Glass unificados entre Cobrador y Empresa: emblema P, indicador de sincronización D1/Offline, lente óptica deslizante y animaciones spring consistentes.',
-          'Mapa GPS (En Vivo y Recorrido): contraste corregido en todos los popovers (superficie oscura de alto contraste en modo oscuro), filas de Recorrido interactivas con ficha rápida (cliente, monto, hora, método, cobrador, mora y botones Ver ficha / Ver préstamo / WhatsApp).',
-          'Resumen ejecutivo y Cartera en Empresa elevados: barra Recaudo vs. Meta, subpestañas Resumen / Por cobrador y Cartera / Calendario, chips claros con conteo, tarjetas compactas con foto y barra de progreso/mora, alertas de conciliación y acceso directo a Auditoría por colaborador.',
-          'Nueva pestaña Actividad con acceso a Configuración integrada en el perfil Superadmin.'
-        ]
-      },
-      {
-        version: 'v1.0.0.4',
-        date: '28 Dic 2026',
-        title: 'Prestafácil SaaS v1.0.0.4 — Offline Real Safari iOS, Base Híbrida APK, Buscador Empresa y Mapas Inteligentes',
-        items: [
-          'Arranque offline real tras cerrar Safari y cortar datos: Service Worker cache-first + caché de librerías críticas + arranque directo desde sesión e IndexedDB con timeout corto anti-bloqueo.',
-          'Capa híbrida unificada (platform, gps, storage, media) lista para compilar a APK Android con Capacitor, con cola GPS local deduplicada por idempotency_key y flush en pagehide/visibilitychange/reconexión.',
-          'Login actualizado ("Saas/ Gestion"), contacto tangorespuestas@gmail.com y bloqueo progresivo tras 3 intentos fallidos (12s, 24s, 48s...) con contador persistente.',
-          'Perfil Empresa mejorado: cuadros de Resumen interactivos, Cartera compacta con foto del cliente y acción limpia "Ver ficha", Buscador Universal en lugar de Gestión, En Vivo con mapa fijo ampliable + lista dinámica y pestaña Auditar dentro de la ficha de cada trabajador.',
-          'Gestor de credenciales PBKDF2 en Colaboradores y Empresas (estado/rotación, mostrar/ocultar, generador, PIN de 4–6 dígitos, confirmación obligatoria y envío por WhatsApp) + selector de ciudad para descarga inicial de Mapas sin conexión con Descarga inteligente.',
-          'Política multimedia de video: máx. 720p (≤40s) y máx. 480p (>40s) con validación en Worker, fallback explícito en Safari iOS y hook nativo para APK.'
-        ]
-      },
-      {
-        version: 'v1.0.0.3',
-        date: '28 Dic 2026',
-        title: 'Prestafácil SaaS v1.0.0.3 — Bloqueo de Zoom, Ajustes de Empresa, Superadmins Privados y Credenciales Seguras',
-        items: [
-          'Bloqueo completo de zoom accidental en página (pellizco, doble toque y auto-zoom en inputs iOS) conservando el zoom dentro del mapa GPS y fotos.',
-          'Corrección del botón de Configuración y cierre de sesión en el Perfil Empresa (el menú lateral ahora abre sobre el panel de Empresa sin conflictos).',
-          'Eliminación de la opción pública de "Configurar Superadmin" en el login: ahora la creación y edición de Superadmins solo existe dentro del panel autenticado de Superadmin.',
-          'Ver/ocultar contraseña (👁️), generador de clave segura y botón rápido para copiar o compartir credenciales al crear o actualizar usuarios, manteniendo PBKDF2 (100k) en D1.'
-        ]
-      },
-      {
-        version: 'v1.0.0.2',
-        date: '28 Dic 2026',
-        title: 'Prestafácil SaaS v1.0.0.2 — Interfaz Empresa, GPS En Vivo + Recorrido, PIN Táctil y Edición Total',
-        items: [
-          'Corrección definitiva del congelamiento de scroll tras cerrar fichas/modales y nuevo teclado numérico táctil estilo iOS para crear/cambiar PIN.',
-          'Animaciones crossfade suaves (desaparición rápida + aparición fluida) al cambiar pestañas del Dock, GPS y subpestañas.',
-          'Nueva sección "Caché local del dispositivo" (videos y mapas offline) que libera espacio sin tocar jamás Cloudflare R2 ni D1.',
-          'Interfaz exclusiva de 5 pestañas para Perfil Empresa (Resumen, Equipo, Cartera por cobrador, Mapa En Vivo y Gestión) con GPS En Vivo cada 15s bajo demanda e Historial de Recorrido por fecha/horario.',
-          'Panel Superadmin y Equipo mejorados con etiquetas claras de límites y edición completa de Empresas, Administradores y Cobradores (nombre, @usuario, clave, estado y PIN).'
-        ]
-      },
-      {
-        version: 'v1.0.0.1',
-        date: '28 Dic 2026',
-        title: 'Prestafácil SaaS v1.0.0.1 — Cloudflare D1 + R2, PIN/Biometría, Mapas Offline y UX Fluida',
-        items: [
-          'Motor multi-empresa 100% sobre Cloudflare Workers + D1 + R2 privado con aislamiento por empresa y ruta.',
-          'Seguridad de acceso con PIN de 4 dígitos (PBKDF2 + bloqueo tras 5 intentos), biometría opcional y confirmación de cierre de sesión.',
-          'Mapa GPS con scroll exclusivo en la lista de paradas, descarga de Mapas Offline con confirmación y botón "Actualizar mapa" en vivo para Administrador.',
-          'Actividad estilo menú lateral deslizable con gesto de cierre, meses flotantes, fechas limpias (Día + Número) y Configuración en lista estilo iOS sin pálpitos.',
-          'Cierre de caja con altura fija sin saltos, selector de semanas (Lun–Sáb), manejo real de domingos no laborables y confirmación de salida de la app.'
-        ]
-      },
-      {
-        version: 'v22.3',
-        date: '12 Dic 2026',
-        title: 'Comprobantes unificados WhatsApp, Huella real de Puntualidad 24d y Edición de pagos',
-        items: [
-          'Comprobante oficial con botón único "Enviar Comprobante por WhatsApp" que comparte imagen + descripción al teléfono del cliente y formato de fecha (DíaSemana Día) Mes.',
-          'Trazabilidad real de puntualidad en los 24 cuadros (Verde: a tiempo, Ámbar: con atraso, Rojo: en mora, Gris: pendiente) con leyenda explicativa y porcentaje histórico.',
-          'Al tocar cualquier cuadro pagado se muestra su comprobante visual y un editor para corregir fecha real, monto o medio de pago sin perder el historial.',
-          'Nuevo Comprobante de Historial Crediticio (24 días) en formato tarjeta visual con calendario de colores y leyenda listo para enviar por WhatsApp.',
-          'Historial crediticio indefinido con paginación inteligente de 25 registros y acceso rápido al recibo desde Actividad.'
-        ]
-      },
-      {
-        version: 'v22.2',
-        date: '12 Dic 2026',
-        title: 'Dock con pálpito elástico y Mapa GPS fijo con controles integrados',
-        items: [
-          'Animación de pálpito elástico (idéntica al botón +) integrada en el Dock inferior al tocar o deslizar entre pestañas.',
-          'Corrección en la posición y deslizamiento de la lente óptica de 5 slots para evitar saltos.',
-          'Mapa de Ruta GPS fijado en la parte superior para que no desaparezca al deslizar la lista de clientes hacia abajo.',
-          'Eliminación de botones redundantes fuera del mapa; botón Mi Ubicación integrado arriba a la derecha y botón Expandir mapa abajo a la derecha.'
-        ]
-      },
-      {
-        version: 'v22.1',
-        date: '12 Dic 2026',
-        title: 'Dock unificado con Buscador, Clientes agrupados en Créditos y Cobro rediseñado',
-        items: [
-          'Buscador integrado directamente dentro del Dock inferior Liquid Glass con lente óptica deslizante de 5 posiciones y animación de expansión.',
-          'Tarjetas agrupadas por cliente en la pestaña Préstamos (sin repetir tarjetas cuando un cliente tiene 2 o más créditos activos).',
-          'Modal de Gestión de Cobro rediseñado mostrando el número de cuota actual (#N / 24), progreso visual, estado de mora y botones rápidos (1 Cuota, 2 Cuotas, Liquidar).',
-          'Texto de Cierre de Caja para WhatsApp sincronizado exactamente con Efectivo, Yape, Plin, préstamos desembolsados, caja neta y detalle de cobros del día.',
-          'Monto siempre visible en Actividad (incluso con nombres largos) y mayor espacio para nombres en Ruta GPS.'
-        ]
-      },
-      {
-        version: 'v22.00',
-        date: '11 Dic 2026',
-        title: 'Optimización móvil 120 FPS, Meta diaria, Vista segmentada y Cobro rápido',
-        items: [
-          'Rendimiento GPU mejorado en listas largas (Agenda, Clientes, Préstamos y Ruta) con content-visibility y cristal ligero sin tirones.',
-          'Nueva barra de Meta de Cobranza Hoy en Inicio y botón directo para compartir el Cierre de Caja por WhatsApp.',
-          'Vista segmentada en Préstamos para alternar con 1 toque entre Listado de Créditos y Calendario Mensual.',
-          'Chips de monto rápido en Cobrar (½ cuota, 1 cuota, 2 cuotas y Liquidar) para cobrar sin abrir el teclado numérico.',
-          'Navegación por deslizamiento horizontal (swipe) entre pestañas, vibración háptica y expediente colapsable en Nuevo Cliente.',
-          'Selector de Modo Oscuro reubicado en Configuración para despejar la barra superior.'
-        ]
-      },
-      {
-        version: 'v21.01',
-        date: '06 Dic 2026',
-        title: 'Teclado iOS sin cortes, Cobro Rápido Liquid Glass y Voz',
-        items: [
-          'Bloqueo de scroll trasero y fondo completo en todas las ventanas del botón + para que el teclado móvil nunca empuje ni corte la ventana.',
-          'Barra del Buscador Universal más pegada al teclado y sin transparentar la pantalla de atrás.',
-          'Cobro Rápido renovado con pantalla completa Liquid Glass, resultados arriba y barra sobre el teclado.',
-          'Búsqueda por voz (micrófono) añadida en Buscador Universal, Cobro Rápido, Agenda de Hoy, Clientes y Actividad.',
-          'Nuevo Historial de Cambios consultable en Configuración y numeración con decimales.'
-        ]
-      },
-      {
-        version: 'v21.00',
-        date: '05 Dic 2026',
-        title: 'Buscador estilo Spotlight y Emulador con búsqueda',
-        items: [
-          'Buscador Universal reformado con resultados de arriba hacia abajo y barra Liquid Glass inferior.',
-          'Buscador de clientes registrados y préstamos activos integrado dentro de Emular Crédito (Nuevo y Refinanciar).',
-          'Verificación real de actualizaciones con aviso toast sin redirigir al Inicio.',
-          'Cabeceras estáticas en Emular Crédito, Nuevo Cliente y Nuevo Préstamo.'
-        ]
-      },
-      {
-        version: 'v20.00',
-        date: '05 Dic 2026',
-        title: 'Emulador de Crédito, Cobro ×2 unificado y Actualizador',
-        items: [
-          'Opción Emular Crédito en el menú + (Nuevo Crédito y Refinanciar) con envío por WhatsApp y creación opcional de prospecto.',
-          'Cobro múltiple (×2) unificado en Cobro Rápido, Calendario Dinámico, Clientes y KPI Por Cobrar.',
-          'Contadores de Agenda de Hoy corregidos por clientes únicos y comprobante visual conjunto mejorado.',
-          'Sección Actualizar Aplicación y etiquetas detalladas en Mensajes de WhatsApp.'
-        ]
-      }
-    ];
-
     function renderAppChangelog() {
-      const container = document.getElementById('appChangelogList');
-      if (!container) return;
-      container.innerHTML = APP_CHANGELOG.map((rel, idx) => `
-        <div class="rounded-2xl p-3 bg-slate-50/85 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 space-y-1.5">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 min-w-0">
-              <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${idx === 0 ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30' : 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-slate-300'}">${escapeHTML(rel.version)}</span>
-              ${idx === 0 ? '<span class="text-[9.5px] font-bold text-emerald-600 dark:text-emerald-400">Actual</span>' : ''}
-            </div>
-            <span class="text-[10px] text-slate-400 shrink-0">${escapeHTML(rel.date)}</span>
-          </div>
-          <p class="text-[11.5px] font-bold text-slate-800 dark:text-slate-100 leading-snug">${escapeHTML(rel.title)}</p>
-          <ul class="space-y-1 pl-3.5 list-disc text-[10.5px] text-slate-600 dark:text-slate-300 leading-relaxed">
-            ${rel.items.map(it => `<li>${escapeHTML(it)}</li>`).join('')}
-          </ul>
-        </div>
-      `).join('');
+      // Historial de actualizaciones eliminado por diseño minimalista
     }
 
     window.checkAppUpdate = async function(btnEl = null) {

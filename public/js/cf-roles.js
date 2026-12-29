@@ -132,10 +132,44 @@ function todayPeruYmd() {
   return d.toISOString().slice(0, 10);
 }
 
+const ES_DAYS_SHORT = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+const ES_DAYS_LONG = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+const ES_MONTHS_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+function parseDateSafe(input) {
+  if (!input) return null;
+  if (input instanceof Date) return Number.isNaN(input.getTime()) ? null : input;
+  if (typeof input === 'number' || /^\d{10,}$/.test(String(input))) {
+    const d = new Date(Number(input));
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  const m = String(input).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0);
+  const d = new Date(input);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function formatFriendlyDate(input, { includeMonth = true, longWeekday = false } = {}) {
+  const d = parseDateSafe(input);
+  if (!d) return String(input || '—');
+  const wd = longWeekday ? ES_DAYS_LONG[d.getDay()] : ES_DAYS_SHORT[d.getDay()];
+  const dayNum = d.getDate();
+  if (!includeMonth) return `${wd} ${dayNum}`;
+  return `${wd} ${dayNum} ${ES_MONTHS_SHORT[d.getMonth()]}`;
+}
+
+function formatFriendlyDateTime(input, includeMonth = true) {
+  const d = parseDateSafe(input);
+  if (!d) return String(input || '—');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${formatFriendlyDate(d, { includeMonth })} · ${hh}:${mm}`;
+}
+
 function formatRotationDate(ts) {
   if (!ts) return 'Sin registro';
   try {
-    return new Date(Number(ts)).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' });
+    return formatFriendlyDate(Number(ts), { includeMonth: true });
   } catch {
     return 'Registrada';
   }
@@ -524,22 +558,81 @@ function injectRoleStyles() {
       justify-content: center;
       gap: 6px;
     }
-    /* Fixed top map + scrollable dynamic search results in En Vivo */
+    /* Fixed top map + floating Liquid Glass overlay panel when expanded (matching Collector GPS photo-1!) */
+    @keyframes admSheetSpring {
+      0% { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.97); }
+      100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+    }
+    #admPanel-mapa #admLiveMapCardWrap {
+      transition: border-radius 0.32s cubic-bezier(0.22, 1, 0.36, 1), height 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    }
     #admPanel-mapa.adm-map-fullscreen {
       position: fixed !important;
       inset: 0 !important;
-      z-index: 65 !important;
+      z-index: 20 !important;
       background: #000 !important;
       padding: 0 !important;
       margin: 0 !important;
+      height: 100dvh !important;
     }
     #admPanel-mapa.adm-map-fullscreen #admLiveMapCardWrap {
+      position: fixed !important;
+      inset: 0 !important;
       height: 100dvh !important;
+      min-height: 100dvh !important;
       border-radius: 0 !important;
       border: 0 !important;
+      z-index: 20 !important;
+    }
+    #admPanel-mapa.adm-map-fullscreen #admLiveMapCardWrap .adm-map-top-bar {
+      top: calc(env(safe-area-inset-top) + 12px) !important;
+    }
+    #admPanel-mapa.adm-map-fullscreen #admLiveMapCardWrap .adm-map-bottom-bar {
+      bottom: auto !important;
+      top: calc(env(safe-area-inset-top) + 58px) !important;
     }
     #admPanel-mapa.adm-map-fullscreen #admMapBelowArea {
+      position: fixed !important;
+      left: 12px !important;
+      right: 12px !important;
+      bottom: calc(80px + env(safe-area-inset-bottom)) !important;
+      max-width: 54rem;
+      margin: 0 auto !important;
+      max-height: 38vh !important;
+      z-index: 22 !important;
+      padding: 12px !important;
+      border-radius: 26px !important;
+      background: rgba(255, 255, 255, 0.78) !important;
+      backdrop-filter: blur(18px) saturate(190%) !important;
+      -webkit-backdrop-filter: blur(18px) saturate(190%) !important;
+      border: 1px solid rgba(255, 255, 255, 0.85) !important;
+      box-shadow: 0 14px 36px -6px rgba(15, 23, 42, 0.24) !important;
+      animation: admSheetSpring 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+      transition: max-height 0.32s cubic-bezier(0.22, 1, 0.36, 1), padding 0.26s ease;
+    }
+    html.dark #admPanel-mapa.adm-map-fullscreen #admMapBelowArea {
+      background: rgba(16, 18, 24, 0.78) !important;
+      border-color: rgba(255, 255, 255, 0.18) !important;
+      box-shadow: 0 18px 42px -8px rgba(0, 0, 0, 0.75) !important;
+    }
+    #admPanel-mapa.adm-map-fullscreen #admMapBelowArea.adm-sheet-collapsed {
+      max-height: 54px !important;
+      overflow: hidden !important;
+    }
+    #admPanel-mapa.adm-map-fullscreen #admMapBelowArea.adm-sheet-collapsed #admMapLiveControls,
+    #admPanel-mapa.adm-map-fullscreen #admMapBelowArea.adm-sheet-collapsed #admMapHistoryForm,
+    #admPanel-mapa.adm-map-fullscreen #admMapBelowArea.adm-sheet-collapsed #admMapResultsList {
       display: none !important;
+    }
+    #admPanel-mapa:not(.adm-map-fullscreen) #btnAdmToggleSheetCollapse {
+      display: none !important;
+    }
+    .adm-client-pin-dot {
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+    }
+    .adm-client-pin-dot:hover,
+    .adm-client-pin-dot:active {
+      transform: scale(1.26);
     }
   `;
   document.head.appendChild(st);
@@ -1101,7 +1194,7 @@ function injectOverlaysHtml() {
               <div id="adminLiveMapCanvas" class="w-full h-full"></div>
 
               <!-- Top Floating Controls over Map -->
-              <div class="absolute top-2.5 left-2.5 right-2.5 z-10 flex items-center justify-between gap-1.5 pointer-events-none">
+              <div class="adm-map-top-bar absolute top-2.5 left-2.5 right-2.5 z-10 flex items-center justify-between gap-1.5 pointer-events-none">
                 <div class="flex items-center gap-1 bg-white/90 dark:bg-slate-950/85 backdrop-blur-md p-1 rounded-full border border-slate-200/80 dark:border-white/15 pointer-events-auto shadow-sm">
                   <button type="button" data-adm-mapmode="live" class="adm-mapmode-btn px-3 py-1 rounded-full text-[10.5px] font-bold bg-emerald-600 text-white">En Vivo</button>
                   <button type="button" data-adm-mapmode="history" class="adm-mapmode-btn px-3 py-1 rounded-full text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Recorrido</button>
@@ -1124,28 +1217,48 @@ function injectOverlaysHtml() {
               </div>
 
               <!-- Bottom Status Pill + Clients Layer Toggle over Map -->
-              <div class="absolute bottom-2.5 left-2.5 right-2.5 z-10 flex items-center justify-between gap-2 pointer-events-none">
+              <div class="adm-map-bottom-bar absolute bottom-2.5 left-2.5 right-2.5 z-10 flex items-center justify-between gap-2 pointer-events-none">
                 <button type="button" id="btnAdmToggleLiveAuto"
                   class="pointer-events-auto px-2.5 py-1 rounded-full bg-white/90 dark:bg-slate-950/85 backdrop-blur-md border border-slate-200/70 dark:border-white/15 text-[10.5px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 shadow-sm">
                   <span id="admLiveDotIndicator" class="cf-live-dot"></span>
                   <span id="admMapLastSyncPill">En Vivo (15s)</span>
                 </button>
                 <button type="button" id="btnAdmMapToggleClients"
-                  class="pointer-events-auto px-2.5 py-1 rounded-full bg-white/90 dark:bg-slate-950/85 backdrop-blur-md border border-slate-200/70 dark:border-white/15 text-[10.5px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 shadow-sm active:scale-95 transition">
-                  <i data-lucide="map-pin" class="w-3 h-3 text-amber-500"></i>
+                  class="pointer-events-auto px-2.5 py-1 rounded-full bg-amber-500 text-white border border-amber-400 text-[10.5px] font-bold flex items-center gap-1 shadow-sm active:scale-95 transition">
+                  <i data-lucide="map-pin" class="w-3 h-3"></i>
                   <span>Clientes</span>
                 </button>
               </div>
+
+              <!-- Active Route HUD (when routing to a client from Client Detail or map pin) -->
+              <div id="admActiveRouteHud" class="hidden absolute left-2.5 right-2.5 bottom-11 z-10 pointer-events-auto rounded-2xl bg-slate-950/88 text-white backdrop-blur-xl border border-white/15 px-3 py-2 shadow-xl flex items-center justify-between gap-2" style="animation: admSheetSpring 0.28s cubic-bezier(0.22,1,0.36,1) both;">
+                <div class="min-w-0 flex-1">
+                  <p id="admRouteHudTitle" class="text-xs font-extrabold truncate">Ruta hacia Cliente</p>
+                  <p id="admRouteHudMeta" class="text-[10.5px] text-emerald-300 font-semibold truncate">Calculando distancia...</p>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" id="btnAdmRouteOpenClient" class="px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[10.5px] font-bold active:scale-95 transition">Ver ficha</button>
+                  <button type="button" id="btnAdmRouteClear" title="Cerrar ruta" class="w-7 h-7 rounded-full bg-rose-600 text-white flex items-center justify-center active:scale-95 transition">
+                    <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+              </div>
             </div>
 
-            <!-- Panel Inferior estilo Secuencia de Visita (scroll independiente) -->
+            <!-- Panel Inferior estilo Secuencia de Visita (flota sobre el mapa al expandirse!) -->
             <div id="admMapBelowArea" class="flex-1 min-h-0 flex flex-col gap-2">
               <div class="shrink-0 flex items-center justify-between gap-2 px-0.5">
-                <h3 id="admMapSheetHeading" class="font-bold text-sm text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-                  <i data-lucide="radar" class="w-4 h-4 text-emerald-500"></i>
-                  <span>Equipo en Campo</span>
+                <h3 id="admMapSheetHeading" class="font-bold text-sm text-slate-800 dark:text-slate-100 flex items-center gap-1.5 min-w-0">
+                  <i data-lucide="radar" class="w-4 h-4 text-emerald-500 shrink-0"></i>
+                  <span class="truncate">Equipo en Campo</span>
                 </h3>
-                <span id="admMapSheetCountPill" class="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">0 activos</span>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <span id="admMapSheetCountPill" class="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">0 activos</span>
+                  <button type="button" id="btnAdmToggleSheetCollapse"
+                    class="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold bg-slate-200/80 dark:bg-white/15 text-slate-700 dark:text-slate-200 active:scale-95 transition">
+                    Ocultar
+                  </button>
+                </div>
               </div>
 
               <!-- Live Search Bar -->
@@ -1155,22 +1268,22 @@ function injectOverlaysHtml() {
                   class="w-full pl-10 pr-3.5 py-2 rounded-2xl bg-white dark:bg-[#121214] border border-slate-200/90 dark:border-white/10 text-xs outline-none focus:border-emerald-500 dark:text-white" />
               </div>
 
-              <!-- History Trail Form (shown only in Recorrido mode) -->
-              <form id="admMapHistoryForm" class="hidden shrink-0 bg-white dark:bg-[#121214] p-3 rounded-2xl border border-slate-200/80 dark:border-white/10 space-y-2">
+              <!-- History Trail Form (shown only in Recorrido mode — clean min-w-0 layout) -->
+              <form id="admMapHistoryForm" class="hidden shrink-0 bg-white dark:bg-[#121214] p-3 rounded-2xl border border-slate-200/80 dark:border-white/10 space-y-2 overflow-hidden">
                 <div class="grid grid-cols-2 gap-2">
                   <select id="admHistCollectorSelect" required
-                    class="w-full px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-semibold dark:text-white"></select>
+                    class="w-full min-w-0 px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-semibold dark:text-white truncate"></select>
                   <input id="admHistDateInput" type="date" required
-                    class="w-full px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-semibold dark:text-white" />
+                    class="w-full min-w-0 max-w-full px-2 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-semibold dark:text-white" />
                 </div>
                 <div class="grid grid-cols-3 gap-2">
                   <input id="admHistFromTime" type="time" value="07:00" required
-                    class="w-full px-2 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-semibold dark:text-white" />
+                    class="w-full min-w-0 px-2 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-semibold dark:text-white" />
                   <input id="admHistToTime" type="time" value="20:00" required
-                    class="w-full px-2 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-semibold dark:text-white" />
+                    class="w-full min-w-0 px-2 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-semibold dark:text-white" />
                   <button type="submit" id="btnAdmLoadHistoryTrail"
-                    class="py-1.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1">
-                    <i data-lucide="route" class="w-3.5 h-3.5"></i> Trazar
+                    class="min-w-0 py-1.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1 active:scale-95 transition">
+                    <i data-lucide="route" class="w-3.5 h-3.5 shrink-0"></i> <span>Trazar</span>
                   </button>
                 </div>
                 <div id="admHistSummaryBar" class="hidden rounded-xl bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-2"></div>
@@ -2209,9 +2322,10 @@ function renderAdminOverviewFromCache() {
 
   const dateLbl = document.getElementById('admSummaryDateLabel');
   if (dateLbl) {
+    const friendlyToday = formatFriendlyDate(todayStr, { includeMonth: true, longWeekday: true });
     dateLbl.textContent = isSunday
-      ? `${todayStr} · Domingo (Descanso) · Toca un cuadro para detalle`
-      : `${todayStr} · ${paymentsCount} cobros · Toca un cuadro para detalle`;
+      ? `${friendlyToday} · Descanso · Toca un cuadro para detalle`
+      : `${friendlyToday} · ${paymentsCount} cobros · Toca un cuadro para detalle`;
   }
 
   const badge = document.getElementById('admLiveStatusBadge');
@@ -2235,7 +2349,7 @@ function renderAdminOverviewFromCache() {
     const cards = [
       { key: 'collected', label: 'Cobrado hoy', val: money(collectedToday), icon: 'check-circle-2', iconBg: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400', hint: `${paymentsCount} cobros · Tocar` },
       { key: 'lent', label: 'Prestado hoy', val: money(lentToday), icon: 'wallet', iconBg: 'bg-amber-500/12 text-amber-600 dark:text-amber-400', hint: `En calle ${money(k.street_balance || 0)}` },
-      { key: 'cash', label: 'Caja neta hoy', val: money(netCashToday), icon: 'calculator', iconBg: 'bg-sky-500/12 text-sky-600 dark:text-sky-400', hint: 'Gastos y conciliación' },
+      { key: 'cash', label: 'Caja neta hoy', val: money(netCashToday), icon: 'calculator', iconBg: 'bg-sky-500/12 text-sky-600 dark:text-sky-400', hint: 'Gastos y cuadre' },
       { key: 'mora', label: 'Morosidad', val: `${Number(k.delinquency_rate || 0).toFixed(1)}%`, icon: 'alert-triangle', iconBg: 'bg-rose-500/12 text-rose-600 dark:text-rose-400', hint: `${k.overdue_loans_count || 0} en mora · Ver` },
     ];
     grid.innerHTML = cards
@@ -2376,7 +2490,7 @@ function renderAdminOverviewFromCache() {
     mixCard.querySelector('#btnAdmMixQuickClose')?.addEventListener('click', openAdminQuickClosureSheet);
   }
 
-  // Alerts (properly rendering a.title + a.detail instead of [object Object])
+  // Dynamic interactive Alerts (clicking mora/cuadre/GPS/aprobación opens detail smoothly!)
   const alertsBox = document.getElementById('admAlertsBox');
   const alerts = ov.alerts || [];
   if (alertsBox) {
@@ -2384,27 +2498,55 @@ function renderAdminOverviewFromCache() {
       alertsBox.classList.remove('hidden');
       alertsBox.innerHTML = alerts
         .slice(0, 4)
-        .map((a) => {
+        .map((a, idx) => {
           const isDanger = a?.level === 'danger';
           const isInfo = a?.level === 'info';
           const tone = isDanger
-            ? 'bg-rose-500/10 border-rose-500/25 text-rose-800 dark:text-rose-200'
+            ? 'bg-rose-500/10 hover:bg-rose-500/15 border-rose-500/25 text-rose-800 dark:text-rose-200'
             : isInfo
-              ? 'bg-sky-500/10 border-sky-500/25 text-sky-800 dark:text-sky-200'
-              : 'bg-amber-500/10 border-amber-500/25 text-amber-800 dark:text-amber-200';
+              ? 'bg-sky-500/10 hover:bg-sky-500/15 border-sky-500/25 text-sky-800 dark:text-sky-200'
+              : 'bg-amber-500/10 hover:bg-amber-500/15 border-amber-500/25 text-amber-800 dark:text-amber-200';
           const icoColor = isDanger ? 'text-rose-500' : isInfo ? 'text-sky-500' : 'text-amber-500';
           const titleTxt = typeof a === 'string' ? a : a.title || a.message || 'Alerta de gestión';
           const detailTxt = typeof a === 'object' && a?.detail ? a.detail : '';
+          const actType = /mora/i.test(titleTxt)
+            ? 'mora_critica'
+            : /cuadre|faltante|caja/i.test(titleTxt)
+              ? 'cash'
+              : /gps|señal/i.test(titleTxt)
+                ? 'gps'
+                : /aprobac|pendiente/i.test(titleTxt)
+                  ? 'pending'
+                  : 'mora';
           return `
-            <div class="${tone} border rounded-2xl px-3.5 py-2.5 text-xs flex items-start gap-2.5">
-              <i data-lucide="alert-triangle" class="w-4 h-4 ${icoColor} shrink-0 mt-0.5"></i>
-              <div class="min-w-0">
-                <p class="font-extrabold leading-snug">${esc(titleTxt)}</p>
-                ${detailTxt ? `<p class="text-[10.5px] opacity-85 mt-0.5">${esc(detailTxt)}</p>` : ''}
+            <button type="button" data-adm-alert-action="${actType}" data-adm-alert-idx="${idx}"
+              class="w-full text-left ${tone} border rounded-2xl px-3.5 py-2.5 text-xs flex items-center justify-between gap-2.5 transition active:scale-[0.98] cursor-pointer">
+              <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                <i data-lucide="alert-triangle" class="w-4 h-4 ${icoColor} shrink-0 mt-0.5"></i>
+                <div class="min-w-0">
+                  <p class="font-extrabold leading-snug">${esc(titleTxt)}</p>
+                  ${detailTxt ? `<p class="text-[10.5px] opacity-85 mt-0.5">${esc(detailTxt)}</p>` : ''}
+                </div>
               </div>
-            </div>`;
+              <i data-lucide="chevron-right" class="w-4 h-4 ${icoColor} opacity-80 shrink-0"></i>
+            </button>`;
         })
         .join('');
+
+      alertsBox.querySelectorAll('[data-adm-alert-action]').forEach((btn) => {
+        btn.addEventListener('click', (ev) => {
+          const act = btn.dataset.admAlertAction;
+          if (act === 'mora_critica' || act === 'mora') {
+            openAdminKpiFloatingModal(act, ev);
+          } else if (act === 'cash') {
+            openAdminKpiFloatingModal('cash', ev);
+          } else if (act === 'gps') {
+            switchAdminEmpresaTab('mapa', true);
+          } else if (act === 'pending') {
+            document.getElementById('admPendingLoansBox')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        });
+      });
     } else {
       alertsBox.classList.add('hidden');
       alertsBox.innerHTML = '';
@@ -2507,11 +2649,11 @@ function renderAdminOverviewFromCache() {
         </div>
       </div>
 
-      <!-- 3. Conciliación y Diferencias de Caja -->
+      <!-- 3. Cuadre de Caja Hoy -->
       <div class="bg-white dark:bg-[#121214] rounded-2xl p-3.5 border border-slate-200/80 dark:border-white/10 shadow-sm space-y-2.5">
         <div class="flex items-center justify-between gap-2">
           <h3 class="font-extrabold text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
-            <i data-lucide="scale" class="w-4 h-4 text-amber-500"></i> Conciliación de Caja Hoy
+            <i data-lucide="scale" class="w-4 h-4 text-amber-500"></i> Cuadre de Caja Hoy
           </h3>
           <button type="button" id="btnFocusOpenClosure" class="px-2.5 py-1 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-bold">+ Cuadrar caja</button>
         </div>
@@ -2520,13 +2662,15 @@ function renderAdminOverviewFromCache() {
             ? `<div class="space-y-1.5">${closuresToday
                 .map((cl) => {
                   const diff = Number(cl.difference || 0);
+                  const expAmt = Number(cl.expected_amount ?? cl.expected_total ?? 0);
+                  const delAmt = Number(cl.delivered_amount ?? cl.delivered_total ?? 0);
                   const diffCls = diff < -0.01 ? 'text-rose-600 dark:text-rose-400' : diff > 0.01 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400';
                   const diffLbl = diff < -0.01 ? `Faltante ${money(diff)}` : diff > 0.01 ? `Sobrante +${money(diff)}` : 'Cuadrado ✓';
                   return `
                     <div class="bg-slate-50 dark:bg-white/[0.04] rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
                       <div class="min-w-0">
                         <p class="font-bold text-slate-900 dark:text-white truncate">${esc(cl.collector_name || 'Cobrador')}</p>
-                        <p class="text-[10px] text-slate-500 tabular-nums">Esperado ${money(cl.expected_total)} · Entregado ${money(cl.delivered_total)}</p>
+                        <p class="text-[10px] text-slate-500 tabular-nums">Esperado ${money(expAmt)} · Entregado ${money(delAmt)}</p>
                       </div>
                       <span class="font-black ${diffCls} tabular-nums shrink-0">${diffLbl}</span>
                     </div>`;
@@ -2756,12 +2900,15 @@ function openAdminKpiFloatingModal(key, ev = null) {
       window.closeKpiDetail?.();
       openAdminQuickClosureSheet();
     });
-  } else if (key === 'mora') {
+  } else if (key === 'mora' || key === 'mora_critica') {
+    const isCritical = key === 'mora_critica';
     const overdueClients = (data.clients || [])
       .map((c) => ({ c, fin: getClientStatusForAdmin(c, data.loans || []) }))
-      .filter((x) => x.fin.status === 'mora')
+      .filter((x) => (isCritical ? x.fin.overdueDays >= 3 : x.fin.status === 'mora'))
       .sort((a, b) => b.fin.overdueDays - a.fin.overdueDays);
-    titleEl.textContent = `Clientes en Mora (${overdueClients.length})`;
+    titleEl.textContent = isCritical
+      ? `Mora Crítica ≥3 días (${overdueClients.length})`
+      : `Clientes en Mora (${overdueClients.length})`;
     bodyEl.innerHTML = `
       <div class="flex items-center justify-between gap-2 pb-1">
         <span class="text-xs font-bold text-rose-600 dark:text-rose-400">Tasa de morosidad: ${Number(ov.kpis?.delinquency_rate || 0).toFixed(1)}%</span>
@@ -2771,16 +2918,23 @@ function openAdminKpiFloatingModal(key, ev = null) {
         ${
           overdueClients.length
             ? overdueClients
-                .slice(0, 20)
-                .map(
-                  ({ c, fin }) => `<div onclick="window.closeKpiDetail && window.closeKpiDetail(); window.openClientDetail && window.openClientDetail('${esc(c.id)}')" class="cursor-pointer flex items-center justify-between gap-2 bg-rose-500/[0.06] border border-rose-500/20 px-3 py-2.5 rounded-2xl active:scale-[0.98] transition">
-                    <div class="min-w-0">
+                .slice(0, 25)
+                .map(({ c, fin }) => {
+                  const waDigits = cleanPhoneWa(c.phone);
+                  const waUrl = waDigits
+                    ? `https://wa.me/${waDigits}?text=${encodeURIComponent(`Hola ${c.name}, le recordamos regularizar sus ${fin.overdueDays} cuota(s) vencidas (saldo ${money(fin.remaining)}).`)}`
+                    : '';
+                  return `<div onclick="window.closeKpiDetail && window.closeKpiDetail(); window.openClientDetail && window.openClientDetail('${esc(c.id)}')" class="cursor-pointer flex items-center justify-between gap-2 bg-rose-500/[0.06] border border-rose-500/20 px-3 py-2.5 rounded-2xl active:scale-[0.98] transition">
+                    <div class="min-w-0 flex-1">
                       <p class="text-xs font-bold text-slate-900 dark:text-white truncate">${esc(c.name)}</p>
-                      <p class="text-[10.5px] text-rose-600 dark:text-rose-400 font-semibold">${fin.overdueDays} día(s) de atraso</p>
+                      <p class="text-[10.5px] text-rose-600 dark:text-rose-400 font-semibold">${fin.overdueDays} día(s) de atraso · ${money(fin.remaining)}</p>
                     </div>
-                    <span class="text-xs font-black text-slate-900 dark:text-white tabular-nums shrink-0">${money(fin.remaining)}</span>
-                  </div>`
-                )
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      ${waUrl ? `<a href="${waUrl}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[10px] font-bold">WhatsApp</a>` : ''}
+                      <span class="px-2.5 py-1 rounded-full bg-white dark:bg-white/10 text-slate-700 dark:text-slate-200 text-[10px] font-bold">Ficha</span>
+                    </div>
+                  </div>`;
+                })
                 .join('')
             : '<p class="text-xs text-emerald-600 dark:text-emerald-400 text-center py-4 font-bold">¡Excelente! No hay clientes en mora.</p>'
         }
@@ -3344,26 +3498,38 @@ function applyAdminMapThemeStyle() {
   adminMapInstance.setStyle(getAdminMapStyleUrl());
 }
 
+let adminMapSheetCollapsed = false;
+function toggleAdminMapSheetCollapse(forceState = null) {
+  const below = document.getElementById('admMapBelowArea');
+  const btn = document.getElementById('btnAdmToggleSheetCollapse');
+  if (!below) return;
+  adminMapSheetCollapsed = forceState !== null ? Boolean(forceState) : !adminMapSheetCollapsed;
+  below.classList.toggle('adm-sheet-collapsed', adminMapSheetCollapsed);
+  if (btn) btn.textContent = adminMapSheetCollapsed ? 'Mostrar' : 'Ocultar';
+}
+
 function toggleAdminMapExpanded(forceState = null) {
   const sec = document.getElementById('admPanel-mapa');
   const ico = document.getElementById('admMapExpandIcon');
   if (!sec) return;
   adminMapExpanded = forceState !== null ? Boolean(forceState) : !adminMapExpanded;
   sec.classList.toggle('adm-map-fullscreen', adminMapExpanded);
+  if (!adminMapExpanded) toggleAdminMapSheetCollapse(false);
   if (ico) ico.setAttribute('data-lucide', adminMapExpanded ? 'minimize-2' : 'maximize-2');
   icons();
   setTimeout(() => {
     try {
       adminMapInstance?.resize();
     } catch {}
-  }, 80);
+  }, 100);
 }
 
 let adminMapHasAutoFitted = false;
 let adminSelfMarker = null;
 let adminSelfCoords = null;
-let adminShowClientPins = false;
+let adminShowClientPins = true;
 let adminClientMarkers = [];
+let adminActiveRouteClientId = null;
 
 function clearAdminClientMarkers() {
   adminClientMarkers.forEach((m) => {
@@ -3374,6 +3540,18 @@ function clearAdminClientMarkers() {
   adminClientMarkers = [];
 }
 
+function clearAdminClientRoute() {
+  adminActiveRouteClientId = null;
+  document.getElementById('admActiveRouteHud')?.classList.add('hidden');
+  if (adminMapInstance) {
+    try {
+      if (adminMapInstance.getLayer('adm-client-route-line')) adminMapInstance.removeLayer('adm-client-route-line');
+      if (adminMapInstance.getLayer('adm-client-route-glow')) adminMapInstance.removeLayer('adm-client-route-glow');
+      if (adminMapInstance.getSource('adm-client-route-src')) adminMapInstance.removeSource('adm-client-route-src');
+    } catch {}
+  }
+}
+
 function drawAdminClientMarkers() {
   clearAdminClientMarkers();
   if (!adminShowClientPins || !adminMapInstance || !window.maplibregl) return;
@@ -3381,36 +3559,194 @@ function drawAdminClientMarkers() {
   const data = hostHooks?.getAppData ? hostHooks.getAppData() : { clients: [], loans: [] };
   const clients = (data.clients || []).filter((c) => Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng)));
   const loans = data.loans || [];
+  const colNameById = new Map(adminCollectorsCache.map((col) => [col.id, col.full_name || col.username]));
 
   for (const c of clients) {
     const fin = getClientStatusForAdmin(c, loans);
+    const isRouteTarget = adminActiveRouteClientId === c.id;
     const color = fin.status === 'mora' ? '#e11d48' : fin.status === 'al_dia' ? '#10b981' : '#64748b';
+    const ring = isRouteTarget ? '0 0 0 4px rgba(56,189,248,0.45), 0 3px 10px rgba(0,0,0,0.45)' : '0 2px 6px rgba(0,0,0,0.38)';
+    const size = isRouteTarget ? 22 : 17;
+
     const el = document.createElement('div');
-    el.style.cssText = `width:14px;height:14px;border-radius:9999px;background:${color};border:2.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.35);cursor:pointer;`;
+    el.className = 'adm-client-pin-dot flex items-center justify-center';
+    el.style.cssText = `width:${size}px;height:${size}px;border-radius:9999px;background:${color};border:2px solid #ffffff;box-shadow:${ring};cursor:pointer;`;
+    el.innerHTML = `<span style="width:5px;height:5px;border-radius:9999px;background:rgba(255,255,255,0.92);display:block;"></span>`;
     el.title = c.name || 'Cliente';
 
+    const colLabel = c.assignedCollectorId ? colNameById.get(c.assignedCollectorId) || 'Asignado' : 'Sin cobrador';
     const waDigits = cleanPhoneWa(c.phone);
     const waBtn = waDigits
-      ? `<a href="https://wa.me/${waDigits}" target="_blank" rel="noopener" class="bg-emerald-600 text-white font-bold py-1 px-2.5 rounded-full text-[10px]">WhatsApp</a>`
+      ? `<a href="https://wa.me/${waDigits}" target="_blank" rel="noopener" class="bg-emerald-600 text-white font-bold py-1.5 px-2.5 rounded-full text-[10px]">WA</a>`
       : '';
     const popupHtml = `
-      <div class="min-w-[180px] space-y-1.5 text-xs">
-        <p class="font-extrabold text-slate-900 dark:text-white">${esc(c.name)}</p>
-        <p class="text-[10.5px] text-slate-500 dark:text-slate-300">${esc(c.address || 'Sin dirección')}</p>
-        <p class="text-[10.5px] font-bold ${fin.status === 'mora' ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'}">
-          ${fin.status === 'mora' ? `En mora (${fin.overdueDays}d) · ${money(fin.remaining)}` : fin.status === 'al_dia' ? `Al día · Saldo ${money(fin.remaining)}` : 'Sin deuda activa'}
-        </p>
+      <div class="min-w-[205px] space-y-1.5 text-xs">
+        <div class="flex items-start justify-between gap-2">
+          <p class="font-extrabold text-slate-900 dark:text-white leading-tight">${esc(c.name)}</p>
+          <span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold ${fin.status === 'mora' ? 'bg-rose-500/15 text-rose-500' : 'bg-emerald-500/15 text-emerald-500'} shrink-0">
+            ${fin.status === 'mora' ? `Mora ${fin.overdueDays}d` : fin.status === 'al_dia' ? 'Al día' : 'Pagado'}
+          </span>
+        </div>
+        <p class="text-[10.5px] text-slate-500 dark:text-slate-300 leading-snug">${esc(c.address || 'Sin dirección')}</p>
+        <p class="text-[10px] text-slate-400">Cobrador: <b class="text-slate-700 dark:text-slate-200">${esc(colLabel)}</b>${fin.remaining > 0 ? ` · Saldo <b>${money(fin.remaining)}</b>` : ''}</p>
         <div class="flex items-center gap-1.5 pt-1">
-          <button type="button" onclick="window.openClientDetail && window.openClientDetail('${esc(c.id)}')" class="flex-1 bg-slate-800 dark:bg-white/15 text-white font-bold py-1 px-2 rounded-full text-[10px]">Ver ficha</button>
+          <button type="button" onclick="window.openClientDetail && window.openClientDetail('${esc(c.id)}')" class="flex-1 bg-slate-800 dark:bg-white/15 text-white font-bold py-1.5 px-2 rounded-full text-[10px]">Ver ficha</button>
+          <button type="button" onclick="window.startAdminRouteToClient && window.startAdminRouteToClient('${esc(c.id)}')" class="bg-sky-600 text-white font-bold py-1.5 px-2.5 rounded-full text-[10px]">Ruta</button>
           ${waBtn}
         </div>
       </div>
     `;
     const popup = new maplibregl.Popup({ offset: 12, closeButton: false, className: 'lg-map-popup' }).setHTML(popupHtml);
     const marker = new maplibregl.Marker({ element: el }).setLngLat([Number(c.lng), Number(c.lat)]).setPopup(popup).addTo(adminMapInstance);
+    marker._pfClientId = c.id;
     adminClientMarkers.push(marker);
   }
 }
+
+window.startAdminRouteToClient = async function (clientId) {
+  const data = hostHooks?.getAppData ? hostHooks.getAppData() : { clients: [] };
+  const client = (data.clients || []).find((c) => c.id === clientId);
+  if (!client || !Number.isFinite(Number(client.lat)) || !Number.isFinite(Number(client.lng))) {
+    return toast('Este cliente no tiene coordenadas GPS válidas.', 'error');
+  }
+
+  adminActiveRouteClientId = client.id;
+  adminShowClientPins = true;
+  const cliBtn = document.getElementById('btnAdmMapToggleClients');
+  if (cliBtn) {
+    cliBtn.className = 'pointer-events-auto px-2.5 py-1 rounded-full bg-amber-500 text-white border border-amber-400 text-[10.5px] font-bold flex items-center gap-1 shadow-sm active:scale-95 transition';
+  }
+
+  // Switch smoothly to En Vivo tab and ensure live mode
+  if (adminActiveTab !== 'mapa') {
+    switchAdminEmpresaTab('mapa', true);
+  }
+  if (adminMapMode !== 'live') {
+    setAdminMapMode('live');
+  }
+
+  const hud = document.getElementById('admActiveRouteHud');
+  const hudTitle = document.getElementById('admRouteHudTitle');
+  const hudMeta = document.getElementById('admRouteHudMeta');
+  if (hud) hud.classList.remove('hidden');
+  if (hudTitle) hudTitle.textContent = `Ruta → ${client.name}`;
+  if (hudMeta) hudMeta.textContent = 'Calculando ruta en vivo...';
+
+  const targetLng = Number(client.lng);
+  const targetLat = Number(client.lat);
+
+  // Obtain Admin's own GPS if not cached yet
+  if (!adminSelfCoords && navigator.geolocation) {
+    await new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = Number(pos.coords.latitude);
+          const lng = Number(pos.coords.longitude);
+          if (Number.isFinite(lat) && Number.isFinite(lng)) adminSelfCoords = { lat, lng };
+          resolve();
+        },
+        () => resolve(),
+        { enableHighAccuracy: true, maximumAge: 30000, timeout: 4500 }
+      );
+    });
+  }
+
+  // Wait a tick for tab transition & map init
+  setTimeout(async () => {
+    initOrResizeAdminMap();
+    const map = adminMapInstance;
+    const maplibregl = window.maplibregl;
+    if (!map || !maplibregl) return;
+
+    renderAdminSelfMarker();
+    drawAdminClientMarkers();
+
+    const origin = adminSelfCoords || (() => {
+      const firstCol = adminLocationsCache.find((l) => Number.isFinite(Number(l.lat)) && Number.isFinite(Number(l.lng)));
+      if (firstCol) return { lat: Number(firstCol.lat), lng: Number(firstCol.lng) };
+      const cm = findCityMeta(storage.getPreferredMapCity(getStoredUser()));
+      return { lat: cm.lat, lng: cm.lng };
+    })();
+
+    let routeCoords = [[origin.lng, origin.lat], [targetLng, targetLat]];
+    let distMeters = 0;
+    let durMin = 0;
+    let isOsrm = false;
+
+    if (navigator.onLine) {
+      try {
+        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${origin.lng},${origin.lat};${targetLng},${targetLat}?overview=full&geometries=geojson`;
+        const r = await fetch(osrmUrl);
+        if (r.ok) {
+          const j = await r.json();
+          const rt = j?.routes?.[0];
+          if (rt?.geometry?.coordinates?.length >= 2) {
+            routeCoords = rt.geometry.coordinates;
+            distMeters = Number(rt.distance || 0);
+            durMin = Math.max(1, Math.round(Number(rt.duration || 0) / 60));
+            isOsrm = true;
+          }
+        }
+      } catch {}
+    }
+
+    if (!isOsrm) {
+      const rad = (v) => (v * Math.PI) / 180;
+      const dLat = rad(targetLat - origin.lat);
+      const dLng = rad(targetLng - origin.lng);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(origin.lat)) * Math.cos(rad(targetLat)) * Math.sin(dLng / 2) ** 2;
+      distMeters = 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      durMin = Math.max(1, Math.round((distMeters / 1000 / 22) * 60));
+    }
+
+    const distLabel = distMeters >= 1000 ? `${(distMeters / 1000).toFixed(2)} km` : `${Math.round(distMeters)} m`;
+    if (hudMeta) {
+      hudMeta.textContent = `${distLabel} · ~${durMin} min${adminSelfCoords ? ' desde tu GPS' : ' (estimado)'}`;
+    }
+
+    const applyRouteLayer = () => {
+      try {
+        if (map.getLayer('adm-client-route-line')) map.removeLayer('adm-client-route-line');
+        if (map.getLayer('adm-client-route-glow')) map.removeLayer('adm-client-route-glow');
+        if (map.getSource('adm-client-route-src')) map.removeSource('adm-client-route-src');
+        map.addSource('adm-client-route-src', {
+          type: 'geojson',
+          data: { type: 'Feature', geometry: { type: 'LineString', coordinates: routeCoords } },
+        });
+        map.addLayer({
+          id: 'adm-client-route-glow',
+          type: 'line',
+          source: 'adm-client-route-src',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#38bdf8', 'line-width': 9, 'line-opacity': 0.28 },
+        });
+        map.addLayer({
+          id: 'adm-client-route-line',
+          type: 'line',
+          source: 'adm-client-route-src',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#0ea5e9', 'line-width': 4.5, 'line-opacity': 0.95 },
+        });
+      } catch {}
+    };
+    if (map.isStyleLoaded()) applyRouteLayer();
+    else map.once('styledata', applyRouteLayer);
+
+    const bounds = new maplibregl.LngLatBounds();
+    routeCoords.forEach((pt) => bounds.extend(pt));
+    map.fitBounds(bounds, { padding: 65, maxZoom: 16, animate: true });
+
+    const targetMarker = adminClientMarkers.find((m) => m._pfClientId === client.id);
+    if (targetMarker && typeof targetMarker.togglePopup === 'function') {
+      setTimeout(() => {
+        try {
+          if (!targetMarker.getPopup().isOpen()) targetMarker.togglePopup();
+        } catch {}
+      }, 360);
+    }
+    icons();
+  }, 180);
+};
 
 function renderAdminSelfMarker() {
   if (!adminMapInstance || !window.maplibregl || !adminSelfCoords) return;
@@ -3469,6 +3805,8 @@ function toggleAdminMapClientsLayer() {
   drawAdminClientMarkers();
   if (adminShowClientPins) {
     toast(`Mostrando ${adminClientMarkers.length} cliente(s) con GPS en el mapa.`, 'info');
+  } else {
+    toast('Capa de clientes oculta en el mapa.', 'info');
   }
 }
 
@@ -3800,6 +4138,7 @@ function setAdminMapMode(mode) {
   } else {
     stopAdminLivePolling();
     clearAdminCollectorMarkers();
+    clearAdminClientRoute();
     populateAdminHistoryCollectors();
     if (headingEl) {
       headingEl.innerHTML = '<i data-lucide="route" class="w-4 h-4 text-sky-500"></i><span>Cobros del Recorrido</span>';
@@ -3953,7 +4292,7 @@ async function loadAdminHistoryTrail() {
     const sumBar = document.getElementById('admHistSummaryBar');
     if (sumBar) {
       sumBar.classList.remove('hidden');
-      sumBar.innerHTML = `<span>${esc(collectorName)} · ${esc(date)}</span><span>${res.totalKm || 0} km · ${pts.length} pts · ${stops.length} cobros</span>`;
+      sumBar.innerHTML = `<span>${esc(collectorName)} · ${esc(formatFriendlyDate(date))}</span><span>${res.totalKm || 0} km · ${pts.length} pts · ${stops.length} cobros</span>`;
     }
     const countPill = document.getElementById('admMapSheetCountPill');
     if (countPill) countPill.textContent = `${stops.length} cobros`;
@@ -4166,7 +4505,7 @@ function renderAdminUniversalSearch() {
             <div onclick="window.openClientDetail && window.openClientDetail('${esc(l.clientId)}', '${esc(l.id)}')" class="cursor-pointer bg-white dark:bg-[#121214] px-3 py-2.5 rounded-2xl border border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2">
               <div class="min-w-0">
                 <p class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${esc(cl?.name || 'Cliente')}</p>
-                <p class="text-[10.5px] text-slate-500">${esc(l.startDate)} · Cuota ${money(l.dailyQuota)} · ${esc(l.status)}</p>
+                <p class="text-[10.5px] text-slate-500">${esc(formatFriendlyDate(l.startDate))} · Cuota ${money(l.dailyQuota)} · ${esc(l.status)}</p>
               </div>
               <div class="text-right shrink-0">
                 <p class="text-xs font-black text-slate-900 dark:text-white tabular-nums">${money(rem)}</p>
@@ -4195,7 +4534,7 @@ function renderAdminUniversalSearch() {
             <div onclick="window.openClientDetail && window.openClientDetail('${esc(p.clientId)}')" class="cursor-pointer bg-white dark:bg-[#121214] px-3 py-2.5 rounded-2xl border border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2">
               <div class="min-w-0">
                 <p class="text-xs font-bold text-slate-900 dark:text-white truncate">${esc(cl?.name || 'Cliente')}</p>
-                <p class="text-[10.5px] text-slate-500">${esc(p.date)} ${esc(p.time || '')} · ${esc(p.method)}</p>
+                <p class="text-[10.5px] text-slate-500">${esc(formatFriendlyDate(p.date))}${p.time ? ' · ' + esc(p.time) : ''} · ${esc(p.method)}</p>
               </div>
               <span class="text-xs font-black text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">${money(p.amount)}</span>
             </div>`;
@@ -4380,7 +4719,7 @@ function renderCollectorDetailBody() {
               <div class="bg-slate-50 dark:bg-white/5 p-3 rounded-xl border border-slate-200/80 dark:border-white/10">
                 <div class="flex items-center justify-between gap-2">
                   <span class="font-extrabold text-[11px] text-slate-900 dark:text-white">${esc(a.action)}</span>
-                  <span class="text-[10px] text-slate-400">${new Date(Number(a.created_at)).toLocaleString('es-PE')}</span>
+                  <span class="text-[10px] text-slate-400">${esc(formatFriendlyDateTime(a.created_at))}</span>
                 </div>
                 <p class="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">${esc(a.detail || '')}</p>
                 <p class="text-[10px] text-slate-400 mt-0.5">Ejecutado por: @${esc(a.username || 'sistema')}</p>
@@ -4740,6 +5079,166 @@ window.openReassignSingleClientSheet = function (clientId) {
 
 /* ==================== SUPERADMIN DASHBOARD (WITH CITY SELECTOR & CREDENTIAL MANAGER) ==================== */
 
+let adminOwnActivityCache = [];
+
+async function loadAdminOwnActivity() {
+  try {
+    const res = await cfRequest('/api/admin/activity?scope=admin_only', { timeoutMs: 9000 });
+    adminOwnActivityCache = res.items || [];
+  } catch {
+    // Keep cached items if offline
+  }
+}
+
+function setActivityBottomChipLabels(labels) {
+  const slots = ['todo', 'pago', 'prestamo', 'papelera'];
+  slots.forEach((slot, idx) => {
+    const lblEl = document.querySelector(`#menuHistFilter-${slot} > span:first-child`);
+    if (lblEl && labels[idx]) lblEl.textContent = labels[idx];
+  });
+}
+
+function setActivityBottomChipCounts(counts) {
+  const slots = ['todo', 'pago', 'prestamo', 'papelera'];
+  slots.forEach((slot, idx) => {
+    const cntEl = document.getElementById(`actChipCount-${slot}`);
+    if (cntEl) cntEl.textContent = counts[idx] ?? 0;
+  });
+}
+
+function renderGroupedRoleActivityList(container, items, emptyText) {
+  if (!items.length) {
+    container.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">${esc(emptyText)}</div>`;
+    return;
+  }
+  const byMonth = new Map();
+  for (const item of items) {
+    const dt = parseDateSafe(item.created_at || Date.now()) || new Date();
+    const rawMonth = dt.toLocaleDateString('es-PE', { month: 'long', year: 'numeric' });
+    const capMonth = rawMonth.charAt(0).toUpperCase() + rawMonth.slice(1);
+    if (!byMonth.has(capMonth)) byMonth.set(capMonth, []);
+    byMonth.get(capMonth).push({ item, dt });
+  }
+  let html = '';
+  for (const [monthLabel, rows] of byMonth.entries()) {
+    html += `<div class="activity-month-group space-y-2" data-month-label="${esc(monthLabel)}">
+      <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 pt-2 pb-0.5 px-1">${esc(monthLabel)}</div>
+      ${rows
+        .map(({ item, dt }) => {
+          const dayStr = formatFriendlyDate(dt, { includeMonth: false });
+          const hh = String(dt.getHours()).padStart(2, '0');
+          const mm = String(dt.getMinutes()).padStart(2, '0');
+          const badge = item.badge || item.action || 'EVENTO';
+          const isDanger = /SUSPEND|DESACTIV|REVOC|ELIMIN|ANUL|DUPLICAD|LISTA_NEGRA|RECHAZ/i.test(badge);
+          const isMoney = /GASTO|CUADRE|CAJA|APROBAR|EXPORT/i.test(badge);
+          const badgeCls = isDanger
+            ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
+            : isMoney
+              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+              : 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300';
+          return `
+            <div class="p-3 rounded-2xl bg-white dark:bg-[#121214] border border-slate-200/70 dark:border-white/10 space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="px-2 py-0.5 rounded-full text-[9.5px] font-extrabold ${badgeCls}">${esc(badge)}</span>
+                <span class="text-[10.5px] font-semibold text-slate-400 tabular-nums shrink-0">${esc(dayStr)} · ${hh}:${mm}</span>
+              </div>
+              <p class="text-xs font-bold text-slate-900 dark:text-white leading-snug">${esc(item.detail || item.subtitle || 'Acción registrada')}</p>
+              ${item.meta ? `<p class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">${esc(item.meta)}</p>` : ''}
+            </div>`;
+        })
+        .join('')}
+    </div>`;
+  }
+  container.innerHTML = html;
+}
+
+window.renderAdminActivityInUnifiedDrawer = function (filter = 'todo', query = '') {
+  const user = getStoredUser();
+  if (!user || user.role !== 'admin') return;
+  const container = document.getElementById('menuActivityHistoryContainer');
+  if (!container) return;
+
+  setActivityBottomChipLabels(['Todo', 'Equipo', 'Caja', 'Papelera']);
+
+  const q = String(query || '').trim().toLowerCase();
+  const ownItems = adminOwnActivityCache || [];
+  const data = hostHooks?.getAppData ? hostHooks.getAppData() : { trash: [] };
+  const trashItems = (data.trash || []).map((t) => ({
+    badge: 'PAPELERA',
+    category: 'papelera',
+    detail: `Cliente archivado: ${t.client?.name || 'Cliente'} (DNI ${t.client?.dni || '—'})`,
+    meta: 'Recuperable desde Papelera de Empresa',
+    created_at: t.deletedAt || Date.now(),
+    _trashId: t.id,
+  }));
+
+  const equipoItems = ownItems.filter((a) => a.category === 'equipo' || a.category === 'cartera' || a.category === 'empresa');
+  const cajaItems = ownItems.filter((a) => a.category === 'caja');
+  setActivityBottomChipCounts([ownItems.length + trashItems.length, equipoItems.length, cajaItems.length, trashItems.length]);
+
+  let pool = [];
+  if (filter === 'papelera') {
+    pool = trashItems;
+  } else if (filter === 'pago') {
+    pool = equipoItems.map((a) => ({ badge: a.action, detail: a.subtitle, meta: a.actor_name, created_at: a.created_at }));
+  } else if (filter === 'prestamo') {
+    pool = cajaItems.map((a) => ({ badge: a.action, detail: a.subtitle, meta: a.actor_name, created_at: a.created_at }));
+  } else {
+    pool = [
+      ...ownItems.map((a) => ({ badge: a.action, detail: a.subtitle, meta: a.actor_name, created_at: a.created_at })),
+      ...trashItems,
+    ].sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
+  }
+
+  const filtered = pool.filter((it) => !q || `${it.badge || ''} ${it.detail || ''} ${it.meta || ''}`.toLowerCase().includes(q));
+  renderGroupedRoleActivityList(
+    container,
+    filtered,
+    filter === 'papelera'
+      ? 'La papelera de tu empresa está vacía.'
+      : 'Sin movimientos administrativos de empresa registrados aún. (El historial de cada trabajador está en su Ficha de Equipo.)'
+  );
+};
+
+window.renderSuperadminActivityInUnifiedDrawer = function (filter = 'todo', query = '') {
+  const user = getStoredUser();
+  if (!user || user.role !== 'superadmin') return;
+  const container = document.getElementById('menuActivityHistoryContainer');
+  if (!container) return;
+
+  setActivityBottomChipLabels(['Todo', 'Empresas', 'Cuentas', 'Seguridad']);
+
+  const q = String(query || '').trim().toLowerCase();
+  const all = (supActivityCache || []).map((a) => {
+    const act = String(a.action || 'EVENTO');
+    const isEmpresa = /EMPRESA|COMPAN/i.test(act);
+    const isSec = /SUSPEND|DESACTIV|REVOC|PIN|CLAVE|BOOTSTRAP/i.test(act);
+    const isCuenta = !isEmpresa && !isSec;
+    return {
+      badge: act,
+      detail: a.detail || 'Acción global registrada',
+      meta: `${a.full_name || a.username || 'Superadmin'}${a.company_name ? ` · ${a.company_name}` : ' · Global SaaS'}`,
+      created_at: a.created_at,
+      _isEmpresa: isEmpresa,
+      _isCuenta: isCuenta,
+      _isSec: isSec,
+    };
+  });
+
+  const empCount = all.filter((x) => x._isEmpresa).length;
+  const ctaCount = all.filter((x) => x._isCuenta).length;
+  const secCount = all.filter((x) => x._isSec).length;
+  setActivityBottomChipCounts([all.length, empCount, ctaCount, secCount]);
+
+  let pool = all;
+  if (filter === 'pago') pool = all.filter((x) => x._isEmpresa);
+  else if (filter === 'prestamo') pool = all.filter((x) => x._isCuenta);
+  else if (filter === 'papelera') pool = all.filter((x) => x._isSec);
+
+  const filtered = pool.filter((it) => !q || `${it.badge} ${it.detail} ${it.meta}`.toLowerCase().includes(q));
+  renderGroupedRoleActivityList(container, filtered, 'Sin movimientos de Superadmin registrados aún.');
+};
+
 function openUnifiedActivityDrawer() {
   const nubeSec = document.getElementById('tab-nube');
   const mainV = document.getElementById('activityMainView');
@@ -4754,62 +5253,19 @@ function openUnifiedActivityDrawer() {
   refreshSecuritySettingsUI();
   const user = getStoredUser();
   if (user?.role === 'superadmin') {
-    loadSuperadminActivity().then(() => renderSuperadminActivityInUnifiedDrawer()).catch(() => renderSuperadminActivityInUnifiedDrawer());
+    loadSuperadminActivity()
+      .then(() => window.renderMenuActivityHistory?.())
+      .catch(() => window.renderMenuActivityHistory?.());
+  } else if (user?.role === 'admin') {
+    loadAdminOwnActivity()
+      .then(() => window.renderMenuActivityHistory?.())
+      .catch(() => window.renderMenuActivityHistory?.());
   } else if (typeof window.renderMenuActivityHistory === 'function') {
     window.renderMenuActivityHistory();
   }
   const footerSync = document.getElementById('activityFooterSyncLabel');
   if (footerSync) footerSync.textContent = navigator.onLine ? 'Estado: Sinc. OK' : 'Estado: Sin conexión';
   icons();
-}
-
-function renderSuperadminActivityInUnifiedDrawer() {
-  const user = getStoredUser();
-  if (!user || user.role !== 'superadmin') return;
-  const listEl = document.getElementById('activityHistoryList');
-  if (!listEl) return;
-  const q = String(document.getElementById('activitySearchInput')?.value || '').trim().toLowerCase();
-  const items = (supActivityCache || []).filter((a) => {
-    if (!q) return true;
-    return `${a.action || ''} ${a.detail || ''} ${a.company_name || ''} ${a.username || ''} ${a.full_name || ''}`.toLowerCase().includes(q);
-  });
-  if (!items.length) {
-    listEl.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">Sin eventos globales registrados aún.</div>`;
-    return;
-  }
-  const byMonth = new Map();
-  for (const a of items) {
-    const dt = new Date(Number(a.created_at || Date.now()));
-    const monthKey = dt.toLocaleDateString('es-PE', { month: 'long', year: 'numeric' });
-    const capMonth = monthKey.charAt(0).toUpperCase() + monthKey.slice(1);
-    if (!byMonth.has(capMonth)) byMonth.set(capMonth, []);
-    byMonth.get(capMonth).push({ a, dt });
-  }
-  let html = '';
-  for (const [monthLabel, rows] of byMonth.entries()) {
-    html += `<div class="activity-month-divider sticky top-0 z-10 py-1.5 px-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-[#F4F6F9]/90 dark:bg-black/90 backdrop-blur-md">${esc(monthLabel)}</div>`;
-    html += rows
-      .map(({ a, dt }) => {
-        const dayStr = dt.toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric' });
-        const timeStr = dt.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
-        const act = String(a.action || 'EVENTO');
-        const isDanger = /SUSPEND|DESACTIV|REVOC|ELIMIN|ANUL|DUPLICAD|LISTA_NEGRA/i.test(act);
-        const badgeCls = isDanger
-          ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
-          : 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300';
-        return `
-          <div class="p-3 rounded-2xl bg-white dark:bg-[#121214] border border-slate-200/70 dark:border-white/10 space-y-1">
-            <div class="flex items-center justify-between gap-2">
-              <span class="px-2 py-0.5 rounded-full text-[9.5px] font-extrabold ${badgeCls}">${esc(act)}</span>
-              <span class="text-[10.5px] font-semibold text-slate-400 tabular-nums shrink-0">${esc(dayStr)} · ${esc(timeStr)}</span>
-            </div>
-            <p class="text-xs font-bold text-slate-900 dark:text-white leading-snug">${esc(a.detail || 'Acción registrada')}</p>
-            <p class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">${esc(a.full_name || a.username || 'Sistema')}${a.company_name ? ` · ${esc(a.company_name)}` : ' · Global SaaS'}</p>
-          </div>`;
-      })
-      .join('');
-  }
-  listEl.innerHTML = html;
 }
 
 function openUnifiedSettingsDrawer() {
@@ -4877,21 +5333,14 @@ function renderSuperadminActivityList() {
   const listEl = document.getElementById('supActivityList');
   const countLbl = document.getElementById('supActivityCountLabel');
   if (countLbl) {
-    countLbl.textContent = `${supActivityCache.length} evento(s) registrados en la plataforma`;
+    countLbl.textContent = `${supActivityCache.length} evento(s) de Superadmin registrados`;
   }
   if (!listEl) return;
 
   listEl.innerHTML = supActivityCache.length
     ? supActivityCache
         .map((a) => {
-          const dt = a.created_at
-            ? new Date(Number(a.created_at)).toLocaleString('es-PE', {
-                day: '2-digit',
-                month: 'short',
-                hour: '2-digit',
-                minute: '2-digit',
-              })
-            : '';
+          const dt = a.created_at ? formatFriendlyDateTime(a.created_at, true) : '';
           const act = String(a.action || 'EVENTO');
           const isDanger = /SUSPEND|DESACTIV|REVOC|ELIMIN|ANUL/i.test(act);
           const isAuth = /PIN|CLAVE|LOGIN|SUPERADMIN/i.test(act);
@@ -5746,6 +6195,13 @@ function bindOverlayEvents() {
   document.getElementById('btnAdmMapMyGps')?.addEventListener('click', () => centerAdminOnOwnGps(true));
   document.getElementById('btnAdmMapToggleClients')?.addEventListener('click', () => toggleAdminMapClientsLayer());
   document.getElementById('btnAdmToggleMapExpand')?.addEventListener('click', () => toggleAdminMapExpanded());
+  document.getElementById('btnAdmToggleSheetCollapse')?.addEventListener('click', () => toggleAdminMapSheetCollapse());
+  document.getElementById('btnAdmRouteClear')?.addEventListener('click', () => clearAdminClientRoute());
+  document.getElementById('btnAdmRouteOpenClient')?.addEventListener('click', () => {
+    if (adminActiveRouteClientId && typeof window.openClientDetail === 'function') {
+      window.openClientDetail(adminActiveRouteClientId);
+    }
+  });
   document.getElementById('btnAdmMapManualRefresh')?.addEventListener('click', () => refreshAdminLiveMap(true));
   document.getElementById('admMapSearchInput')?.addEventListener('input', (e) => {
     adminMapSearchQuery = e.target.value || '';

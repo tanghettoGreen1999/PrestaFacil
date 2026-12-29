@@ -1128,10 +1128,45 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     return json({ ok: true });
   }
 
-  // GET /api/admin/activity — Company-wide activity feed filterable by collector & type
+  // GET /api/admin/activity — Company-wide or admin-only independent activity feed
   if (path === '/api/admin/activity' && method === 'GET') {
     const collectorId = cleanText(url.searchParams.get('collectorId') || '', 64);
     const typeFilter = cleanText(url.searchParams.get('type') || 'todos', 32);
+    const scope = cleanText(url.searchParams.get('scope') || '', 24);
+
+    if (scope === 'admin_only') {
+      const adminAuditsRes = await env.DB.prepare(
+        `SELECT a.id, a.action, a.detail, a.created_at, u.full_name AS actor_name, u.username AS actor_username
+         FROM audit_logs a
+         JOIN users u ON u.id = a.user_id
+         WHERE a.company_id = ? AND u.role = 'admin'
+         ORDER BY a.created_at DESC LIMIT 120`
+      )
+        .bind(companyId)
+        .all();
+
+      const items = (adminAuditsRes.results || []).map((a) => {
+        const act = String(a.action || '');
+        const category = /GASTO|CUADRE|CAJA|EXPORT/i.test(act)
+          ? 'caja'
+          : /COBRADOR|PIN|RUTA|IMPORT|CLAVE/i.test(act)
+            ? 'equipo'
+            : /PAPELERA|LISTA_NEGRA|APROBAR|RECHAZAR|PRESTAMO|CLIENTE/i.test(act)
+              ? 'cartera'
+              : 'empresa';
+        return {
+          type: 'auditoria',
+          category,
+          action: act,
+          id: a.id,
+          title: act,
+          subtitle: a.detail || 'Acción administrativa',
+          actor_name: a.actor_name || a.actor_username || 'Administrador',
+          created_at: a.created_at,
+        };
+      });
+      return json({ ok: true, scope: 'admin_only', items });
+    }
 
     const [paysRes, loansRes, clientsRes, auditsRes] = await Promise.all([
       collectorId

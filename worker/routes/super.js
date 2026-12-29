@@ -45,6 +45,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
          FROM audit_logs a
          LEFT JOIN users u ON u.id = a.user_id
          LEFT JOIN companies c ON c.id = a.company_id
+         WHERE (u.role = 'superadmin' OR a.company_id IS NULL)
          ORDER BY a.created_at DESC LIMIT 60`
       ).all(),
       env.DB.prepare(
@@ -66,7 +67,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
     });
   }
 
-  // GET /api/super/activity — Global SaaS audit & activity timeline for Superadmin Activity tab
+  // GET /api/super/activity — Strictly Superadmin-only platform activity timeline (never mixes company collector/admin events)
   if (path === '/api/super/activity' && method === 'GET') {
     const url = new URL(request.url);
     const companyFilter = cleanText(url.searchParams.get('companyId') || '', 64);
@@ -79,7 +80,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
          FROM audit_logs a
          LEFT JOIN users u ON u.id = a.user_id
          LEFT JOIN companies c ON c.id = a.company_id
-         WHERE a.company_id = ?
+         WHERE a.company_id = ? AND (u.role = 'superadmin' OR a.user_id IS NULL)
          ORDER BY a.created_at DESC LIMIT ?`
       )
         .bind(companyFilter, limit)
@@ -90,6 +91,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
          FROM audit_logs a
          LEFT JOIN users u ON u.id = a.user_id
          LEFT JOIN companies c ON c.id = a.company_id
+         WHERE (u.role = 'superadmin' OR a.company_id IS NULL)
          ORDER BY a.created_at DESC LIMIT ?`
       )
         .bind(limit)
