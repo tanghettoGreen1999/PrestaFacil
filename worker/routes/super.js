@@ -46,6 +46,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
          LEFT JOIN users u ON u.id = a.user_id
          LEFT JOIN companies c ON c.id = a.company_id
          WHERE (u.role = 'superadmin' OR a.company_id IS NULL)
+           AND UPPER(COALESCE(a.action, '')) NOT IN ('LOGIN', 'CUADRE_CAJA', 'CIERRE_CAJA')
          ORDER BY a.created_at DESC LIMIT 60`
       ).all(),
       env.DB.prepare(
@@ -67,7 +68,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
     });
   }
 
-  // GET /api/super/activity — Strictly Superadmin-only platform activity timeline (never mixes company collector/admin events)
+  // GET /api/super/activity — Strictly Superadmin-only platform activity timeline (excludes login & cash closure)
   if (path === '/api/super/activity' && method === 'GET') {
     const url = new URL(request.url);
     const companyFilter = cleanText(url.searchParams.get('companyId') || '', 64);
@@ -81,6 +82,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
          LEFT JOIN users u ON u.id = a.user_id
          LEFT JOIN companies c ON c.id = a.company_id
          WHERE a.company_id = ? AND (u.role = 'superadmin' OR a.user_id IS NULL)
+           AND UPPER(COALESCE(a.action, '')) NOT IN ('LOGIN', 'CUADRE_CAJA', 'CIERRE_CAJA')
          ORDER BY a.created_at DESC LIMIT ?`
       )
         .bind(companyFilter, limit)
@@ -92,6 +94,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
          LEFT JOIN users u ON u.id = a.user_id
          LEFT JOIN companies c ON c.id = a.company_id
          WHERE (u.role = 'superadmin' OR a.company_id IS NULL)
+           AND UPPER(COALESCE(a.action, '')) NOT IN ('LOGIN', 'CUADRE_CAJA', 'CIERRE_CAJA')
          ORDER BY a.created_at DESC LIMIT ?`
       )
         .bind(limit)

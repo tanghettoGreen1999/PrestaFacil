@@ -2902,11 +2902,21 @@
                     <i data-lucide="download-cloud" class="w-4 h-4 text-sky-500 shrink-0"></i> Versión y Actualizaciones
                   </p>
                   <div class="flex items-center gap-2 shrink-0">
-                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.7</span>
+                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.8</span>
                     <i id="actChev-appUpdate" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
                   </div>
                 </button>
                 <div id="actBody-appUpdate" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-white/10 space-y-3">
+                  <div class="flex items-center justify-between gap-3 bg-slate-50 dark:bg-white/[0.04] rounded-2xl px-3 py-2.5 border border-slate-200/70 dark:border-white/10">
+                    <div class="min-w-0">
+                      <p class="text-xs font-bold text-slate-900 dark:text-white">Actualización automática</p>
+                      <p class="text-[10.5px] text-slate-500 dark:text-slate-400 leading-snug">Comprueba e instala nuevas versiones al abrir la app.</p>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                      <input type="checkbox" id="toggleAutoAppUpdate" checked onchange="toggleAutoAppUpdate(this.checked)" class="sr-only peer" />
+                      <div class="w-10 h-6 bg-slate-300 dark:bg-slate-700 peer-checked:bg-emerald-500 rounded-full transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-4"></div>
+                    </label>
+                  </div>
                   <p id="appUpdateStatusText" class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
                     Comprueba si hay una versión más reciente disponible en el servidor sin perder tus datos locales.
                   </p>
@@ -2996,26 +3006,28 @@
   </div>
 
   <!-- ==================== MODALES FLOTANTES ==================== -->
-  <div id="modalCajaHistory" onclick="if(event.target===this) closeModal('modalCajaHistory')" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl h-[80dvh] sm:h-[76vh] max-h-[86vh] flex flex-col p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800 space-y-2.5">
+  <div id="modalCajaHistory" onclick="if(event.target===this) closeModal('modalCajaHistory')" class="hidden fixed inset-0 z-[95] bg-slate-900/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white dark:bg-[#121214] w-full max-w-md rounded-t-3xl sm:rounded-3xl h-[84dvh] sm:h-[80vh] max-h-[88vh] flex flex-col p-4 sm:p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-white/10 space-y-3">
       <div class="flex items-center justify-between border-b border-slate-100 dark:border-white/10 pb-2.5 shrink-0">
-        <div>
-          <h3 class="font-bold text-base text-slate-800 dark:text-slate-100 flex items-center gap-2">
-            <i data-lucide="calculator" class="w-4 h-4 text-emerald-500"></i> Cierre de Caja
+        <div class="min-w-0">
+          <h3 id="cajaModalHeading" class="font-extrabold text-[15px] text-slate-900 dark:text-white flex items-center gap-2 truncate">
+            <i data-lucide="calculator" class="w-4 h-4 text-emerald-500 shrink-0"></i>
+            <span id="cajaModalHeadingText" class="truncate">Cierre de Caja</span>
           </h3>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400">Resumen por día, semana seleccionada, mes y medio</p>
+          <p id="cajaModalSubtitle" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Pagos, préstamos nuevos y renovaciones</p>
         </div>
-        <button type="button" onclick="closeModal('modalCajaHistory')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+        <button type="button" onclick="closeModal('modalCajaHistory')" aria-label="Cerrar" class="modal-close-btn shrink-0"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
 
-      <div class="grid grid-cols-4 gap-1 bg-slate-100/80 dark:bg-slate-800/80 p-1 rounded-full text-[10.5px] font-bold shrink-0">
-        <button type="button" onclick="setCajaHistoryPeriod('hoy')" id="cajaPeriod-hoy" class="py-1.5 rounded-full bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs transition">Hoy</button>
-        <button type="button" onclick="setCajaHistoryPeriod('dias')" id="cajaPeriod-dias" class="py-1.5 rounded-full text-slate-600 dark:text-slate-300 transition">Días Ant.</button>
-        <button type="button" onclick="setCajaHistoryPeriod('semana')" id="cajaPeriod-semana" class="py-1.5 rounded-full text-slate-600 dark:text-slate-300 transition">Semana</button>
-        <button type="button" onclick="setCajaHistoryPeriod('mes')" id="cajaPeriod-mes" class="py-1.5 rounded-full text-slate-600 dark:text-slate-300 transition">Mes</button>
+      <!-- Filtros de periodo limpios y holgados (sin apretar textos largos) -->
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar bg-slate-100/85 dark:bg-white/[0.06] p-1 rounded-2xl shrink-0">
+        <button type="button" onclick="setCajaHistoryPeriod('hoy')" id="cajaPeriod-hoy" class="flex-1 min-w-fit whitespace-nowrap px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-bold text-[11px] shadow-2xs transition">Hoy</button>
+        <button type="button" onclick="setCajaHistoryPeriod('ayer')" id="cajaPeriod-ayer" class="flex-1 min-w-fit whitespace-nowrap px-3 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 font-semibold text-[11px] transition">Ayer</button>
+        <button type="button" onclick="setCajaHistoryPeriod('semana')" id="cajaPeriod-semana" class="flex-1 min-w-fit whitespace-nowrap px-3 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 font-semibold text-[11px] transition">Esta semana</button>
+        <button type="button" onclick="setCajaHistoryPeriod('mes')" id="cajaPeriod-mes" class="flex-1 min-w-fit whitespace-nowrap px-3 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 font-semibold text-[11px] transition">Este mes</button>
       </div>
 
-      <!-- Navegador por semana (visible en pestaña Semana — Lun a Sáb sin domingos) -->
+      <!-- Navegador por semana (visible en Esta semana — Lun a Sáb sin domingos) -->
       <div id="cajaWeekNavBar" class="hidden flex items-center justify-between gap-2 bg-slate-100/80 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 rounded-full px-2 py-1 shrink-0">
         <button type="button" onclick="shiftCajaWeek(-1)" aria-label="Semana anterior"
           class="w-7 h-7 rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-100 text-xs font-bold flex items-center justify-center">◀</button>
@@ -3024,26 +3036,44 @@
           class="w-7 h-7 rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-100 text-xs font-bold flex items-center justify-center">▶</button>
       </div>
 
-      <div id="cajaPeriodSummaryBox" class="bg-emerald-500/10 dark:bg-emerald-500/15 border border-emerald-500/20 rounded-2xl p-3 space-y-1.5 text-[11px] shrink-0">
-        <div class="flex items-center justify-between gap-2">
+      <!-- Resumen jerárquico limpio: Total Cobrado + Pagos / Nuevos / Renovaciones + Caja Neta -->
+      <div id="cajaPeriodSummaryBox" class="bg-slate-50 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 rounded-2xl p-3 space-y-2.5 shrink-0">
+        <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
-            <p class="font-bold text-slate-800 dark:text-slate-100 truncate" id="cajaPeriodTitle">Cierre de Hoy</p>
-            <p class="text-[10px] text-slate-500 dark:text-slate-400" id="cajaPeriodBreakdown">Ef: S/ 0.00 • Yape: S/ 0.00 • Plin: S/ 0.00</p>
+            <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate" id="cajaPeriodTitle">Cierre de Hoy</p>
+            <p class="text-xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums leading-tight mt-0.5" id="cajaPeriodTotal">S/ 0.00</p>
           </div>
-          <span class="text-base font-black text-emerald-700 dark:text-emerald-400 shrink-0" id="cajaPeriodTotal">S/ 0.00</span>
+          <div class="text-right shrink-0">
+            <p class="text-[10px] font-semibold text-slate-400">Caja neta</p>
+            <p class="text-sm font-black text-slate-900 dark:text-white tabular-nums mt-0.5" id="cajaPeriodNet">S/ 0.00</p>
+          </div>
         </div>
-        <div class="pt-1.5 border-t border-emerald-500/15 flex items-center justify-between text-[10px] text-slate-600 dark:text-slate-300">
-          <span>Prestado: <b id="cajaPeriodDisbursed" class="text-amber-600 dark:text-amber-400">S/ 0.00</b></span>
-          <span>Caja neta: <b id="cajaPeriodNet" class="text-slate-900 dark:text-white">S/ 0.00</b></span>
+        <p class="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 tabular-nums" id="cajaPeriodBreakdown">Ef: S/ 0.00 • Yape: S/ 0.00 • Plin: S/ 0.00</p>
+        <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-200/70 dark:border-white/10 text-center">
+          <div class="bg-white dark:bg-white/[0.04] rounded-xl py-1.5 px-1 border border-slate-200/60 dark:border-white/5">
+            <p class="text-[9.5px] font-semibold text-slate-400">Pagos</p>
+            <p class="text-xs font-black text-emerald-600 dark:text-emerald-400 tabular-nums" id="cajaPeriodPayCount">0</p>
+          </div>
+          <div class="bg-white dark:bg-white/[0.04] rounded-xl py-1.5 px-1 border border-slate-200/60 dark:border-white/5">
+            <p class="text-[9.5px] font-semibold text-slate-400">Nuevos</p>
+            <p class="text-xs font-black text-sky-600 dark:text-sky-400 tabular-nums" id="cajaPeriodNewLoans">0 · S/ 0</p>
+          </div>
+          <div class="bg-white dark:bg-white/[0.04] rounded-xl py-1.5 px-1 border border-slate-200/60 dark:border-white/5">
+            <p class="text-[9.5px] font-semibold text-slate-400">Renovaciones</p>
+            <p class="text-xs font-black text-violet-600 dark:text-violet-400 tabular-nums" id="cajaPeriodRenewals">0 · S/ 0</p>
+          </div>
         </div>
-        <div id="cajaPeriodInsightsRow" class="pt-1 border-t border-emerald-500/10 flex items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-slate-400"></div>
+        <div id="cajaPeriodInsightsRow" class="hidden"></div>
+        <span id="cajaPeriodDisbursed" class="hidden">S/ 0.00</span>
       </div>
 
-      <div class="flex items-center justify-between gap-1 bg-slate-100/80 dark:bg-slate-800/80 p-1 rounded-full text-[10px] font-bold shrink-0">
-        <button type="button" onclick="setCajaHistoryMethod('Todos')" id="cajaHistFilter-Todos" class="flex-1 py-1.5 rounded-full bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs">Todos</button>
-        <button type="button" onclick="setCajaHistoryMethod('Efectivo')" id="cajaHistFilter-Efectivo" class="flex-1 py-1.5 rounded-full text-slate-600 dark:text-slate-300">Efectivo</button>
-        <button type="button" onclick="setCajaHistoryMethod('Yape')" id="cajaHistFilter-Yape" class="flex-1 py-1.5 rounded-full text-slate-600 dark:text-slate-300">Yape</button>
-        <button type="button" onclick="setCajaHistoryMethod('Plin')" id="cajaHistFilter-Plin" class="flex-1 py-1.5 rounded-full text-slate-600 dark:text-slate-300">Plin</button>
+      <!-- Sub-filtros de movimiento: Todo / Efectivo / Yape / Plin / Préstamos -->
+      <div class="flex items-center gap-1 overflow-x-auto no-scrollbar bg-slate-100/80 dark:bg-white/[0.06] p-1 rounded-2xl text-[10.5px] font-bold shrink-0">
+        <button type="button" onclick="setCajaHistoryMethod('Todos')" id="cajaHistFilter-Todos" class="flex-1 min-w-fit whitespace-nowrap px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs transition">Todo</button>
+        <button type="button" onclick="setCajaHistoryMethod('Efectivo')" id="cajaHistFilter-Efectivo" class="flex-1 min-w-fit whitespace-nowrap px-2.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 transition">Efectivo</button>
+        <button type="button" onclick="setCajaHistoryMethod('Yape')" id="cajaHistFilter-Yape" class="flex-1 min-w-fit whitespace-nowrap px-2.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 transition">Yape</button>
+        <button type="button" onclick="setCajaHistoryMethod('Plin')" id="cajaHistFilter-Plin" class="flex-1 min-w-fit whitespace-nowrap px-2.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 transition">Plin</button>
+        <button type="button" onclick="setCajaHistoryMethod('Prestamos')" id="cajaHistFilter-Prestamos" class="flex-1 min-w-fit whitespace-nowrap px-2.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 transition">Préstamos</button>
       </div>
 
       <div id="cajaHistoryList" class="space-y-1.5 overflow-y-auto flex-1 min-h-0 pr-0.5 text-xs"></div>
@@ -3811,7 +3841,7 @@
     </div>
   </div>
 
-  <div id="modalClientDetail" onclick="if(event.target===this) closeModal('modalClientDetail')" class="hidden fixed inset-0 z-[90] bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4">
+  <div id="modalClientDetail" onclick="if(event.target===this) closeModal('modalClientDetail')" class="hidden fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-lg rounded-3xl max-h-[88vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800">
       <!-- Cabecera fija del cliente (nunca desaparece al hacer scroll) -->
       <div class="shrink-0 px-5 pt-5 pb-3 border-b border-slate-200/60 dark:border-white/10">
@@ -7507,17 +7537,61 @@
       grid.innerHTML = html;
     }
 
-    /* ==================== HISTORIAL DE CIERRE DE CAJA ==================== */
+    /* ==================== HISTORIAL DE CIERRE DE CAJA (UNIFICADO COBRADOR + EMPRESA) ==================== */
     let cajaHistMethodFilter = 'Todos';
     let cajaHistPeriod = 'hoy';
     let cajaHistOpen = false;
+    let cajaTargetCollectorId = null;
+    let cajaTargetCollectorName = null;
 
-    window.openCajaHistoryModal = function(initialMethod = null) {
-      if (initialMethod) {
-        setCajaHistoryMethod(initialMethod);
+    function getYesterdayStr() {
+      const d = new Date();
+      d.setDate(d.getDate() - 1);
+      return formatDateStr(d);
+    }
+
+    function classifyLoansNewVsRenewal(allLoans) {
+      // A loan is a renewal if the same client already had an earlier loan
+      const byClient = new Map();
+      (allLoans || []).forEach(l => {
+        if (!byClient.has(l.clientId)) byClient.set(l.clientId, []);
+        byClient.get(l.clientId).push(l);
+      });
+      const renewalIds = new Set();
+      byClient.forEach(list => {
+        if (list.length <= 1) return;
+        const sorted = [...list].sort((a, b) => {
+          const da = String(a.startDate || '');
+          const db = String(b.startDate || '');
+          if (da !== db) return da.localeCompare(db);
+          return Number(a.createdAt || 0) - Number(b.createdAt || 0);
+        });
+        for (let i = 1; i < sorted.length; i++) {
+          renewalIds.add(sorted[i].id);
+        }
+      });
+      return renewalIds;
+    }
+
+    window.openCajaHistoryModal = function(initialMethod = null, collectorFilter = null) {
+      if (collectorFilter && typeof collectorFilter === 'object' && collectorFilter.collectorId) {
+        cajaTargetCollectorId = collectorFilter.collectorId;
+        cajaTargetCollectorName = collectorFilter.collectorName || 'Cobrador';
       } else {
-        renderCajaHistoryList();
+        cajaTargetCollectorId = null;
+        cajaTargetCollectorName = null;
       }
+      const headTxt = document.getElementById('cajaModalHeadingText');
+      const subTxt = document.getElementById('cajaModalSubtitle');
+      if (headTxt) headTxt.textContent = cajaTargetCollectorName ? `Cierre · ${cajaTargetCollectorName}` : 'Cierre de Caja';
+      if (subTxt) subTxt.textContent = cajaTargetCollectorName
+        ? 'Pagos, préstamos nuevos y renovaciones del cobrador'
+        : 'Pagos, préstamos nuevos y renovaciones';
+
+      cajaHistPeriod = 'hoy';
+      cajaWeekOffset = 0;
+      setCajaHistoryPeriod('hoy');
+      setCajaHistoryMethod(initialMethod || 'Todos');
       openModalAtOrigin('modalCajaHistory');
       refreshIcons();
     };
@@ -7538,26 +7612,27 @@
     };
 
     window.setCajaHistoryPeriod = function(period) {
-      cajaHistPeriod = period;
-      if (period === 'semana') cajaWeekOffset = 0;
-      ['hoy', 'dias', 'semana', 'mes'].forEach(p => {
+      const norm = period === 'dias' ? 'ayer' : period;
+      cajaHistPeriod = norm;
+      if (norm === 'semana') cajaWeekOffset = 0;
+      ['hoy', 'ayer', 'semana', 'mes'].forEach(p => {
         const btn = document.getElementById('cajaPeriod-' + p);
         if (!btn) return;
-        btn.className = p === period
-          ? 'py-1.5 rounded-full bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs transition'
-          : 'py-1.5 rounded-full text-slate-600 dark:text-slate-300 transition';
+        btn.className = p === norm
+          ? 'flex-1 min-w-fit whitespace-nowrap px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-bold text-[11px] shadow-2xs transition'
+          : 'flex-1 min-w-fit whitespace-nowrap px-3 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 font-semibold text-[11px] transition';
       });
       renderCajaHistoryList();
     };
 
     window.setCajaHistoryMethod = function(method) {
       cajaHistMethodFilter = method;
-      ['Todos', 'Efectivo', 'Yape', 'Plin'].forEach(m => {
+      ['Todos', 'Efectivo', 'Yape', 'Plin', 'Prestamos'].forEach(m => {
         const btn = document.getElementById('cajaHistFilter-' + m);
         if (!btn) return;
         btn.className = m === method
-          ? 'flex-1 py-1.5 rounded-full bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
-          : 'flex-1 py-1.5 rounded-full text-slate-600 dark:text-slate-300';
+          ? 'flex-1 min-w-fit whitespace-nowrap px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs transition'
+          : 'flex-1 min-w-fit whitespace-nowrap px-2.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 transition';
       });
       renderCajaHistoryList();
     };
@@ -7584,11 +7659,29 @@
       const listEl = document.getElementById('cajaHistoryList');
       if (!listEl) return;
       const today = getLocalTodayStr();
+      const yesterday = getYesterdayStr();
       const isSundayToday = new Date().getDay() === 0;
       const weekRange = getWeekRangeByOffset(cajaWeekOffset);
       const monthStart = getStartOfMonthStr();
-      const validIds = new Set((appData.clients || []).map(c => c.id));
-      const allValidPays = (appData.payments || []).filter(p => validIds.has(p.clientId));
+
+      // Filter clients/loans/payments by target collector when opened from Empresa Resumen
+      const scopedClients = cajaTargetCollectorId
+        ? (appData.clients || []).filter(c => c.assignedCollectorId === cajaTargetCollectorId)
+        : (appData.clients || []);
+      const scopedClientIds = new Set(scopedClients.map(c => c.id));
+      const allValidIds = new Set((appData.clients || []).map(c => c.id));
+
+      const allValidPays = (appData.payments || []).filter(p => {
+        if (!allValidIds.has(p.clientId)) return false;
+        if (!cajaTargetCollectorId) return true;
+        return p.collectorId === cajaTargetCollectorId || scopedClientIds.has(p.clientId);
+      });
+      const allValidLoans = (appData.loans || []).filter(l => {
+        if (!allValidIds.has(l.clientId)) return false;
+        if (!cajaTargetCollectorId) return true;
+        return l.createdBy === cajaTargetCollectorId || scopedClientIds.has(l.clientId);
+      });
+      const renewalLoanIds = classifyLoansNewVsRenewal(appData.loans || []);
 
       const weekBar = document.getElementById('cajaWeekNavBar');
       const weekLbl = document.getElementById('cajaWeekRangeLabel');
@@ -7603,118 +7696,164 @@
         weekNextBtn.classList.toggle('opacity-35', cajaWeekOffset >= 0);
       }
 
-      let periodPays = [];
-      let titleText = isSundayToday ? 'Domingo (No laborable)' : 'Cierre de Hoy';
+      const matchDate = (dt) => {
+        if (!dt) return false;
+        if (cajaHistPeriod === 'hoy') return dt === today;
+        if (cajaHistPeriod === 'ayer') return dt === yesterday;
+        if (cajaHistPeriod === 'semana') return dt >= weekRange.startStr && dt <= weekRange.endStr;
+        if (cajaHistPeriod === 'mes') return dt >= monthStart && dt <= today;
+        return false;
+      };
 
-      if (cajaHistPeriod === 'hoy') {
-        periodPays = allValidPays.filter(p => p.date === today);
-        titleText = isSundayToday ? 'Domingo (No laborable)' : 'Cierre de Hoy';
-      } else if (cajaHistPeriod === 'dias') {
-        periodPays = allValidPays.filter(p => p.date < today);
-        titleText = 'Cierres de Días Anteriores';
+      let titleText = isSundayToday ? 'Domingo (No laborable)' : 'Cierre de Hoy';
+      if (cajaHistPeriod === 'ayer') {
+        const yObj = parseLocalDate(yesterday);
+        const yLbl = yObj.toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'short' });
+        titleText = `Ayer · ${yLbl.charAt(0).toUpperCase() + yLbl.slice(1)}`;
       } else if (cajaHistPeriod === 'semana') {
-        periodPays = allValidPays.filter(p => p.date >= weekRange.startStr && p.date <= weekRange.endStr);
-        titleText = `Semana ${weekRange.labelShort} (Lun–Sáb)`;
+        titleText = `Esta semana (${weekRange.labelShort})`;
       } else if (cajaHistPeriod === 'mes') {
-        periodPays = allValidPays.filter(p => p.date >= monthStart && p.date <= today);
         const monthName = new Date().toLocaleDateString('es-PE', { month: 'long', year: 'numeric' });
-        titleText = `Mes de ${monthName.charAt(0).toUpperCase() + monthName.slice(1)}`;
+        titleText = `Este mes · ${monthName.charAt(0).toUpperCase() + monthName.slice(1)}`;
       }
 
+      const periodPays = allValidPays.filter(p => matchDate(p.date));
+      const periodLoans = allValidLoans.filter(l => matchDate(l.startDate));
+      const newLoans = periodLoans.filter(l => !renewalLoanIds.has(l.id));
+      const renewalLoans = periodLoans.filter(l => renewalLoanIds.has(l.id));
+
       let pEf = 0, pYa = 0, pPl = 0;
-      const activeDates = new Set();
       periodPays.forEach(p => {
-        if (p.date) activeDates.add(p.date);
         if (p.method === 'Efectivo') pEf += Number(p.amount);
         else if (p.method === 'Yape') pYa += Number(p.amount);
         else if (p.method === 'Plin') pPl += Number(p.amount);
       });
       const pTotal = Math.round((pEf + pYa + pPl) * 100) / 100;
-
-      const titleEl = document.getElementById('cajaPeriodTitle');
-      const breakEl = document.getElementById('cajaPeriodBreakdown');
-      const totalEl = document.getElementById('cajaPeriodTotal');
-      const insightsEl = document.getElementById('cajaPeriodInsightsRow');
-      const allValidLoans = (appData.loans || []).filter(l => validIds.has(l.clientId));
-      let periodLoans = [];
-      if (cajaHistPeriod === 'hoy') periodLoans = allValidLoans.filter(l => l.startDate === today);
-      else if (cajaHistPeriod === 'dias') periodLoans = allValidLoans.filter(l => l.startDate < today);
-      else if (cajaHistPeriod === 'semana') periodLoans = allValidLoans.filter(l => l.startDate >= weekRange.startStr && l.startDate <= weekRange.endStr);
-      else if (cajaHistPeriod === 'mes') periodLoans = allValidLoans.filter(l => l.startDate >= monthStart && l.startDate <= today);
-      const pDisbursed = Math.round(periodLoans.reduce((s, l) => s + Number(l.principal || 0), 0) * 100) / 100;
+      const newPrincipal = Math.round(newLoans.reduce((s, l) => s + Number(l.principal || 0), 0) * 100) / 100;
+      const renPrincipal = Math.round(renewalLoans.reduce((s, l) => s + Number(l.principal || 0), 0) * 100) / 100;
+      const pDisbursed = Math.round((newPrincipal + renPrincipal) * 100) / 100;
       const pNet = Math.round((pTotal - pDisbursed) * 100) / 100;
 
-      if (titleEl) titleEl.textContent = titleText;
-      if (breakEl) breakEl.textContent = `Ef: ${money(pEf)} • Yape: ${money(pYa)} • Plin: ${money(pPl)}`;
-      if (totalEl) totalEl.textContent = money(pTotal);
-      const disbEl = document.getElementById('cajaPeriodDisbursed');
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      setTxt('cajaPeriodTitle', titleText);
+      setTxt('cajaPeriodBreakdown', `Ef: ${money(pEf)} • Yape: ${money(pYa)} • Plin: ${money(pPl)}`);
+      setTxt('cajaPeriodTotal', money(pTotal));
+      setTxt('cajaPeriodDisbursed', money(pDisbursed));
+      setTxt('cajaPeriodPayCount', `${periodPays.length}`);
+      setTxt('cajaPeriodNewLoans', `${newLoans.length} · ${money(newPrincipal)}`);
+      setTxt('cajaPeriodRenewals', `${renewalLoans.length} · ${money(renPrincipal)}`);
+
       const netEl = document.getElementById('cajaPeriodNet');
-      if (disbEl) disbEl.textContent = money(pDisbursed);
       if (netEl) {
         netEl.textContent = money(pNet);
-        netEl.className = pNet >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400';
-      }
-      if (insightsEl) {
-        const avgDay = activeDates.size > 0 ? pTotal / activeDates.size : 0;
-        const pctEf = pTotal > 0 ? Math.round((pEf / pTotal) * 100) : 0;
-        const pctDig = pTotal > 0 ? 100 - pctEf : 0;
-        insightsEl.innerHTML = `
-          <span><b>${periodPays.length}</b> cobros · Prom: <b>${money(avgDay)}/día</b></span>
-          <span>Ef. <b>${pctEf}%</b> · Digital <b>${pctDig}%</b></span>
-        `;
+        netEl.className = `text-sm font-black tabular-nums mt-0.5 ${pNet >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`;
       }
 
-      let filteredPays = periodPays;
-      if (cajaHistMethodFilter !== 'Todos') {
+      const showPayments = cajaHistMethodFilter !== 'Prestamos';
+      const showLoans = cajaHistMethodFilter === 'Todos' || cajaHistMethodFilter === 'Prestamos';
+
+      let filteredPays = showPayments ? periodPays : [];
+      if (showPayments && cajaHistMethodFilter !== 'Todos') {
         filteredPays = filteredPays.filter(p => p.method === cajaHistMethodFilter);
       }
+      const filteredLoans = showLoans ? periodLoans : [];
 
-      if (!filteredPays.length) {
-        listEl.innerHTML = `<p class="text-slate-400 text-center py-6">${cajaHistPeriod === 'hoy' && isSundayToday ? '☀️ Día domingo (no laborable): sin cobros registrados.' : 'Sin cierres ni movimientos en este periodo.'}</p>`;
+      if (!filteredPays.length && !filteredLoans.length) {
+        listEl.innerHTML = `<p class="text-slate-400 text-center py-8">${cajaHistPeriod === 'hoy' && isSundayToday ? '☀️ Día domingo (no laborable): sin movimientos registrados.' : 'Sin pagos ni préstamos registrados en este periodo.'}</p>`;
         return;
       }
 
-      if (cajaHistPeriod !== 'hoy') {
+      // For Esta semana / Este mes in "Todos" or method view, show clean daily grouped summaries (payments + loans per day)
+      if ((cajaHistPeriod === 'semana' || cajaHistPeriod === 'mes') && cajaHistMethodFilter !== 'Prestamos') {
         const byDate = {};
+        const ensureDay = (dt) => {
+          if (!byDate[dt]) byDate[dt] = { date: dt, total: 0, ef: 0, ya: 0, pl: 0, count: 0, newCnt: 0, renCnt: 0, lent: 0 };
+          return byDate[dt];
+        };
         filteredPays.forEach(p => {
-          if (!byDate[p.date]) byDate[p.date] = { date: p.date, total: 0, ef: 0, ya: 0, pl: 0, count: 0 };
+          const b = ensureDay(p.date);
           const amt = Number(p.amount);
-          byDate[p.date].total += amt;
-          byDate[p.date].count += 1;
-          if (p.method === 'Efectivo') byDate[p.date].ef += amt;
-          else if (p.method === 'Yape') byDate[p.date].ya += amt;
-          else if (p.method === 'Plin') byDate[p.date].pl += amt;
+          b.total += amt;
+          b.count += 1;
+          if (p.method === 'Efectivo') b.ef += amt;
+          else if (p.method === 'Yape') b.ya += amt;
+          else if (p.method === 'Plin') b.pl += amt;
+        });
+        filteredLoans.forEach(l => {
+          const b = ensureDay(l.startDate);
+          if (renewalLoanIds.has(l.id)) b.renCnt += 1;
+          else b.newCnt += 1;
+          b.lent += Number(l.principal || 0);
         });
 
         const sortedDays = Object.values(byDate).sort((a, b) => b.date.localeCompare(a.date));
         listEl.innerHTML = sortedDays.map(d => {
           const dObj = parseLocalDate(d.date);
           const label = dObj.toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'short' });
+          const loanBadges = [
+            d.newCnt ? `<span class="px-1.5 py-0.5 rounded-full bg-sky-500/12 text-sky-600 dark:text-sky-400 font-bold text-[9.5px]">${d.newCnt} nuevo${d.newCnt > 1 ? 's' : ''}</span>` : '',
+            d.renCnt ? `<span class="px-1.5 py-0.5 rounded-full bg-violet-500/12 text-violet-600 dark:text-violet-400 font-bold text-[9.5px]">${d.renCnt} renov.</span>` : '',
+          ].filter(Boolean).join(' ');
           return `
-            <div onclick="openCalendarDayModal('${escapeHTML(d.date)}')" class="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/80 p-2.5 rounded-xl cursor-pointer hover:opacity-90 transition">
-              <div class="min-w-0">
-                <p class="font-bold text-slate-800 dark:text-slate-100 capitalize">${escapeHTML(label)} <span class="text-[10px] font-normal text-slate-400">(${d.count} cobros)</span></p>
-                <p class="text-[10px] text-slate-500 dark:text-slate-400">Ef: ${money(d.ef)} • Yape: ${money(d.ya)} • Plin: ${money(d.pl)}</p>
+            <div onclick="openCalendarDayModal('${escapeHTML(d.date)}')" class="flex items-center justify-between gap-2 bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 p-2.5 rounded-2xl cursor-pointer hover:opacity-90 active:scale-[0.99] transition">
+              <div class="min-w-0 space-y-0.5">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <p class="font-bold text-slate-900 dark:text-white capitalize">${escapeHTML(label)}</p>
+                  <span class="text-[10px] font-semibold text-slate-400">${d.count} cobros</span>
+                  ${loanBadges}
+                </div>
+                <p class="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">Ef: ${money(d.ef)} • Yape: ${money(d.ya)} • Plin: ${money(d.pl)}${d.lent > 0 ? ` • Prestado: ${money(d.lent)}` : ''}</p>
               </div>
-              <span class="font-black text-emerald-600 dark:text-emerald-400 shrink-0">${money(d.total)}</span>
+              <span class="font-black text-emerald-600 dark:text-emerald-400 shrink-0 tabular-nums">${money(d.total)}</span>
             </div>
           `;
         }).join('');
         return;
       }
 
-      listEl.innerHTML = filteredPays.map(p => {
-        const c = appData.clients.find(x => x.id === p.clientId);
-        return `
-          <div class="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/80 p-2 rounded-xl">
-            <div class="min-w-0">
-              <p class="font-bold text-slate-800 dark:text-slate-100 truncate">${escapeHTML(getClientNameParts(c).fullName)} <span class="text-[10px] text-slate-400">(${escapeHTML(p.time || '')})</span></p>
-              <p class="text-[10px] text-slate-500 dark:text-slate-400">${escapeHTML(p.method)}${p.note ? ' • ' + escapeHTML(p.note) : ''}</p>
+      // Detailed movement feed (Hoy, Ayer, or Préstamos filter): combines Payments + New Loans + Renewals cleanly!
+      const rows = [];
+      filteredLoans.forEach(l => {
+        const c = (appData.clients || []).find(x => x.id === l.clientId);
+        const isRen = renewalLoanIds.has(l.id);
+        const dtLbl = l.startDate ? formatDayNameAndNumber(l.startDate) : '';
+        rows.push({
+          sortTs: Number(l.createdAt || 0),
+          sortKey: `${l.startDate || ''} 23:59`,
+          html: `
+            <div onclick="openClientDetail('${escapeHTML(l.clientId)}', '${escapeHTML(l.id)}')" class="cursor-pointer flex items-center justify-between gap-2 ${isRen ? 'bg-violet-500/[0.07] border-violet-500/20' : 'bg-sky-500/[0.07] border-sky-500/20'} border p-2.5 rounded-2xl active:scale-[0.99] transition">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold ${isRen ? 'bg-violet-500/20 text-violet-700 dark:text-violet-300' : 'bg-sky-500/20 text-sky-700 dark:text-sky-300'} shrink-0">${isRen ? 'Renovación' : 'Nuevo'}</span>
+                  <p class="font-bold text-slate-900 dark:text-white truncate">${escapeHTML(getClientNameParts(c).fullName)}</p>
+                </div>
+                <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">${dtLbl ? escapeHTML(dtLbl) + ' · ' : ''}Total ${money(l.total)} · Cuota ${money(l.dailyQuota)}/d</p>
+              </div>
+              <span class="font-black ${isRen ? 'text-violet-600 dark:text-violet-400' : 'text-sky-600 dark:text-sky-400'} shrink-0 tabular-nums">-${money(l.principal)}</span>
             </div>
-            <span class="font-black text-emerald-600 dark:text-emerald-400 shrink-0">${money(p.amount)}</span>
-          </div>
-        `;
-      }).join('');
+          `,
+        });
+      });
+
+      filteredPays.forEach(p => {
+        const c = (appData.clients || []).find(x => x.id === p.clientId);
+        rows.push({
+          sortTs: Number(p.createdAt || 0),
+          sortKey: `${p.date || ''} ${p.time || '00:00'}`,
+          html: `
+            <div onclick="openClientDetail('${escapeHTML(p.clientId)}', '${escapeHTML(p.loanId || '')}')" class="cursor-pointer flex items-center justify-between gap-2 bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 p-2.5 rounded-2xl active:scale-[0.99] transition">
+              <div class="min-w-0">
+                <p class="font-bold text-slate-900 dark:text-white truncate">${escapeHTML(getClientNameParts(c).fullName)} <span class="text-[10px] font-medium text-slate-400">${escapeHTML(p.time || '')}</span></p>
+                <p class="text-[10px] text-slate-500 dark:text-slate-400">${escapeHTML(p.method)}${p.note ? ' • ' + escapeHTML(p.note) : ''}</p>
+              </div>
+              <span class="font-black text-emerald-600 dark:text-emerald-400 shrink-0 tabular-nums">+${money(p.amount)}</span>
+            </div>
+          `,
+        });
+      });
+
+      rows.sort((a, b) => (b.sortTs - a.sortTs) || b.sortKey.localeCompare(a.sortKey));
+      listEl.innerHTML = rows.map(r => r.html).join('');
     }
 
     window.openCalendarDayModal = function(dateStr) {
@@ -9065,6 +9204,14 @@
 
       const currentUserRole = getStoredUser()?.role;
       const isBlacklisted = Boolean(c.isBlacklisted);
+      const ownerCollectorName = currentUserRole === 'admin'
+        ? (typeof window.getAdminCollectorNameById === 'function'
+            ? window.getAdminCollectorNameById(c.assignedCollectorId)
+            : (c.assignedCollectorName || ''))
+        : '';
+      const ownerBadgeHtml = currentUserRole === 'admin'
+        ? `<span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20 inline-flex items-center gap-1"><i data-lucide="user-check" class="w-3 h-3"></i>${escapeHTML(ownerCollectorName ? `Cobrador: ${ownerCollectorName}` : 'Sin cobrador asignado')}</span>`
+        : '';
       const blacklistBtnHtml = currentUserRole === 'admin'
         ? `<button type="button" onclick="toggleClientBlacklistFromDetail('${escapeHTML(c.id)}')" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full border transition active:scale-95 ${
             isBlacklisted
@@ -9087,6 +9234,7 @@
         <p class="break-words"><b>Dir:</b> ${escapeHTML(c.address || 'Sin dirección')}</p>
         <div class="pt-0.5 flex flex-wrap items-center gap-1.5">
           <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${getClientScore(c.id).color}">${escapeHTML(getClientScore(c.id).label)}</span>
+          ${ownerBadgeHtml}
           ${blacklistBtnHtml}
         </div>
         ${blacklistAlertHtml}
@@ -10530,22 +10678,29 @@
       showToast('Recorrido finalizado.', 'info');
     };
 
-    async function fetchStreetGeometryOSRM(coordsList) {
-      if (coordsList.length < 2) return null;
-      const coordStr = coordsList.map(([lat, lng]) => `${lng},${lat}`).join(';');
+    async function fetchStreetGeometryOSRM(coordsList, allowSingleLegFallback = true) {
+      if (!Array.isArray(coordsList) || coordsList.length < 2) return null;
+      // Cap at 12 stops to prevent public OSRM server rejections/timeouts on long routes
+      const capped = coordsList.slice(0, 12);
+      const coordStr = capped.map(([lat, lng]) => `${lng},${lat}`).join(';');
       const url = `https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson&steps=true`;
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
+      const timeoutId = setTimeout(() => controller.abort(), 7500);
       try {
         const res = await fetch(url, { signal: controller.signal });
         clearTimeout(timeoutId);
-        if (!res.ok) return null;
+        if (!res.ok) {
+          if (allowSingleLegFallback && capped.length > 2) return await fetchStreetGeometryOSRM(capped.slice(0, 2), false);
+          return null;
+        }
         const data = await res.json();
         const route = data?.routes?.[0];
-        if (!route || !route.geometry?.coordinates) return null;
+        if (!route || !route.geometry?.coordinates) {
+          if (allowSingleLegFallback && capped.length > 2) return await fetchStreetGeometryOSRM(capped.slice(0, 2), false);
+          return null;
+        }
         const firstLeg = route.legs?.[0];
         const steps = firstLeg?.steps || [];
-        // Prefer the first meaningful upcoming step (index 1 if step 0 is depart and short)
         const nextStep = (steps.length > 1 && steps[0].distance < 25) ? steps[1] : steps[0] || null;
         return {
           latlngs: route.geometry.coordinates.map(([lng, lat]) => [lat, lng]),
@@ -10556,6 +10711,9 @@
         };
       } catch (e) {
         clearTimeout(timeoutId);
+        if (allowSingleLegFallback && capped.length > 2) {
+          return await fetchStreetGeometryOSRM(capped.slice(0, 2), false);
+        }
         return null;
       }
     }
@@ -10579,12 +10737,13 @@
       initCompassSensor();
       requestScreenWakeLock();
       try {
+        if (typeof initMapIfNeeded === 'function') initMapIfNeeded();
         if (!lastUserCoords && navigator.geolocation) {
           await new Promise((resolve) => {
             navigator.geolocation.getCurrentPosition(
               pos => { lastUserCoords = [pos.coords.latitude, pos.coords.longitude]; resolve(); },
               () => resolve(),
-              { enableHighAccuracy: true, timeout: 3000 }
+              { enableHighAccuracy: true, maximumAge: 15000, timeout: 4500 }
             );
           });
         }
@@ -10604,6 +10763,10 @@
           toggleMapExpanded();
         }
         renderMapPinsAndRoute();
+        setTimeout(() => {
+          if (mapInstance) mapInstance.resize();
+          if (isRouteActive) renderMapPinsAndRoute();
+        }, 380);
         updateRecenterPillVisibility();
         showToast('Ruta iniciada por cercanía GPS.');
       } finally {
@@ -10705,8 +10868,15 @@
         hud.classList.add('hidden');
       }
 
-      // 2. PROTECCIÓN DEL MAPA
-      if (!mapInstance || (!mapStyleLoaded && !mapInstance.isStyleLoaded())) return;
+      // 2. PROTECCIÓN DEL MAPA (si el estilo aún está cargando, reintenta al completar 'load')
+      if (!mapInstance) return;
+      if (!mapStyleLoaded && !mapInstance.isStyleLoaded()) {
+        mapInstance.once('load', () => {
+          mapStyleLoaded = true;
+          renderMapPinsAndRoute();
+        });
+        return;
+      }
 
       maplibreMarkers.forEach(m => m.remove());
       maplibreMarkers = [];
@@ -10804,9 +10974,17 @@
         refreshAdminCollectorPins(null);
       }
 
-      // 3. LLAMADA ASÍNCRONA A OSRM CON PASOS TURN-BY-TURN
+      // 3. LLAMADA ASÍNCRONA A OSRM CON PASOS TURN-BY-TURN + TRAZO INMEDIATO DE RESPALDO
       (async () => {
         if (coordForOsrm.length > 1) {
+          // Dibujar línea preliminar inmediata si la ruta está activa para que nunca quede vacío
+          if (isRouteActive && mapInstance.getSource('route-dash') && (!activeRouteCoords || activeRouteCoords.length < 2)) {
+            mapInstance.getSource('route-dash').setData({
+              type: 'Feature',
+              properties: {},
+              geometry: { type: 'LineString', coordinates: latlngs },
+            });
+          }
           try {
             const osrmRoute = await fetchStreetGeometryOSRM(coordForOsrm);
             if (osrmRoute && osrmRoute.latlngs.length > 1 && mapInstance.getSource('route')) {
@@ -10820,11 +10998,17 @@
                 updateNavHudDisplay(osrmRoute.distanceMeters, osrmRoute.durationSec, osrmRoute.nextStep);
               }
             } else if (mapInstance.getSource('route-dash')) {
-              activeRouteCoords = [];
+              activeRouteCoords = coordForOsrm;
               activeRouteSteps = [];
               const geojsonDash = { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: latlngs } };
               mapInstance.getSource('route-dash').setData(geojsonDash);
               if (mapInstance.getSource('route')) mapInstance.getSource('route').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [] } });
+              if (isRouteActive && currentRouteNextStop && coordForOsrm.length >= 2) {
+                const distM = typeof getDistanceMeters === 'function'
+                  ? getDistanceMeters(coordForOsrm[0][0], coordForOsrm[0][1], coordForOsrm[1][0], coordForOsrm[1][1])
+                  : 0;
+                updateNavHudDisplay(distM, Math.max(60, Math.round(distM / 6.5)), null);
+              }
             }
 
             if (!isRouteActive || isOverviewMode) {
@@ -10843,9 +11027,7 @@
           activeRouteSteps = [];
           if (mapInstance.getSource('route')) mapInstance.getSource('route').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [] } });
           if (mapInstance.getSource('route-dash')) mapInstance.getSource('route-dash').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [] } });
-          if (!isRouteActive) {
-            mapInstance.flyTo({ center: latlngs[0], zoom: 15, essential: true });
-          }
+          mapInstance.flyTo({ center: latlngs[0], zoom: isRouteActive ? 16.5 : 15, essential: true });
         } else {
           activeRouteCoords = [];
           activeRouteSteps = [];
@@ -11636,9 +11818,57 @@
       win.document.close();
     };
 
-    /* ==================== ACTUALIZAR APLICACIÓN (VERIFICACIÓN REAL POR SEMVER SIN FALSOS POSITIVOS) ==================== */
-    const APP_VERSION = 'v1.0.0.7';
+    /* ==================== ACTUALIZAR APLICACIÓN (VERIFICACIÓN REAL POR SEMVER + AUTO-ACTUALIZACIÓN) ==================== */
+    const APP_VERSION = 'v1.0.0.8';
+    const AUTO_UPDATE_PREF_KEY = 'pf_auto_update_enabled';
     let pendingRemoteVersion = null;
+    let lastAutoUpdateCheckTs = 0;
+
+    function isAutoAppUpdateEnabled() {
+      const stored = localStorage.getItem(AUTO_UPDATE_PREF_KEY);
+      return stored === null ? true : stored === '1';
+    }
+
+    window.toggleAutoAppUpdate = function(checked) {
+      localStorage.setItem(AUTO_UPDATE_PREF_KEY, checked ? '1' : '0');
+      const chk = document.getElementById('toggleAutoAppUpdate');
+      if (chk) chk.checked = Boolean(checked);
+      showToast(checked ? 'Actualización automática activada.' : 'Actualización automática desactivada.', 'info');
+    };
+
+    function syncAutoUpdateToggleUI() {
+      const chk = document.getElementById('toggleAutoAppUpdate');
+      if (chk) chk.checked = isAutoAppUpdateEnabled();
+    }
+
+    async function runSilentAutoUpdateCheck() {
+      if (!isAutoAppUpdateEnabled() || !navigator.onLine) return;
+      const now = Date.now();
+      if (now - lastAutoUpdateCheckTs < 10 * 60 * 1000) return;
+      // Never disrupt while user is inspecting Cierre de Caja modal or Empresa Resumen Cierre de Caja cards
+      const cajaOpen = !document.getElementById('modalCajaHistory')?.classList.contains('hidden');
+      const isAdminResumen = getStoredUser()?.role === 'admin' && !document.getElementById('admPanel-resumen')?.classList.contains('hidden');
+      if (cajaOpen || isAdminResumen) return;
+      lastAutoUpdateCheckTs = now;
+      try {
+        const vRes = await fetch(`./version.json?t=${now}`, { cache: 'no-store' });
+        if (!vRes.ok) return;
+        const vData = await vRes.json().catch(() => null);
+        const remoteVer = typeof vData?.version === 'string' ? vData.version.trim() : null;
+        if (remoteVer && compareSemverVersions(remoteVer, APP_VERSION) > 0) {
+          pendingRemoteVersion = remoteVer;
+          await window.applyPendingAppUpdate(null);
+        }
+      } catch {}
+    }
+
+    setTimeout(() => {
+      syncAutoUpdateToggleUI();
+      runSilentAutoUpdateCheck();
+    }, 5500);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') runSilentAutoUpdateCheck();
+    });
 
     function compareSemverVersions(a, b) {
       const pa = String(a || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);

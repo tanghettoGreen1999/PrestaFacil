@@ -277,22 +277,167 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     const expensesTodayVal = roundMoney(kpis?.expenses_today || 0);
     const netCashTodayVal = roundMoney(collectedTodayVal - disbursedTodayVal - expensesTodayVal);
 
-    // Real profitability estimation from today's payments joined with each loan's interest ratio
+    // Multi-period real profitability (Hoy / Semana / Mes) with chart series
     let interestEarnedToday = 0;
     let principalRecoveredToday = 0;
+    let profitability = null;
     try {
-      const profRow = await env.DB.prepare(
-        `SELECT
-           COALESCE(SUM(CASE WHEN l.total > 0 THEN p.amount * ((l.total - l.principal) / l.total) ELSE 0 END), 0) AS int_earned,
-           COALESCE(SUM(CASE WHEN l.total > 0 THEN p.amount * (l.principal / l.total) ELSE p.amount END), 0) AS prin_rec
-         FROM payments p
-         LEFT JOIN loans l ON l.id = p.loan_id AND l.company_id = p.company_id
-         WHERE p.company_id = ? AND p.paid_date = ?`
-      )
-        .bind(companyId, today)
-        .first();
-      interestEarnedToday = roundMoney(profRow?.int_earned || 0);
-      principalRecoveredToday = roundMoney(profRow?.prin_rec || 0);
+      const [ty, tm, td] = today.split('-').map(Number);
+      const todayUtc = new Date(Date.UTC(ty, tm - 1, td));
+      const dow = todayUtc.getUTCDay(); // 0=Sun..6=Sat
+      const diffToMon = dow === 0 ? -6 : 1 - dow;
+      const monUtc = new Date(Date.UTC(ty, tm - 1, td + diffToMon));
+      const fmtYmd = (d) =>
+        `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+      const weekStart = fmtYmd(monUtc);
+      const monthStart = `${ty}-${String(tm).padStart(2, '0')}-01`;
+      const earliestDate = weekStart < monthStart ? weekStart : monthStart;
+      // Also look back at least 10 days for "Hoy" 6-day mini-trend
+      const trendStart = fmtYmd(new Date(Date.UTC(ty, tm - 1, td - 10)));
+      const queryStart = trendStart < earliestDate ? trendStart : earliestDate;
+
+      const [payDailyRes, expDailyRes, loanDailyRes] = await Promise.all([
+        env.DB.prepare(
+          `SELECT p.paid_date AS dt,
+                  COALESCE(SUM(p.amount), 0) AS collected,
+                  COALESCE(SUM(CASE WHEN l.total > 0 THEN p.amount * ((l.total - l.principal) / l.total) ELSE 0 END), 0) AS int_earned,
+                  COALESCE(SUM(CASE WHEN l.total > 0 THEN p.amount * (l.principal / l.total) ELSE p.amount END), 0) AS prin_rec
+           FROM payments p
+           LEFT JOIN loans l ON l.id = p.loan_id AND l.company_id = p.company_id
+           WHERE p.company_id = ? AND p.paid_date >= ? AND p.paid_date <= ?
+           GROUP BY p.paid_date`
+        )
+          .bind(companyId, queryStart, today)
+          .all(),
+        env.DB.prepare(
+          `SELECT expense_date AS dt, COALESCE(SUM(amount), 0) AS total
+           FROM expenses
+           WHERE company_id = ? AND expense_date >= ? AND expense_date <= ?
+           GROUP BY expense_date`
+        )
+          .bind(companyId, queryStart, today)
+          .all(),
+        env.DB.prepare(
+          `SELECT start_date AS dt, COALESCE(SUM(principal), 0) AS total
+           FROM loans
+           WHERE company_id = ? AND start_date >= ? AND start_date <= ? AND deleted_at IS NULL
+           GROUP BY start_date`
+        )
+          .bind(companyId, queryStart, today)
+          .all(),
+      ]);
+
+      const payByDate = new Map();
+      for (const r of payDailyRes.results || []) payByDate.set(r.dt, r);
+      const expByDate = new Map();
+      for (const r of expDailyRes.results || []) expByDate.set(r.dt, Number(r.total || 0));
+      const loanByDate = new Map();
+      for (const r of loanDailyRes.results || []) loanByDate.set(r.dt, Number(r.total || 0));
+
+      const dayNamesShort = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+      const buildDayBucket = (dtStr) => {
+        const pr = payByDate.get(dtStr);
+        const col = roundMoney(pr?.collected || 0);
+        const intr = roundMoney(pr?.int_earned || 0);
+        const prin = roundMoney(pr?.prin_rec || 0);
+        const exp = roundMoney(expByDate.get(dtStr) || 0);
+        const lent = roundMoney(loanByDate.get(dtStr) || 0);
+        const [yy, mm, dd] = dtStr.split('-').map(Number);
+        const dObj = new Date(Date.UTC(yy, mm - 1, dd));
+        return {
+          date: dtStr,
+          label: `${dayNamesShort[dObj.getUTCDay()]} ${dd}`,
+          shortLabel: dayNamesShort[dObj.getUTCDay()],
+          collected: col,
+          principalRecovered: prin,
+          interestEarned: intr,
+          expenses: exp,
+          netProfit: roundMoney(intr - exp),
+          disbursed: lent,
+        };
+      };
+
+      const todayBucket = buildDayBucket(today);
+      interestEarnedToday = todayBucket.interestEarned;
+      principalRecoveredToday = todayBucket.principalRecovered;
+
+      // Last 6 working days (skipping Sundays) for "Hoy" trend
+      const recent6 = [];
+      let cursor = new Date(Date.UTC(ty, tm - 1, td));
+      while (recent6.length < 6) {
+        if (cursor.getUTCDay() !== 0 || fmtYmd(cursor) === today) {
+          recent6.unshift(buildDayBucket(fmtYmd(cursor)));
+        }
+        cursor = new Date(cursor.getTime() - 86400000);
+      }
+
+      // Current Week Mon–Sat (6 working days)
+      const weekSeries = [];
+      for (let i = 0; i < 6; i++) {
+        const dStr = fmtYmd(new Date(monUtc.getTime() + i * 86400000));
+        weekSeries.push(buildDayBucket(dStr));
+      }
+      const sumSeries = (arr) => {
+        const collected = roundMoney(arr.reduce((s, x) => s + x.collected, 0));
+        const principalRecovered = roundMoney(arr.reduce((s, x) => s + x.principalRecovered, 0));
+        const interestEarned = roundMoney(arr.reduce((s, x) => s + x.interestEarned, 0));
+        const expenses = roundMoney(arr.reduce((s, x) => s + x.expenses, 0));
+        const disbursed = roundMoney(arr.reduce((s, x) => s + x.disbursed, 0));
+        return {
+          collected,
+          principalRecovered,
+          interestEarned,
+          expenses,
+          netProfit: roundMoney(interestEarned - expenses),
+          disbursed,
+          series: arr,
+        };
+      };
+
+      // Current Month grouped into 4-5 weeks (Sem 1 .. Sem 5)
+      const daysInMonth = new Date(Date.UTC(ty, tm, 0)).getUTCDate();
+      const monthBuckets = [];
+      for (let w = 0; w < 5; w++) {
+        const dStart = w * 7 + 1;
+        if (dStart > daysInMonth) break;
+        const dEnd = Math.min(daysInMonth, dStart + 6);
+        let col = 0, prin = 0, intr = 0, exp = 0, lent = 0;
+        for (let dayNum = dStart; dayNum <= dEnd; dayNum++) {
+          const dtStr = `${ty}-${String(tm).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+          const b = buildDayBucket(dtStr);
+          col += b.collected;
+          prin += b.principalRecovered;
+          intr += b.interestEarned;
+          exp += b.expenses;
+          lent += b.disbursed;
+        }
+        monthBuckets.push({
+          date: `${ty}-${String(tm).padStart(2, '0')}-${String(dStart).padStart(2, '0')}`,
+          label: `Sem ${w + 1}`,
+          shortLabel: `S${w + 1}`,
+          range: `${dStart}–${dEnd}`,
+          collected: roundMoney(col),
+          principalRecovered: roundMoney(prin),
+          interestEarned: roundMoney(intr),
+          expenses: roundMoney(exp),
+          netProfit: roundMoney(intr - exp),
+          disbursed: roundMoney(lent),
+        });
+      }
+
+      profitability = {
+        today: {
+          collected: todayBucket.collected,
+          principalRecovered: todayBucket.principalRecovered,
+          interestEarned: todayBucket.interestEarned,
+          expenses: todayBucket.expenses,
+          netProfit: todayBucket.netProfit,
+          disbursed: todayBucket.disbursed,
+          series: recent6,
+        },
+        week: sumSeries(weekSeries),
+        month: sumSeries(monthBuckets),
+      };
     } catch {
       interestEarnedToday = roundMoney(collectedTodayVal * 0.167);
       principalRecoveredToday = roundMoney(collectedTodayVal - interestEarnedToday);
@@ -357,6 +502,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         overdue_balance: roundMoney(overdueBalance),
         delinquency_rate: delinquencyRate,
       },
+      profitability,
       alerts,
       pendingLoans,
       severeOverdueClients: severeOverdueClients.slice(0, 20),
@@ -370,7 +516,49 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     });
   }
 
-  // GET /api/admin/locations — Real-time collector GPS positions for Admin "Actualizar mapa" button
+  // POST /api/admin/locations/live-request — Silent on-demand live GPS boost (30s, 60s, 300s, 600s; default 30s)
+  if (path === '/api/admin/locations/live-request' && method === 'POST') {
+    const body = await readJson(request);
+    const allowedDurations = new Set([30, 60, 300, 600]);
+    const reqSec = Number(body.durationSec || 30);
+    const durationSec = allowedDurations.has(reqSec) ? reqSec : 30;
+    const requestedUntil = now + durationSec * 1000;
+
+    try {
+      await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS live_tracking_requests (
+           company_id TEXT PRIMARY KEY,
+           requested_until INTEGER NOT NULL,
+           requested_by TEXT,
+           updated_at INTEGER NOT NULL
+         )`
+      ).run();
+      await env.DB.prepare(
+        `INSERT INTO live_tracking_requests (company_id, requested_until, requested_by, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(company_id) DO UPDATE SET
+           requested_until = excluded.requested_until,
+           requested_by = excluded.requested_by,
+           updated_at = excluded.updated_at`
+      )
+        .bind(companyId, requestedUntil, session.user_id, now)
+        .run();
+    } catch (err) {
+      return badRequest('No se pudo iniciar la solicitud de ubicación en vivo.');
+    }
+
+    return json({
+      ok: true,
+      liveBoost: {
+        active: true,
+        durationSec,
+        requestedUntil,
+        remainingSec: durationSec,
+      },
+    });
+  }
+
+  // GET /api/admin/locations — Real-time collector GPS positions + live boost status
   if (path === '/api/admin/locations' && method === 'GET') {
     const rows = await env.DB.prepare(
       `SELECT u.id AS user_id, u.full_name, u.username, u.status AS user_status,
@@ -383,10 +571,26 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       .bind(companyId)
       .all();
 
+    let liveBoost = { active: false, requestedUntil: 0, remainingSec: 0 };
+    try {
+      const lr = await env.DB.prepare('SELECT requested_until FROM live_tracking_requests WHERE company_id = ?')
+        .bind(companyId)
+        .first();
+      const until = Number(lr?.requested_until || 0);
+      if (until > now) {
+        liveBoost = {
+          active: true,
+          requestedUntil: until,
+          remainingSec: Math.max(0, Math.ceil((until - now) / 1000)),
+        };
+      }
+    } catch {}
+
     const locations = (rows.results || []).map((r) => {
       const hasLoc = Number.isFinite(Number(r.lat)) && Number.isFinite(Number(r.lng)) && r.lat !== null && r.lng !== null;
       const updatedAt = r.updated_at ? Number(r.updated_at) : null;
       const minutesAgo = updatedAt ? Math.max(0, Math.round((now - updatedAt) / 60000)) : null;
+      const secondsAgo = updatedAt ? Math.max(0, Math.round((now - updatedAt) / 1000)) : null;
       const isLive = updatedAt !== null && now - updatedAt <= 15 * 60 * 1000;
       return {
         user_id: r.user_id,
@@ -397,11 +601,12 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         accuracy: r.accuracy !== null && r.accuracy !== undefined ? Number(r.accuracy) : null,
         updated_at: updatedAt,
         minutes_ago: minutesAgo,
+        seconds_ago: secondsAgo,
         is_live: isLive,
       };
     });
 
-    return json({ ok: true, serverTime: now, locations });
+    return json({ ok: true, serverTime: now, liveBoost, locations });
   }
 
   // GET /api/admin/locations/history?collectorId=&date=YYYY-MM-DD&from=HH:MM&to=HH:MM
@@ -1140,6 +1345,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
          FROM audit_logs a
          JOIN users u ON u.id = a.user_id
          WHERE a.company_id = ? AND u.role = 'admin'
+           AND UPPER(COALESCE(a.action, '')) NOT IN ('LOGIN', 'CUADRE_CAJA', 'CIERRE_CAJA')
          ORDER BY a.created_at DESC LIMIT 120`
       )
         .bind(companyId)
@@ -1229,12 +1435,14 @@ export async function handleAdminRoutes(path, method, request, env, session) {
             `SELECT a.id, a.action, a.detail, a.created_at, u.full_name AS actor_name
              FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id
              WHERE a.company_id = ? AND a.user_id = ?
+               AND UPPER(COALESCE(a.action, '')) NOT IN ('LOGIN', 'CUADRE_CAJA', 'CIERRE_CAJA')
              ORDER BY a.created_at DESC LIMIT 20`
           ).bind(companyId, collectorId).all()
         : env.DB.prepare(
             `SELECT a.id, a.action, a.detail, a.created_at, u.full_name AS actor_name
              FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id
              WHERE a.company_id = ?
+               AND UPPER(COALESCE(a.action, '')) NOT IN ('LOGIN', 'CUADRE_CAJA', 'CIERRE_CAJA')
              ORDER BY a.created_at DESC LIMIT 20`
           ).bind(companyId).all(),
     ]);

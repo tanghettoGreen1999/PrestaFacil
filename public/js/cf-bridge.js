@@ -438,11 +438,16 @@ export async function pushCloudMutation(op, colName, id, item, mutationId = null
   return { ok: true };
 }
 
-/* ==================== ADAPTIVE COLLECTOR GPS HEARTBEAT (30s / >25m) ==================== */
+/* ==================== PRECISE COLLECTOR GPS TRACKING (15s + SILENT LIVE BOOST) ==================== */
 
 let gpsLastCoords = null;
 let gpsVisibilityBound = false;
 let gpsLatestGetter = null;
+let gpsWatchId = null;
+let gpsWatchedCoords = null;
+let gpsLiveBoostUntil = 0;
+let gpsLiveBoostTimer = null;
+let gpsLastStatusCheckTs = 0;
 
 function haversineMeters(lat1, lng1, lat2, lng2) {
   const toRad = (deg) => (deg * Math.PI) / 180;
@@ -462,11 +467,57 @@ function getLocalYmd() {
   return `${y}-${m}-${day}`;
 }
 
+function applySilentLiveBoost(untilTs) {
+  const until = Number(untilTs || 0);
+  if (until > Date.now()) {
+    gpsLiveBoostUntil = Math.max(gpsLiveBoostUntil, until);
+    ensureSilentLiveBoostLoop();
+  } else if (Date.now() >= gpsLiveBoostUntil) {
+    stopSilentLiveBoostLoop();
+  }
+}
+
+function stopSilentLiveBoostLoop() {
+  if (gpsLiveBoostTimer) {
+    clearInterval(gpsLiveBoostTimer);
+    gpsLiveBoostTimer = null;
+  }
+}
+
+function ensureSilentLiveBoostLoop() {
+  if (gpsLiveBoostTimer) return;
+  // Silently push precise GPS every 3.5s while Admin "Ver en vivo" window is active (zero UI/notification!)
+  gpsLiveBoostTimer = setInterval(async () => {
+    const user = getStoredUser();
+    if (!user || user.role !== 'collector' || !getToken() || Date.now() >= gpsLiveBoostUntil) {
+      stopSilentLiveBoostLoop();
+      return;
+    }
+    if (document.visibilityState === 'hidden' && !platform.isNativeAndroid()) return;
+    const latest = pickBestCollectorCoords();
+    await sendGpsPingNow(latest, true);
+  }, 3500);
+}
+
+function pickBestCollectorCoords() {
+  const fromGetter = typeof gpsLatestGetter === 'function' ? gpsLatestGetter() : null;
+  if (gpsWatchedCoords && Date.now() - gpsWatchedCoords.ts < 14000) {
+    return [gpsWatchedCoords.lat, gpsWatchedCoords.lng, gpsWatchedCoords.accuracy];
+  }
+  if (fromGetter && Number.isFinite(fromGetter[0]) && Number.isFinite(fromGetter[1])) {
+    return fromGetter;
+  }
+  if (gpsWatchedCoords && Date.now() - gpsWatchedCoords.ts < 45000) {
+    return [gpsWatchedCoords.lat, gpsWatchedCoords.lng, gpsWatchedCoords.accuracy];
+  }
+  return null;
+}
+
 async function transmitQueuedGpsItem(item, { keepalive = false } = {}) {
   const user = getStoredUser();
   if (!user || user.role !== 'collector' || !getToken()) return false;
   try {
-    await cfRequest('/api/app/location', {
+    const resp = await cfRequest('/api/app/location', {
       method: 'POST',
       body: {
         lat: item.lat,
@@ -481,9 +532,34 @@ async function transmitQueuedGpsItem(item, { keepalive = false } = {}) {
       timeoutMs: 8000,
       keepalive,
     });
+    if (resp && resp.liveBoostUntil) {
+      applySilentLiveBoost(resp.liveBoostUntil);
+    }
     return true;
   } catch {
     return false;
+  }
+}
+
+async function checkSilentLiveBoostStatus() {
+  const user = getStoredUser();
+  if (!user || user.role !== 'collector' || !getToken() || !navigator.onLine) return;
+  const now = Date.now();
+  if (now - gpsLastStatusCheckTs < 12000) return;
+  gpsLastStatusCheckTs = now;
+  try {
+    const st = await cfRequest('/api/app/location/status', {
+      method: 'GET',
+      skipAuthRedirect: true,
+      timeoutMs: 5000,
+    });
+    if (st && st.liveBoostActive && st.liveBoostUntil) {
+      applySilentLiveBoost(st.liveBoostUntil);
+      // Immediately send fresh precise GPS point when Admin requests "Ver en vivo"
+      await sendGpsPingNow(null, true);
+    }
+  } catch {
+    // Silent failure: never notify collector
   }
 }
 
@@ -491,13 +567,18 @@ export async function sendGpsPingNow(coords = null, force = false) {
   const user = getStoredUser();
   if (!user || user.role !== 'collector' || !getToken()) return false;
 
+  const isBoostActive = Date.now() < gpsLiveBoostUntil;
+
   const recordAndFlush = async (lat, lng, accuracy = null, recordedAt = Date.now()) => {
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
     const now = Date.now();
-    // Adaptive filter: skip redundant pings when stationary (<25m) unless >=90s passed or forced
-    if (!force && gpsLastCoords && now - gpsLastSentTs < 90000) {
+    // Precise movement tracking: every 15s when moved >= 10m, every 60s when stationary, or every 3.5s during silent live boost
+    if (!force && !isBoostActive && gpsLastCoords && now - gpsLastSentTs < 60000) {
       const dist = haversineMeters(gpsLastCoords[0], gpsLastCoords[1], lat, lng);
-      if (dist < 25) return false;
+      if (dist < 10) {
+        await checkSilentLiveBoostStatus();
+        return false;
+      }
     }
 
     await gps.enqueuePoint({
@@ -507,7 +588,7 @@ export async function sendGpsPingNow(coords = null, force = false) {
       accuracy,
       localDate: getLocalYmd(),
       recordedAt,
-      forceHistory: force,
+      forceHistory: force || isBoostActive,
     });
     gpsLastSentTs = now;
     gpsLastCoords = [lat, lng];
@@ -527,11 +608,17 @@ export async function sendGpsPingNow(coords = null, force = false) {
   return await new Promise((resolve) => {
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
+        gpsWatchedCoords = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: pos.coords.accuracy,
+          ts: Date.now(),
+        };
         const ok = await recordAndFlush(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, pos.timestamp || Date.now());
         resolve(ok);
       },
       () => resolve(false),
-      { enableHighAccuracy: true, maximumAge: 15000, timeout: 8000 }
+      { enableHighAccuracy: true, maximumAge: isBoostActive ? 2000 : 10000, timeout: 7000 }
     );
   });
 }
@@ -545,15 +632,34 @@ export function startCollectorGpsHeartbeat(getLatestCoordsFn = null) {
   // Bind visibilitychange / pagehide / online lifecycle flush once
   gps.bindLifecycleFlush(transmitQueuedGpsItem);
 
+  // Continuous high-precision position watcher (collector-only) for crisp 15s movement points
+  if (navigator.geolocation && gpsWatchId === null) {
+    try {
+      gpsWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          gpsWatchedCoords = {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+            ts: Date.now(),
+          };
+        },
+        () => {},
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 }
+      );
+    } catch {}
+  }
+
   const tick = async (force = false) => {
     if (document.visibilityState === 'hidden' && !platform.isNativeAndroid()) return;
-    if (!force && Date.now() - gpsLastSentTs < 26000) return;
-    const latest = typeof gpsLatestGetter === 'function' ? gpsLatestGetter() : null;
+    if (!force && Date.now() - gpsLastSentTs < 13000) return;
+    const latest = pickBestCollectorCoords();
     await sendGpsPingNow(latest, force);
   };
 
   // Attempt native Android Foreground Service watcher when running inside Capacitor APK
   gps.tryStartNativeForegroundTracking(async (pt) => {
+    gpsWatchedCoords = { lat: pt.lat, lng: pt.lng, accuracy: pt.accuracy, ts: Date.now() };
     await sendGpsPingNow([pt.lat, pt.lng, pt.accuracy], false);
   });
 
@@ -561,17 +667,18 @@ export function startCollectorGpsHeartbeat(getLatestCoordsFn = null) {
     gpsVisibilityBound = true;
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && getStoredUser()?.role === 'collector' && getToken()) {
-        if (Date.now() - gpsLastSentTs >= 25000) tick(false);
+        checkSilentLiveBoostStatus();
+        if (Date.now() - gpsLastSentTs >= 14000) tick(false);
       }
     });
   }
 
-  // Immediate first ping after 2.5s (and flush any offline-queued GPS points), then adaptive 30s loop
+  // Immediate first ping after 2s + precise 15s loop for collector movement history & silent live boost checks
   setTimeout(() => {
     gps.flushQueue(transmitQueuedGpsItem);
     tick(true);
-  }, 2500);
-  gpsHeartbeatTimer = setInterval(() => tick(false), 30000);
+  }, 2000);
+  gpsHeartbeatTimer = setInterval(() => tick(false), 15000);
 }
 
 export function stopCollectorGpsHeartbeat() {
@@ -579,8 +686,15 @@ export function stopCollectorGpsHeartbeat() {
     clearInterval(gpsHeartbeatTimer);
     gpsHeartbeatTimer = null;
   }
+  stopSilentLiveBoostLoop();
+  if (gpsWatchId !== null && navigator.geolocation) {
+    try { navigator.geolocation.clearWatch(gpsWatchId); } catch {}
+    gpsWatchId = null;
+  }
   gps.stopNativeForegroundTracking();
   gpsLastCoords = null;
+  gpsWatchedCoords = null;
+  gpsLiveBoostUntil = 0;
 }
 
 /* ==================== PIN LOCK & OPTIONAL WEBAUTHN BIOMETRY HELPERS ==================== */

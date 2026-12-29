@@ -1,4 +1,5 @@
 {
-  "version": "v1.0.0.7",
-  "releasedAt": "2026-12-28"
+  "version": "v1.0.0.8",
+  "releasedAt": "2026-12-29",
+  "notes": "Resumen Empresa con Cierre de Caja interactivo y Rentabilidad con gráficos, Ver en vivo silencioso (30s–10m), GPS 15s, mapa minimalista (2 tarjetas), filtros Hoy/Ayer/Esta semana/Este mes y actualización automática."
 }

@@ -206,6 +206,14 @@ CREATE TABLE IF NOT EXISTS collector_location_history (
   FOREIGN KEY (user_id) REFERENCES users(id)
 );
 
+CREATE TABLE IF NOT EXISTS live_tracking_requests (
+  company_id TEXT PRIMARY KEY,
+  requested_until INTEGER NOT NULL,
+  requested_by TEXT,
+  updated_at INTEGER NOT NULL,
+  FOREIGN KEY (company_id) REFERENCES companies(id)
+);
+
 -- Índices de aislamiento multi-tenant, anti-duplicado, papelera, rendimiento e idempotencia
 CREATE INDEX IF NOT EXISTS idx_users_company ON users(company_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);

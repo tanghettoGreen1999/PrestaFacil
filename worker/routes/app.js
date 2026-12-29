@@ -339,7 +339,33 @@ export async function handleAppRoutes(path, method, request, env, session) {
     return json({ ok: true });
   }
 
-  // POST /api/app/location — Live GPS ping + adaptive trail history (>25m or >=2min, 15-day retention)
+  // Helper: read silent company live-tracking boost status (auto-creates table if needed)
+  async function readLiveTrackingBoost() {
+    try {
+      const row = await env.DB.prepare(
+        'SELECT requested_until FROM live_tracking_requests WHERE company_id = ?'
+      )
+        .bind(companyId)
+        .first();
+      const until = Number(row?.requested_until || 0);
+      const active = until > now;
+      return {
+        liveBoostActive: active,
+        liveBoostUntil: active ? until : 0,
+        liveBoostRemainingSec: active ? Math.max(0, Math.ceil((until - now) / 1000)) : 0,
+      };
+    } catch {
+      return { liveBoostActive: false, liveBoostUntil: 0, liveBoostRemainingSec: 0 };
+    }
+  }
+
+  // GET /api/app/location/status — Lightweight silent poll for collectors to detect active "Ver en vivo" window
+  if (path === '/api/app/location/status' && method === 'GET') {
+    const boost = await readLiveTrackingBoost();
+    return json({ ok: true, serverTime: now, ...boost });
+  }
+
+  // POST /api/app/location — Precise 15s collector GPS ping + adaptive trail history (>12m, >=60s, or live boost)
   if (path === '/api/app/location' && method === 'POST') {
     const body = await readJson(request);
     if (!isValidCoord(body.lat, body.lng)) {
@@ -354,6 +380,8 @@ export async function handleAppRoutes(path, method, request, env, session) {
         ? Number(body.recordedAt)
         : now;
 
+    const boost = await readLiveTrackingBoost();
+
     if (idempotencyKey) {
       try {
         const dup = await env.DB.prepare(
@@ -362,7 +390,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
           .bind(companyId, idempotencyKey)
           .first();
         if (dup) {
-          return json({ ok: true, recordedHistory: false, deduplicated: true });
+          return json({ ok: true, recordedHistory: false, deduplicated: true, ...boost });
         }
       } catch {
         // Pre-migration DB without idempotency_key column; proceed gracefully
@@ -391,7 +419,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
         .run();
     }
 
-    // Adaptive history recording: save a trail point if first ping, moved >= 25m, or >= 2 min elapsed
+    // Precise movement history: save trail point if first ping, moved >= 12m, >= 60s elapsed, forced, or live boost active
     let movedMeters = 9999;
     let elapsedMs = 999999;
     if (prevLoc && Number.isFinite(Number(prevLoc.lat)) && Number.isFinite(Number(prevLoc.lng))) {
@@ -407,7 +435,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
 
     let recordedHistory = false;
     let deduplicated = false;
-    if (!prevLoc || movedMeters >= 25 || elapsedMs >= 120000 || body.forceHistory === true) {
+    if (!prevLoc || movedMeters >= 12 || elapsedMs >= 60000 || body.forceHistory === true || boost.liveBoostActive) {
       const recordedDate = isValidDateStr(body.localDate) ? body.localDate : today;
       const retentionCutoff = now - 15 * 24 * 60 * 60 * 1000;
       try {
@@ -460,7 +488,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
       }
     }
 
-    return json({ ok: true, recordedHistory, deduplicated });
+    return json({ ok: true, recordedHistory, deduplicated, ...boost });
   }
 
   // GET /api/app/clients/:id/history — Paginated payment history
