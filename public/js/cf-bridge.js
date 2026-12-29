@@ -173,6 +173,7 @@ export function mapD1SyncToAppData(syncRes, trashRes = null) {
       status: l.status || 'activo',
       approvalStatus: l.approval_status || 'approved',
       createdAt: Number(l.created_at || Date.now()),
+      _syncedOnce: true,
     };
   });
 
@@ -341,8 +342,17 @@ export async function pushCloudMutation(op, colName, id, item, mutationId = null
         });
         return { ok: true };
       }
-      // If updating existing loan after payment, server already updated paid_amount atomically in POST /api/app/payments!
-      if (item.paidAmount > 0 && item._syncedOnce) {
+      // If loan is already synced, partially paid, or liquidated, NEVER re-POST it to /api/app/loans!
+      // (Worker updates paid_amount & status='pagado' atomically inside POST /api/app/payments.)
+      if (item._syncedOnce || Number(item.paidAmount || 0) > 0 || item.status === 'pagado') {
+        if (item.status === 'pagado' && item.id) {
+          try {
+            await cfRequest(`/api/app/loans/${encodeURIComponent(item.id)}`, {
+              method: 'PATCH',
+              body: { status: 'pagado' },
+            });
+          } catch {}
+        }
         return { ok: true, skippedPaidUpdate: true };
       }
       try {

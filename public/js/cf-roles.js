@@ -922,7 +922,7 @@ function injectOverlaysHtml() {
   wrap.id = 'cfOverlaysRoot';
   wrap.innerHTML = `
     <!-- 1. AUTH OVERLAY (LOGIN + PROGRESSIVE LOCKOUT + DARK MODE TOGGLE + CONTACT) -->
-    <div id="authOverlay" class="hidden fixed inset-0 z-[120] bg-slate-100/95 dark:bg-black/95 backdrop-blur-xl flex items-center justify-center p-4 overflow-y-auto">
+    <div id="authOverlay" class="hidden fixed inset-0 z-[140] bg-slate-100/95 dark:bg-black/95 backdrop-blur-xl flex items-center justify-center p-4 overflow-y-auto">
       <div class="relative glass-panel bg-white dark:bg-[#121214] w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-white/10 space-y-5">
         <!-- Interactive Dark/Light Mode Toggle -->
         <button type="button" id="btnLoginToggleTheme" aria-label="Cambiar modo oscuro" title="Cambiar modo claro / oscuro"
@@ -974,7 +974,7 @@ function injectOverlaysHtml() {
     </div>
 
     <!-- 2. PIN & BIOMETRY LOCK SCREEN (iOS KEYPAD 4 TO 6 DIGITS) -->
-    <div id="pinLockOverlay" class="hidden fixed inset-0 z-[115] bg-slate-100/95 dark:bg-black/95 backdrop-blur-2xl flex items-center justify-center p-5">
+    <div id="pinLockOverlay" class="hidden fixed inset-0 z-[135] bg-slate-100/95 dark:bg-black/95 backdrop-blur-2xl flex items-center justify-center p-5">
       <div class="w-full max-w-xs flex flex-col items-center text-center space-y-4">
         <div class="space-y-1">
           <div class="w-12 h-12 mx-auto rounded-2xl bg-emerald-600/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
@@ -1028,7 +1028,7 @@ function injectOverlaysHtml() {
     </div>
 
     <!-- 3. INTERACTIVE iOS PIN SETUP / CHANGE / DISABLE OVERLAY (4 TO 6 DIGITS) -->
-    <div id="pinSetupOverlay" class="hidden fixed inset-0 z-[110] bg-slate-900/70 dark:bg-black/85 backdrop-blur-xl flex items-center justify-center p-4 overflow-y-auto">
+    <div id="pinSetupOverlay" class="hidden fixed inset-0 z-[130] bg-slate-900/70 dark:bg-black/85 backdrop-blur-xl flex items-center justify-center p-4 overflow-y-auto">
       <div class="bg-white dark:bg-[#121214] w-full max-w-xs rounded-[28px] p-5 shadow-2xl border border-slate-200 dark:border-white/15 flex flex-col items-center text-center space-y-3.5 relative">
         <button type="button" id="btnPinSetupClose" aria-label="Cerrar"
           class="absolute top-3.5 right-3.5 w-9 h-9 rounded-full bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-200 flex items-center justify-center active:scale-95 transition">
@@ -1473,7 +1473,7 @@ function injectOverlaysHtml() {
 
     <!-- 5. MODAL FICHA DE COBRADOR (TOP-ALIGNED LIKE CLIENT DETAIL + SLIDING LENS SEGMENTED BAR) -->
     <div id="modalAdminCollectorDetail" onclick="if(event.target===this){ this.classList.add('hidden'); window.unlockBodyIfNoModals?.(); }"
-      class="hidden fixed inset-0 z-[85] bg-slate-900/65 backdrop-blur-sm flex items-start justify-center p-3 sm:p-4 pt-[calc(env(safe-area-inset-top)+14px)] overflow-y-auto">
+      class="hidden fixed inset-0 z-[96] bg-slate-900/65 backdrop-blur-sm flex items-start justify-center p-3 sm:p-4 pt-[calc(env(safe-area-inset-top)+14px)] overflow-y-auto">
       <div class="bg-white dark:bg-[#121214] w-full max-w-xl rounded-[26px] max-h-[86vh] flex flex-col shadow-2xl border border-slate-200 dark:border-white/15 overflow-hidden">
         <div class="shrink-0 px-4 pt-3.5 pb-3 border-b border-slate-100 dark:border-white/10 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
@@ -1733,7 +1733,7 @@ function injectOverlaysHtml() {
     </div>
 
     <!-- 7. UNIVERSAL EDIT / CREDENTIAL MANAGER / IMPORT SHEET -->
-    <div id="cfEditSheet" class="hidden fixed inset-0 z-[105] bg-slate-900/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div id="cfEditSheet" class="hidden fixed inset-0 z-[106] bg-slate-900/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div class="bg-white dark:bg-[#121214] w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[88vh] flex flex-col shadow-2xl border border-slate-200 dark:border-white/15 overflow-hidden">
         <div class="shrink-0 p-4 border-b border-slate-100 dark:border-white/10 flex items-center justify-between gap-2">
           <h3 id="cfEditSheetHeading" class="font-extrabold text-base text-slate-900 dark:text-white">Editar</h3>
@@ -1757,8 +1757,14 @@ export function showAuthOverlay(errorMsg = '') {
   document.getElementById('pinLockOverlay')?.classList.add('hidden');
   document.getElementById('pinSetupOverlay')?.classList.add('hidden');
   document.getElementById('superadminOverlay')?.classList.add('hidden');
+  document.getElementById('tab-nube')?.classList.add('hidden');
   document.getElementById('modalAdminCollectorDetail')?.classList.add('hidden');
   document.getElementById('cfEditSheet')?.classList.add('hidden');
+  // v1.0.0.12: cierra de inmediato modalConfirmAction y cualquier modal abierto (nunca encima del login)
+  document.querySelectorAll('.fixed[id^="modal"]').forEach((m) => {
+    m.classList.add('hidden');
+    m.classList.remove('modal-closing');
+  });
   unlockBodySafe();
   const overlay = document.getElementById('authOverlay');
   if (overlay) overlay.classList.remove('hidden');
@@ -1883,6 +1889,11 @@ export async function confirmLogoutFlow() {
     clearLocalSessionStorage();
     if (hostHooks?.wipeLocalDataOnLogout) {
       await hostHooks.wipeLocalDataOnLogout();
+    }
+    const cm = document.getElementById('modalConfirmAction');
+    if (cm) {
+      cm.classList.add('hidden');
+      cm.classList.remove('modal-closing');
     }
     clearAdminCollectorMarkers();
     showAuthOverlay('');
@@ -2308,17 +2319,21 @@ export async function enterAdminEmpresaMode() {
   syncAdminThemeIcon();
   syncAdminSyncBadge(false);
 
-  // Immediately render from local cache if offline or while refreshing
-  if (loadAdminLocalCache()) {
-    renderAdminOverviewFromCache();
-    renderAdminCollectorsFromCache();
-    renderAdminCarteraList();
+  // v1.0.0.12: limpiar cualquier transición pendiente y pintar Resumen de inmediato (caché o skeletons)
+  if (adminTabCrossfadeTimer) {
+    clearTimeout(adminTabCrossfadeTimer);
+    adminTabCrossfadeTimer = null;
   }
+  loadAdminLocalCache();
+  renderAdminOverviewFromCache();
+  renderAdminCollectorsFromCache();
+  renderAdminCarteraList();
 
   switchAdminEmpresaTab(adminActiveTab || 'resumen', false);
   setAdminCarteraSubtab(adminCarteraSubtab || 'cartera');
   if (navigator.onLine) {
     await refreshAdminEmpresaViews();
+    requestAnimationFrame(() => renderAdminOverviewFromCache());
   }
   icons();
 }
@@ -2372,6 +2387,14 @@ function switchAdminEmpresaTab(tabName, animate = true, originBtnEl = null) {
 
   const prevTab = adminActiveTab;
   if (prevTab === tabName && animate) {
+    const curSec = document.getElementById('admPanel-' + tabName);
+    if (curSec) {
+      curSec.classList.remove('hidden', 'lg-tab-exit', 'lg-tab-enter');
+    }
+    if (tabName === 'resumen') {
+      renderAdminOverviewFromCache();
+      if (navigator.onLine && !adminOverviewCache) loadAdminOverviewData();
+    }
     document.getElementById('admViewport')?.scrollTo({ top: 0, behavior: 'smooth' });
     return;
   }
@@ -7166,5 +7189,6 @@ function bindOverlayEvents() {
   window.confirmLogoutFlow = confirmLogoutFlow;
   window.lockAppNow = lockAppNow;
   window.refreshAdminEmpresaViews = refreshAdminEmpresaViews;
+  window.renderAdminOverviewFromCache = renderAdminOverviewFromCache;
   window.renderAdminCarteraList = renderAdminCarteraList;
 }

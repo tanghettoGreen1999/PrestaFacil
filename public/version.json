@@ -1,5 +1,5 @@
 {
-  "version": "v1.0.0.11",
+  "version": "v1.0.0.12",
   "releasedAt": "2026-12-29",
-  "notes": "Carga inmediata en Resumen Empresa (sin pantalla vacía), cabecera más pegada a las tarjetas, difuminado superior/inferior 40% menos alto pero suave y translúcido, eliminación de las 2 tarjetas de alerta y nueva configuración de rastreo GPS de cobradores (horario laboral, todo el día, retención máx. 1–15 días)."
+  "notes": "Corrige duplicación automática de préstamos en mora al pagar la última cuota o liquidar, cierra siempre el modal de confirmación al cerrar sesión, unifica z-index y cierre al tocar fuera/Escape en todas las ventanas flotantes, y garantiza carga inmediata de Resumen Empresa."
 }

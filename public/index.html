@@ -3088,7 +3088,7 @@
                     <i data-lucide="download-cloud" class="w-4 h-4 text-sky-500 shrink-0"></i> Versión y Actualizaciones
                   </p>
                   <div class="flex items-center gap-2 shrink-0">
-                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.11</span>
+                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.12</span>
                     <i id="actChev-appUpdate" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
                   </div>
                 </button>
@@ -3192,7 +3192,7 @@
   </div>
 
   <!-- ==================== MODALES FLOTANTES ==================== -->
-  <div id="modalCajaHistory" onclick="if(event.target===this) closeModal('modalCajaHistory')" class="hidden fixed inset-0 z-[95] bg-slate-900/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="modalCajaHistory" onclick="if(event.target===this) closeModal('modalCajaHistory')" class="hidden fixed inset-0 z-[104] bg-slate-900/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-white dark:bg-[#121214] w-full max-w-md rounded-t-3xl sm:rounded-3xl h-[84dvh] sm:h-[80vh] max-h-[88vh] flex flex-col p-4 sm:p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-white/10 space-y-3">
       <div class="flex items-center justify-between border-b border-slate-100 dark:border-white/10 pb-2.5 shrink-0">
         <div class="min-w-0">
@@ -3266,7 +3266,7 @@
 
     </div>
   </div>
-  <div id="modalLoanStatusDetail" onclick="if(event.target===this) closeModal('modalLoanStatusDetail')" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="modalLoanStatusDetail" onclick="if(event.target===this) closeModal('modalLoanStatusDetail')" class="hidden fixed inset-0 z-[108] bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[82vh] flex flex-col p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-3 shrink-0">
         <div>
@@ -3279,7 +3279,7 @@
     </div>
   </div>
 
-  <div id="modalQuotaAction" onclick="if(event.target===this) closeModal('modalQuotaAction')" class="hidden fixed inset-0 z-[65] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="modalQuotaAction" onclick="if(event.target===this) closeModal('modalQuotaAction')" class="hidden fixed inset-0 z-[112] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
         <div>
@@ -3292,7 +3292,7 @@
     </div>
   </div>
 
-  <div id="modalKpiDetail" onclick="if(event.target===this) closeKpiDetail()" class="hidden fixed inset-0 z-[95] bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="modalKpiDetail" onclick="if(event.target===this) closeKpiDetail()" class="hidden fixed inset-0 z-[102] bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[82vh] flex flex-col p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-3 shrink-0">
         <h3 class="font-bold text-base text-slate-800 dark:text-slate-100" id="kpiDrawerTitle">Detalle</h3>
@@ -3302,7 +3302,7 @@
     </div>
   </div>
 
-  <div id="modalSyncHistory" onclick="if(event.target===this) closeModal('modalSyncHistory')" class="hidden fixed inset-0 z-[95] bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="modalSyncHistory" onclick="if(event.target===this) closeModal('modalSyncHistory')" class="hidden fixed inset-0 z-[104] bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[80vh] flex flex-col p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-3 shrink-0">
         <div>
@@ -3326,7 +3326,7 @@
     </div>
   </div>
 
-  <div id="modalQuickCollect" class="hidden fixed inset-0 z-50 flex flex-col">
+  <div id="modalQuickCollect" onclick="if(event.target===this || event.target===this.firstElementChild) closeModal('modalQuickCollect')" class="hidden fixed inset-0 z-[108] flex flex-col">
     <div class="flex flex-col h-full w-full">
       <!-- Cabecera fija superior -->
       <div class="shrink-0 px-4 pb-2 flex items-center justify-between gap-2" style="padding-top: calc(14px + env(safe-area-inset-top));">
@@ -3367,7 +3367,7 @@
     </div>
   </div>
 
-  <div id="modalUniversalSearch" class="hidden fixed inset-0 z-[95] flex flex-col">
+  <div id="modalUniversalSearch" onclick="if(event.target===this || event.target===this.firstElementChild) closeModal('modalUniversalSearch')" class="hidden fixed inset-0 z-[102] flex flex-col">
     <div class="flex flex-col h-full w-full">
       <!-- Resultados desplazables de arriba hacia abajo -->
       <div class="flex-1 overflow-y-auto px-4 space-y-3" style="padding-top: calc(16px + env(safe-area-inset-top)); padding-bottom: 14px;">
@@ -3410,7 +3410,7 @@
     </div>
   </div>
 
-  <div id="modalClientNote" onclick="if(event.target===this) closeModal('modalClientNote')" class="hidden fixed inset-0 z-[65] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="modalClientNote" onclick="if(event.target===this) closeModal('modalClientNote')" class="hidden fixed inset-0 z-[112] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
         <div>
@@ -3432,7 +3432,7 @@
     </div>
   </div>
 
-  <div id="modalCropPhoto" onclick="if(event.target===this) closeModal('modalCropPhoto')" class="hidden fixed inset-0 z-[75] bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="modalCropPhoto" onclick="if(event.target===this) closeModal('modalCropPhoto')" class="hidden fixed inset-0 z-[116] bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
         <div>
@@ -3476,7 +3476,7 @@
     </div>
   </div>
 
-  <div id="modalCalendarDayDetail" onclick="if(event.target===this) closeModal('modalCalendarDayDetail')" class="hidden fixed inset-0 z-[65] bg-slate-900/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="modalCalendarDayDetail" onclick="if(event.target===this) closeModal('modalCalendarDayDetail')" class="hidden fixed inset-0 z-[108] bg-slate-900/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[84vh] flex flex-col p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-2.5 shrink-0 gap-2">
         <div class="min-w-0">
@@ -3496,7 +3496,7 @@
     </div>
   </div>
 
-  <div id="modalCalendarDayHistory" onclick="if(event.target===this) closeModal('modalCalendarDayHistory')" class="hidden fixed inset-0 z-[70] bg-slate-900/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="modalCalendarDayHistory" onclick="if(event.target===this) closeModal('modalCalendarDayHistory')" class="hidden fixed inset-0 z-[112] bg-slate-900/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[82vh] flex flex-col p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-3 shrink-0">
         <div>
@@ -3527,7 +3527,7 @@
   </div>
 
   <!-- MODAL FICHA DE CLIENTE (DIVIDIDO EN NOMBRES Y APELLIDOS) -->
-  <div id="modalClientForm" onclick="if(event.target===this) requestCloseClientForm()" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4">
+  <div id="modalClientForm" onclick="if(event.target===this) requestCloseClientForm()" class="hidden fixed inset-0 z-[106] bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-lg rounded-3xl flex flex-col overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="shrink-0 px-5 pt-4 pb-3 flex items-center justify-between border-b border-slate-200/60 dark:border-white/10">
         <h3 class="font-bold text-base text-slate-800 dark:text-slate-100" id="clientFormTitle">Registrar Nuevo Cliente</h3>
@@ -3642,7 +3642,7 @@
   </div>
 
   <!-- MODAL EMULAR CRÉDITO (CABECERA FIJA + BUSCADOR DE CLIENTES EN AMBOS MODOS) -->
-  <div id="modalEmulateLoan" onclick="if(event.target===this) closeModal('modalEmulateLoan')" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4">
+  <div id="modalEmulateLoan" onclick="if(event.target===this) closeModal('modalEmulateLoan')" class="hidden fixed inset-0 z-[108] bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-3xl flex flex-col overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800">
       <!-- Cabecera estática (no se oculta al abrir teclado o hacer scroll) -->
       <div class="shrink-0 px-5 pt-4 pb-3 border-b border-slate-200/60 dark:border-white/10 space-y-3">
@@ -3835,7 +3835,7 @@
     </div>
   </div>
 
-  <div id="modalNewLoan" onclick="if(event.target===this) closeModal('modalNewLoan')" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4">
+  <div id="modalNewLoan" onclick="if(event.target===this) closeModal('modalNewLoan')" class="hidden fixed inset-0 z-[108] bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-3xl flex flex-col overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="shrink-0 px-5 pt-4 pb-3 flex items-center justify-between border-b border-slate-200/60 dark:border-white/10">
         <h3 class="font-bold text-base text-slate-800 dark:text-slate-100">Otorgar Préstamo (24 Días)</h3>
@@ -3900,7 +3900,7 @@
     </div>
   </div>
 
-  <div id="modalLoanCreated" onclick="if(event.target===this) closeModal('modalLoanCreated')" class="hidden fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4">
+  <div id="modalLoanCreated" onclick="if(event.target===this) closeModal('modalLoanCreated')" class="hidden fixed inset-0 z-[110] bg-slate-900/70 flex items-center justify-center p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800 text-center">
       <div class="w-12 h-12 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
         <i data-lucide="badge-check" class="w-6 h-6"></i>
@@ -3928,7 +3928,7 @@
     </div>
   </div>
 
-  <div id="modalConfirmPayment" onclick="if(event.target===this) closeModal('modalConfirmPayment')" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="modalConfirmPayment" onclick="if(event.target===this) closeModal('modalConfirmPayment')" class="hidden fixed inset-0 z-[108] bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
         <div>
@@ -4123,7 +4123,7 @@
   </div>
 
   <!-- MODAL ELECCIÓN DE RUTA ACTIVA (RUTA NUEVA VS PRIORIDAD #1) -->
-  <div id="modalRouteChoice" onclick="if(event.target===this) closeModal('modalRouteChoice')" class="hidden fixed inset-0 z-[92] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="modalRouteChoice" onclick="if(event.target===this) closeModal('modalRouteChoice')" class="hidden fixed inset-0 z-[108] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-xs rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800 text-center">
       <div class="w-11 h-11 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center mx-auto">
         <i data-lucide="navigation" class="w-5 h-5"></i>
@@ -4150,7 +4150,7 @@
   </div>
 
   <!-- MODAL CAMBIOS SIN GUARDAR AL CERRAR FICHA DE EDICIÓN -->
-  <div id="modalUnsavedClientForm" onclick="if(event.target===this) closeModal('modalUnsavedClientForm')" class="hidden fixed inset-0 z-[96] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="modalUnsavedClientForm" onclick="if(event.target===this) closeModal('modalUnsavedClientForm')" class="hidden fixed inset-0 z-[118] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-xs rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800 text-center">
       <div class="w-11 h-11 rounded-full bg-amber-500/15 text-amber-500 flex items-center justify-center mx-auto">
         <i data-lucide="alert-triangle" class="w-5 h-5"></i>
@@ -4177,7 +4177,7 @@
   </div>
 
   <!-- MODAL COBRO MÚLTIPLE PARA CLIENTES CON 2+ PRÉSTAMOS PENDIENTES HOY -->
-  <div id="modalMultiLoanCollect" onclick="if(event.target===this) closeModal('modalMultiLoanCollect')" class="hidden fixed inset-0 z-[65] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="modalMultiLoanCollect" onclick="if(event.target===this) closeModal('modalMultiLoanCollect')" class="hidden fixed inset-0 z-[112] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between border-b border-slate-100 dark:border-white/10 pb-2.5">
         <div class="min-w-0">
@@ -4213,7 +4213,7 @@
     </div>
   </div>
 
-  <div id="modalRefinance" onclick="if(event.target===this) closeModal('modalRefinance')" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="modalRefinance" onclick="if(event.target===this) closeModal('modalRefinance')" class="hidden fixed inset-0 z-[108] bg-slate-900/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
         <div>
@@ -4275,7 +4275,7 @@
     </div>
   </div>
 
-  <div id="modalRefinanceCreated" onclick="if(event.target===this) closeModal('modalRefinanceCreated')" class="hidden fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4">
+  <div id="modalRefinanceCreated" onclick="if(event.target===this) closeModal('modalRefinanceCreated')" class="hidden fixed inset-0 z-[110] bg-slate-900/70 flex items-center justify-center p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800 text-center">
       <div class="w-12 h-12 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-400 flex items-center justify-center mx-auto">
         <i data-lucide="refresh-cw" class="w-6 h-6"></i>
@@ -4297,7 +4297,7 @@
     </div>
   </div>
 
-  <div id="modalTicket" onclick="if(event.target===this) closeModal('modalTicket')" class="hidden fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4">
+  <div id="modalTicket" onclick="if(event.target===this) closeModal('modalTicket')" class="hidden fixed inset-0 z-[112] bg-slate-900/70 flex items-center justify-center p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800 text-center overflow-y-auto">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-2">
@@ -4341,7 +4341,7 @@
   </div>
 
   <!-- MODAL COMPROBANTE DE HISTORIAL CREDITICIO (24 DÍAS) -->
-  <div id="modalCreditHistoryCard" onclick="if(event.target===this) closeModal('modalCreditHistoryCard')" class="hidden fixed inset-0 z-[72] bg-slate-900/75 flex items-center justify-center p-4">
+  <div id="modalCreditHistoryCard" onclick="if(event.target===this) closeModal('modalCreditHistoryCard')" class="hidden fixed inset-0 z-[112] bg-slate-900/75 flex items-center justify-center p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800 text-center overflow-y-auto">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-2">
@@ -4368,7 +4368,7 @@
   </div>
 
     <!-- MODAL RECORDATORIO MASIVO WHATSAPP PARA CLIENTES EN MORA -->
-  <div id="modalBulkMoraWa" onclick="if(event.target===this) closeModal('modalBulkMoraWa')" class="hidden fixed inset-0 z-[65] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="modalBulkMoraWa" onclick="if(event.target===this) closeModal('modalBulkMoraWa')" class="hidden fixed inset-0 z-[112] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="flex items-center justify-between border-b border-slate-100 dark:border-white/10 pb-2.5">
         <div>
@@ -4543,10 +4543,15 @@
       if (card) {
         card.style.animation = 'none';
         const rect = card.getBoundingClientRect();
-        const ox = anchor.x - rect.left;
-        const oy = anchor.y - rect.top;
-        card.style.setProperty('--modal-origin-x', `${ox}px`);
-        card.style.setProperty('--modal-origin-y', `${oy}px`);
+        if (rect.width > 0 && rect.height > 0 && anchor.x > 0 && anchor.y > 0) {
+          const ox = Math.max(0, Math.min(rect.width, anchor.x - rect.left));
+          const oy = Math.max(0, Math.min(rect.height, anchor.y - rect.top));
+          card.style.setProperty('--modal-origin-x', `${ox}px`);
+          card.style.setProperty('--modal-origin-y', `${oy}px`);
+        } else {
+          card.style.setProperty('--modal-origin-x', '50%');
+          card.style.setProperty('--modal-origin-y', '50%');
+        }
         void card.offsetWidth;
         card.style.animation = '';
       }
@@ -5798,6 +5803,21 @@
       } else {
         closeModal('modalConfirmAction');
       }
+    });
+
+    // v1.0.0.12: Escape cierra la ventana flotante superior abierta
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape') return;
+      const openModals = Array.from(document.querySelectorAll('.fixed[id^="modal"], #cfEditSheet'))
+        .filter((el) => !el.classList.contains('hidden') && !el.classList.contains('modal-closing'));
+      if (!openModals.length) return;
+      openModals.sort((a, b) => (parseInt(getComputedStyle(b).zIndex, 10) || 0) - (parseInt(getComputedStyle(a).zIndex, 10) || 0));
+      const top = openModals[0];
+      if (top.id === 'modalClientForm' && typeof requestCloseClientForm === 'function') requestCloseClientForm();
+      else if (top.id === 'modalKpiDetail' && typeof closeKpiDetail === 'function') closeKpiDetail();
+      else if (top.id === 'cfEditSheet') { top.classList.add('hidden'); unlockBodyIfNoModals(); }
+      else if (top.id === 'modalAdminCollectorDetail') { top.classList.add('hidden'); unlockBodyIfNoModals(); }
+      else closeModal(top.id);
     });
 
     /* ==================== MENÚ FLOTANTE (+) CON APERTURA Y RETRACCIÓN ==================== */
@@ -9040,7 +9060,9 @@
         };
 
         appData.payments.unshift(newPayment);
-        await syncDoc('loans', loan);
+        // v1.0.0.12: NO llamar syncDoc('loans', loan) al registrar pago — evita duplicar préstamos.
+        // El Worker actualiza paid_amount y status='pagado' atómicamente en POST /api/app/payments.
+        try { if (typeof idbPut === 'function') await idbPut('loans', loan); } catch {}
         await syncDoc('payments', newPayment);
 
         closeModal('modalConfirmPayment');
@@ -12079,7 +12101,7 @@
     };
 
     /* ==================== ACTUALIZAR APLICACIÓN (VERIFICACIÓN REAL POR SEMVER + AUTO-ACTUALIZACIÓN) ==================== */
-    const APP_VERSION = 'v1.0.0.11';
+    const APP_VERSION = 'v1.0.0.12';
     const AUTO_UPDATE_PREF_KEY = 'pf_auto_update_enabled';
     let pendingRemoteVersion = null;
     let lastAutoUpdateCheckTs = 0;
@@ -13187,6 +13209,10 @@
       if (user.role === 'admin') {
         stopCollectorGpsHeartbeat();
         await enterAdminEmpresaMode();
+        // Tras terminar sync de clientes/préstamos, refresca Mora Crítica / Cartera en Resumen
+        setTimeout(() => {
+          if (typeof window.renderAdminOverviewFromCache === 'function') window.renderAdminOverviewFromCache();
+        }, 650);
       } else {
         exitAdminEmpresaMode();
         startCollectorGpsHeartbeat(() => lastUserCoords);

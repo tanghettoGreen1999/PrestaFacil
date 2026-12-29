@@ -878,6 +878,28 @@ export async function handleAppRoutes(path, method, request, env, session) {
       } catch {}
     }
 
+    const rawLoanId = cleanText(body.id, 64);
+    if (rawLoanId && /^[a-zA-Z0-9_-]{4,64}$/.test(rawLoanId)) {
+      const existingLoan = await env.DB.prepare(
+        'SELECT id, status, paid_amount, approval_status FROM loans WHERE id = ? AND company_id = ?'
+      )
+        .bind(rawLoanId, companyId)
+        .first();
+      if (existingLoan) {
+        return json(
+          {
+            ok: true,
+            id: existingLoan.id,
+            duplicated: true,
+            paidAmount: Number(existingLoan.paid_amount || 0),
+            loanStatus: existingLoan.status || 'activo',
+            approvalStatus: existingLoan.approval_status || 'approved',
+          },
+          409
+        );
+      }
+    }
+
     const total = roundMoney(principal * (1 + interest / 100));
     const dailyQuota = roundMoney(total / 24);
     const schedule = generate24Schedule(startDate);
