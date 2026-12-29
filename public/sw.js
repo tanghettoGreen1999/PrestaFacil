@@ -1,6 +1,7 @@
-const CACHE_NAME = 'prestafacil-saas-v1.0.0.12';
-const CDN_CACHE_NAME = 'prestafacil-cdn-v1';
+const CACHE_NAME = 'prestafacil-saas-v1.1.0';
+const FONT_CACHE_NAME = 'prestafacil-fonts-v1';
 const MAP_TILE_CACHE = 'prestafacil-map-tiles-v1';
+const MAX_MAP_TILES = 600;
 
 const APP_SHELL = [
   './',
@@ -10,48 +11,29 @@ const APP_SHELL = [
   './icon-192.png',
   './icon-512.png',
   './icons/icon.svg',
-  './js/platform-adapter.js',
-  './js/cf-bridge.js',
-  './js/cf-roles.js',
 ];
 
-const CACHEABLE_CDN_HOSTS = [
-  'cdn.tailwindcss.com',
-  'unpkg.com',
-  'cdn.jsdelivr.net',
-  'fonts.googleapis.com',
-  'fonts.gstatic.com',
-];
-
-const CDN_WARM_URLS = [
-  'https://cdn.tailwindcss.com',
-  'https://unpkg.com/lucide@latest',
-  'https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css',
-  'https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js',
-  'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap',
-];
+async function trimCache(cacheName, maxEntries) {
+  try {
+    const cache = await caches.open(cacheName);
+    const keys = await cache.keys();
+    if (keys.length > maxEntries) {
+      const excess = keys.length - maxEntries;
+      await Promise.all(keys.slice(0, excess).map((k) => cache.delete(k)));
+    }
+  } catch {}
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    Promise.all([
-      caches.open(CACHE_NAME).then((cache) =>
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
         Promise.allSettled(
-          APP_SHELL.map((asset) =>
-            cache.add(new Request(asset, { cache: 'reload' })).catch(() => null)
-          )
+          APP_SHELL.map((asset) => cache.add(new Request(asset, { cache: 'reload' })).catch(() => null))
         )
-      ),
-      caches.open(CDN_CACHE_NAME).then((cache) =>
-        Promise.allSettled(
-          CDN_WARM_URLS.map((u) =>
-            fetch(new Request(u, { mode: 'cors' }))
-              .catch(() => fetch(new Request(u, { mode: 'no-cors' })))
-              .then((res) => (res && (res.ok || res.type === 'opaque') ? cache.put(u, res) : null))
-              .catch(() => null)
-          )
-        )
-      ),
-    ]).then(() => self.skipWaiting())
+      )
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -62,12 +44,18 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k !== CACHE_NAME && k !== MAP_TILE_CACHE && k !== CDN_CACHE_NAME)
+            .filter((k) => k !== CACHE_NAME && k !== MAP_TILE_CACHE && k !== FONT_CACHE_NAME)
             .map((k) => caches.delete(k))
         )
       )
       .then(() => self.clients.claim())
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('fetch', (event) => {
@@ -77,7 +65,7 @@ self.addEventListener('fetch', (event) => {
   // Never intercept Worker API endpoints
   if (url.pathname.startsWith('/api/')) return;
 
-  // 0. version.json & sw.js — Always Network-first so app updater checks authoritative remote version
+  // 0. version.json & sw.js — Always Network-first
   if (url.origin === self.location.origin && (url.pathname.endsWith('/version.json') || url.pathname.endsWith('/sw.js'))) {
     event.respondWith(
       fetch(event.request, { cache: 'no-store' })
@@ -92,7 +80,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 1. Offline Map Tiles (CARTO / OSM) — Cache-first
+  // 1. Offline Map Tiles (CARTO / OSM) — Cache-first with LRU eviction cap (prevents iOS QuotaExceededError)
   if (
     url.hostname.endsWith('basemaps.cartocdn.com') ||
     url.hostname.endsWith('tile.openstreetmap.org')
@@ -103,7 +91,9 @@ self.addEventListener('fetch', (event) => {
           if (hit) return hit;
           return fetch(event.request)
             .then((res) => {
-              if (res && res.ok) cache.put(event.request, res.clone());
+              if (res && res.ok) {
+                cache.put(event.request, res.clone()).then(() => trimCache(MAP_TILE_CACHE, MAX_MAP_TILES));
+              }
               return res;
             })
             .catch(() => new Response('', { status: 503 }));
@@ -113,16 +103,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Critical UI CDN dependencies (Tailwind, Lucide, MapLibre, Fonts) — Cache-first + background refresh
-  if (CACHEABLE_CDN_HOSTS.some((h) => url.hostname === h || url.hostname.endsWith('.' + h))) {
+  // 2. Google Fonts only (all JS/CSS/Lucide/MapLibre are self-hosted via Vite!)
+  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
     event.respondWith(
-      caches.open(CDN_CACHE_NAME).then((cache) =>
+      caches.open(FONT_CACHE_NAME).then((cache) =>
         cache.match(event.request).then((hit) => {
           const networkPromise = fetch(event.request)
             .then((res) => {
-              if (res && (res.ok || res.type === 'opaque')) {
-                cache.put(event.request, res.clone());
-              }
+              if (res && (res.ok || res.type === 'opaque')) cache.put(event.request, res.clone());
               return res;
             })
             .catch(() => null);
@@ -133,33 +121,40 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Same-Origin App Shell (Safari iOS offline-first launch!)
-  // Serves cached shell immediately (0 network wait when offline!) and updates in background when online.
-  if (url.origin === self.location.origin) {
-    const isNav = event.request.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('/index.html');
-
+  // 3. Same-origin Vite hashed assets (/assets/*) — Cache-first (immutable)
+  if (url.origin === self.location.origin && url.pathname.startsWith('/assets/')) {
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) =>
-        cache.match(isNav ? './index.html' : event.request, { ignoreSearch: true }).then((hit) => {
-          const networkUpdate = fetch(event.request)
+        cache.match(event.request).then((hit) => {
+          if (hit) return hit;
+          return fetch(event.request)
             .then((res) => {
-              if (res && res.status === 200) {
-                cache.put(isNav ? './index.html' : event.request, res.clone());
-              }
+              if (res && res.status === 200) cache.put(event.request, res.clone());
               return res;
             })
-            .catch(() => null);
-
-          if (hit) {
-            event.waitUntil(networkUpdate);
-            return hit;
-          }
-
-          return networkUpdate.then(
-            (res) => res || cache.match('./index.html', { ignoreSearch: true }) || new Response('Sin conexión', { status: 503 })
-          );
+            .catch(() => new Response('', { status: 503 }));
         })
       )
+    );
+    return;
+  }
+
+  // 4. Same-origin Navigation / index.html — Network-first with fast offline cache fallback (prevents HTML/JS version skew)
+  if (url.origin === self.location.origin) {
+    const isNav = event.request.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('/index.html');
+    event.respondWith(
+      fetch(event.request)
+        .then((res) => {
+          if (res && res.status === 200) {
+            caches.open(CACHE_NAME).then((c) => c.put(isNav ? './index.html' : event.request, res.clone())).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() =>
+          caches
+            .match(isNav ? './index.html' : event.request, { ignoreSearch: true })
+            .then((hit) => hit || caches.match('./index.html', { ignoreSearch: true }) || new Response('Sin conexión', { status: 503 }))
+        )
     );
   }
 });

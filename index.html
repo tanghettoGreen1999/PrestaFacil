@@ -1,0 +1,2155 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Prestafácil" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <title>Prestafácil — Gestión de Préstamos Diarios y Rutas</title>
+  <script>
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('./sw.js').catch(function () {});
+      });
+    }
+  </script>
+  <script>
+    if (localStorage.getItem('prestafacil_theme') === 'dark') {
+      document.documentElement.classList.add('dark');
+    }
+  </script>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 pb-24 transition-colors duration-200">
+
+  <!-- DIFUMINADO PROGRESIVO SUPERIOR E INFERIOR (ESTILO iOS 26 / WHATSAPP) -->
+  <div id="cobradorTopEdgeBlur" class="pf-top-edge-blur" aria-hidden="true"></div>
+  <div id="cobradorBottomEdgeBlur" class="pf-bottom-edge-blur" aria-hidden="true"></div>
+
+  <!-- TOASTS -->
+  <div id="toastContainer"></div>
+  <div id="iconLongPressTooltip" aria-hidden="true"></div>
+
+  <!-- BOTÓN FLOTANTE SUPERIOR IZQUIERDO: ACTIVIDAD -->
+  <button type="button" id="topLeftMenuBtn" onclick="toggleActivityView()" title="Actividad y Configuración"
+    class="text-slate-800 dark:text-white">
+    <i id="topLeftMenuIcon" data-lucide="activity" class="w-5 h-5"></i>
+  </button>
+
+  <!-- CÁPSULA FLOTANTE SUPERIOR DERECHA: SINCRONIZACIÓN -->
+  <div id="topRightGlassPill">
+    <button type="button" onclick="openSyncHistoryModal()" id="cloudStatusBtn"
+      class="px-2.5 py-1 rounded-full text-[11px] font-semibold text-rose-600 dark:text-rose-300 flex items-center gap-1.5 transition">
+      <span id="cloudDot" class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
+      <span id="cloudText">Local</span>
+    </button>
+  </div>
+
+  <!-- CABECERA FLOTANTE LIQUID GLASS UNIFICADA (SIEMPRE VISIBLE COMO WHATSAPP) -->
+  <header id="mainAppHeader" class="pf-glass-header-bar px-3">
+    <div class="max-w-4xl mx-auto min-h-[40px] flex items-center justify-between gap-2 pl-[48px] pr-[106px]">
+      <div class="pf-glass-brand-capsule min-w-0">
+        <img src="./icon-192.png" alt="Prestafácil" class="w-7 h-7 rounded-full object-cover shadow-xs shrink-0" />
+        <div class="min-w-0 leading-none">
+          <h1 class="font-extrabold text-[14px] leading-tight tracking-tight text-slate-900 dark:text-white truncate">
+            Presta<span class="text-[#a3e635]">fácil</span>
+          </h1>
+          <p class="text-[9.5px] font-semibold text-slate-500 dark:text-slate-400 capitalize truncate mt-0.5" id="headerDateLabel">Hoy</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" id="adminHeaderHubBtn" onclick="openAdminHub('resumen')"
+          class="hidden flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition">
+          <i data-lucide="building-2" class="w-3.5 h-3.5"></i>
+          <span>Empresa</span>
+        </button>
+        <button type="button" onclick="switchTab('prestamos')"
+          class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 dark:bg-white/10 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-white/15 hover:border-emerald-500 transition">
+          <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+          <span id="headerLoansCounter">0 Préstamos</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="offlineBanner" class="hidden max-w-4xl mx-auto mt-2 bg-rose-600 text-white text-xs px-3 py-1.5 rounded-xl shadow-md flex items-center justify-between">
+      <span class="flex items-center gap-1.5 font-medium">
+        <i data-lucide="wifi-off" class="w-3.5 h-3.5"></i> Sin conexión a internet — Guardado seguro en dispositivo (se sincronizará al volver la señal)
+      </span>
+    </div>
+  </header>
+
+  <!-- CONTENEDOR PRINCIPAL -->
+  <main id="mainAppMain" class="max-w-4xl mx-auto px-3.5">
+
+    <!-- ==================== PESTAÑA 1: INICIO ==================== -->
+    <section id="tab-inicio" class="space-y-4 lg-tab-enter">
+
+      <!-- META DE COBRANZA DIARIA -->
+      <div class="glass-panel p-3.5 rounded-2xl space-y-2">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+            <i data-lucide="target" class="w-4 h-4 text-emerald-500"></i> Meta de Cobranza Hoy
+          </span>
+          <span class="font-black text-emerald-600 dark:text-emerald-400" id="dailyGoalPercentLabel">0%</span>
+        </div>
+        <div class="w-full h-2.5 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
+          <div id="dailyGoalProgressBar" class="h-full rounded-full bg-gradient-to-r from-emerald-500 to-lime-400 transition-all duration-500" style="width: 0%;"></div>
+        </div>
+        <div class="flex justify-between text-[11px] text-slate-500 dark:text-slate-400">
+          <span>Cobrado: <b class="text-slate-800 dark:text-white" id="dailyGoalCollectedSub">S/ 0.00</b></span>
+          <span>Meta día: <b class="text-slate-800 dark:text-white" id="dailyGoalTargetSub">S/ 0.00</b></span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <button type="button" onclick="toggleKpiDetail('cobrado')" id="card-cobrado"
+          class="kpi-card text-left bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-transparent dark:border-slate-800 shadow-sm">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Cobrado Hoy</span>
+            <span class="flex items-center gap-1">
+              <span class="p-1 rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"><i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i></span>
+              <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-300 dark:text-slate-600"></i>
+            </span>
+          </div>
+          <p class="text-xl font-black tracking-tight text-slate-900 dark:text-white" id="kpiCobradoHoy">S/ 0.00</p>
+        </button>
+
+        <button type="button" onclick="toggleKpiDetail('porCobrar')" id="card-porCobrar"
+          class="kpi-card text-left bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-transparent dark:border-slate-800 shadow-sm">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Por Cobrar</span>
+            <span class="flex items-center gap-1">
+              <span class="p-1 rounded-full bg-amber-500/12 text-amber-600 dark:text-amber-400"><i data-lucide="clock" class="w-3.5 h-3.5"></i></span>
+              <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-300 dark:text-slate-600"></i>
+            </span>
+          </div>
+          <p class="text-xl font-black tracking-tight text-slate-900 dark:text-white" id="kpiPorCobrarHoy">S/ 0.00</p>
+        </button>
+
+        <button type="button" onclick="toggleKpiDetail('calle')" id="card-calle"
+          class="kpi-card text-left bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-transparent dark:border-slate-800 shadow-sm">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Saldo en Calle</span>
+            <span class="flex items-center gap-1">
+              <span class="p-1 rounded-full bg-sky-500/12 text-sky-600 dark:text-sky-400"><i data-lucide="wallet" class="w-3.5 h-3.5"></i></span>
+              <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-300 dark:text-slate-600"></i>
+            </span>
+          </div>
+          <p class="text-xl font-black tracking-tight text-slate-900 dark:text-white" id="kpiSaldoCalle">S/ 0.00</p>
+        </button>
+
+        <button type="button" onclick="toggleKpiDetail('mora')" id="card-mora"
+          class="kpi-card text-left bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-transparent dark:border-slate-800 shadow-sm">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">En Mora</span>
+            <span class="flex items-center gap-1">
+              <span class="p-1 rounded-full bg-rose-500/12 text-rose-600 dark:text-rose-400"><i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i></span>
+              <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-300 dark:text-slate-600"></i>
+            </span>
+          </div>
+          <p class="text-xl font-black tracking-tight text-slate-900 dark:text-white" id="kpiEnMora">0</p>
+        </button>
+      </div>
+
+      <!-- CIERRE DE CAJA DIARIO CON HISTORIAL POR DÍAS, SEMANA Y MES -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 shadow-sm space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="font-bold text-xs text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+            <i data-lucide="calculator" class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400"></i> Cierre de Caja
+          </h2>
+          <div class="flex items-center gap-1.5">
+            <span class="text-[11px] font-medium text-slate-400" id="cajaCountBadge">0 cobros</span>
+            <button type="button" onclick="shareDailyCajaWhatsApp()" title="Enviar resumen por WhatsApp"
+              class="btn-glass-neutral text-[10px] font-bold px-2.5 py-1 flex items-center gap-1 text-emerald-700 dark:text-emerald-300">
+              <i data-lucide="share-2" class="w-3 h-3"></i> <span>Enviar</span>
+            </button>
+            <button type="button" onclick="openCajaHistoryModal()" id="cajaToggleHistBtn"
+              class="btn-glass-neutral text-[10px] font-bold px-2.5 py-1 flex items-center gap-1">
+              <span>Historial</span> <i data-lucide="arrow-up-right" class="w-3 h-3"></i>
+            </button>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 divide-x divide-slate-200/70 dark:divide-white/10 text-center bg-slate-900/[0.03] dark:bg-white/[0.04] rounded-2xl py-2.5">
+          <button type="button" onclick="selectCajaMethodFilter('Efectivo')" id="cajaCard-Efectivo"
+            class="px-2 transition">
+            <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span> Efectivo
+            </p>
+            <p class="text-sm font-black text-slate-900 dark:text-white mt-0.5" id="cajaEfectivo">S/ 0.00</p>
+          </button>
+          <button type="button" onclick="selectCajaMethodFilter('Yape')" id="cajaCard-Yape"
+            class="px-2 transition">
+            <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-purple-500 inline-block"></span> Yape
+            </p>
+            <p class="text-sm font-black text-slate-900 dark:text-white mt-0.5" id="cajaYape">S/ 0.00</p>
+          </button>
+          <button type="button" onclick="selectCajaMethodFilter('Plin')" id="cajaCard-Plin"
+            class="px-2 transition">
+            <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-sky-500 inline-block"></span> Plin
+            </p>
+            <p class="text-sm font-black text-slate-900 dark:text-white mt-0.5" id="cajaPlin">S/ 0.00</p>
+          </button>
+        </div>
+
+      </div>
+
+      <!-- AGENDA DE COBROS HOY -->
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="font-bold text-sm text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+            <i data-lucide="list-checks" class="w-4 h-4 text-emerald-600 dark:text-emerald-400"></i> Agenda de Hoy
+          </h2>
+          <div class="flex items-center gap-2">
+            <button type="button" id="agendaRestoreSkippedBtn" onclick="restoreSkippedStopsToday()"
+              class="hidden btn-glass-neutral text-[10px] font-bold px-2.5 py-1">
+              Omitidos (<span id="agendaSkippedCount">0</span>)
+            </button>
+            <span class="text-[11px] text-slate-400 font-medium" id="pendientesCountLabel">0 pendientes</span>
+          </div>
+        </div>
+        <div class="relative">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5"></i>
+          <input type="text" id="todaySearchInput" oninput="debouncedTodaySearch()"
+            placeholder="Buscar cliente en la agenda de hoy..."
+            class="w-full pl-10 pr-10 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs outline-none focus:border-emerald-500 shadow-sm dark:text-slate-100" />
+          <button type="button" id="voiceTodayBtn" onclick="toggleVoiceInput('todaySearchInput', 'voiceTodayBtn', renderAll)" aria-label="Buscar por voz" data-tip="Buscar por voz"
+            class="voice-mic-btn route-mini-btn absolute right-1.5 top-1 w-7 h-7 rounded-full text-slate-500 dark:text-slate-300 flex items-center justify-center transition">
+            <i data-lucide="mic" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+        <div class="wa-chip-row no-scrollbar">
+          <button type="button" onclick="setTodayAgendaFilter('pendientes')" id="todayChip-pendientes" class="wa-chip active">
+            <span>Pendientes</span><span id="todayChipCount-pendientes" class="wa-chip-count">0</span>
+          </button>
+          <button type="button" onclick="setTodayAgendaFilter('cercanos')" id="todayChip-cercanos" class="wa-chip">
+            <i data-lucide="navigation" class="w-3 h-3 text-sky-500"></i><span>Cercanos</span>
+          </button>
+          <button type="button" onclick="setTodayAgendaFilter('mora')" id="todayChip-mora" class="wa-chip wa-chip-danger">
+            <span>En mora</span><span id="todayChipCount-mora" class="wa-chip-count">0</span>
+          </button>
+          <button type="button" onclick="setTodayAgendaFilter('cobrados')" id="todayChip-cobrados" class="wa-chip">
+            <span>Cobrados hoy</span><span id="todayChipCount-cobrados" class="wa-chip-count">0</span>
+          </button>
+          <button type="button" onclick="setTodayAgendaFilter('todos')" id="todayChip-todos" class="wa-chip">
+            <span>Todos</span><span id="todayChipCount-todos" class="wa-chip-count">0</span>
+          </button>
+        </div>
+        <div id="todayCollectionList" class="space-y-2.5"></div>
+      </div>
+    </section>
+
+    <!-- ==================== PESTAÑA 2: CLIENTES ==================== -->
+    <section id="tab-clientes" class="hidden space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="relative flex-1">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
+          <input type="text" id="clientSearchInput" oninput="renderClientsList()"
+            placeholder="Buscar por nombre, apellido, DNI o dirección..."
+            class="w-full pl-10 pr-10 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-sm outline-none focus:border-emerald-500 shadow-sm dark:text-slate-100" />
+          <button type="button" id="voiceClientsBtn" onclick="toggleVoiceInput('clientSearchInput', 'voiceClientsBtn', renderClientsList)" aria-label="Buscar por voz" data-tip="Buscar por voz"
+            class="voice-mic-btn route-mini-btn absolute right-1.5 top-1.5 w-8 h-8 rounded-full text-slate-500 dark:text-slate-300 flex items-center justify-center transition">
+            <i data-lucide="mic" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <button type="button" onclick="openClientFormModal(null)"
+          class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-3.5 py-2.5 rounded-xl shadow-sm flex items-center gap-1.5 shrink-0 transition">
+          <i data-lucide="user-plus" class="w-4 h-4"></i>
+          <span>+ Nuevo</span>
+        </button>
+      </div>
+      <div class="wa-chip-row no-scrollbar">
+        <button type="button" onclick="setClientFilter('todos')" id="clientChip-todos" class="wa-chip active">
+          <span>Todos</span><span id="clientChipCount-todos" class="wa-chip-count">0</span>
+        </button>
+        <button type="button" onclick="setClientFilter('conPrestamo')" id="clientChip-conPrestamo" class="wa-chip">
+          <span>Con préstamo</span><span id="clientChipCount-conPrestamo" class="wa-chip-count">0</span>
+        </button>
+        <button type="button" onclick="setClientFilter('mora')" id="clientChip-mora" class="wa-chip wa-chip-danger">
+          <span>En mora</span><span id="clientChipCount-mora" class="wa-chip-count">0</span>
+        </button>
+        <button type="button" onclick="setClientFilter('puntuales')" id="clientChip-puntuales" class="wa-chip">
+          <span>Puntuales</span><span id="clientChipCount-puntuales" class="wa-chip-count">0</span>
+        </button>
+        <button type="button" onclick="setClientFilter('sinPrestamo')" id="clientChip-sinPrestamo" class="wa-chip">
+          <span>Sin préstamo</span><span id="clientChipCount-sinPrestamo" class="wa-chip-count">0</span>
+        </button>
+      </div>
+      <div id="clientsListContainer" class="space-y-3"></div>
+    </section>
+
+    <!-- ==================== PESTAÑA 3: PRÉSTAMOS Y CALENDARIO ==================== -->
+    <section id="tab-prestamos" class="hidden space-y-3.5">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h2 class="font-bold text-base text-slate-800 dark:text-slate-100 flex items-center gap-2">
+            <i data-lucide="wallet-cards" class="w-4 h-4 text-emerald-600 dark:text-emerald-400"></i> Control de Préstamos
+          </h2>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">Plazos de 24 días hábiles sin domingos</p>
+        </div>
+        <button type="button" onclick="openNewLoanModal()"
+          class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2.5 rounded-full shadow-sm flex items-center gap-1.5 shrink-0">
+          <i data-lucide="plus" class="w-4 h-4"></i> Nuevo
+        </button>
+      </div>
+
+      <div class="loans-seg-wrap">
+        <div id="loansSegLens"></div>
+        <button type="button" onclick="switchLoansSubView('listado')" id="loansSubBtn-listado" class="loans-seg-btn text-slate-900 dark:text-white">
+          Listado de Créditos
+        </button>
+        <button type="button" onclick="switchLoansSubView('calendario')" id="loansSubBtn-calendario" class="loans-seg-btn text-slate-500 dark:text-slate-400">
+          Calendario Mensual
+        </button>
+      </div>
+
+      <div id="loansSubView-listado" class="space-y-3">
+        <div class="wa-chip-row no-scrollbar">
+          <button type="button" onclick="setLoansFilter('todos')" id="loanFilter-todos" class="wa-chip active">
+            <span>Todos</span><span id="tabLoansTotalCount" class="wa-chip-count">0</span>
+          </button>
+          <button type="button" onclick="setLoansFilter('activo')" id="loanFilter-activo" class="wa-chip">
+            <span>Activos</span><span id="tabLoansActiveCount" class="wa-chip-count">0</span>
+          </button>
+          <button type="button" onclick="setLoansFilter('pagado')" id="loanFilter-pagado" class="wa-chip">
+            <span>Pagados</span><span id="tabLoansPaidCount" class="wa-chip-count">0</span>
+          </button>
+          <button type="button" onclick="setLoansFilter('refinanciado')" id="loanFilter-refinanciado" class="wa-chip">
+            <span>Refinanc.</span><span id="tabLoansRefinCount" class="wa-chip-count">0</span>
+          </button>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100" id="loansListSectionTitle">Listado de Préstamos</h3>
+          </div>
+          <div id="allLoansListContainer" class="space-y-2.5"></div>
+        </div>
+      </div>
+
+      <div id="loansSubView-calendario" class="hidden bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+        <div class="space-y-2.5">
+          <div class="flex items-start justify-between gap-2">
+            <div class="space-y-0.5">
+              <h3 class="font-extrabold text-[15px] tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
+                <span class="w-7 h-7 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                  <i data-lucide="calendar-days" class="w-4 h-4"></i>
+                </span>
+                <span>Calendario Dinámico de Trabajo</span>
+              </h3>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 pl-9">Domingos excluidos • Toca un día para ver cobros</p>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between bg-slate-900/[0.04] dark:bg-white/[0.05] border border-slate-200/70 dark:border-white/10 rounded-full px-2 py-1">
+            <button type="button" onclick="shiftCalendarMonth(-1)" aria-label="Mes anterior"
+              class="w-8 h-8 rounded-full bg-white/80 dark:bg-white/10 text-slate-700 dark:text-slate-100 font-bold text-xs flex items-center justify-center transition">◀</button>
+            <span id="calendarMonthTitle" class="text-xs font-extrabold tracking-wide text-slate-800 dark:text-slate-100 text-center">Mes</span>
+            <button type="button" onclick="shiftCalendarMonth(1)" aria-label="Mes siguiente"
+              class="w-8 h-8 rounded-full bg-white/80 dark:bg-white/10 text-slate-700 dark:text-slate-100 font-bold text-xs flex items-center justify-center transition">▶</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-slate-400 uppercase">
+          <span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span class="text-rose-400">Dom</span>
+        </div>
+
+        <div id="workCalendarGrid" class="grid grid-cols-7 gap-1.5"></div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[10px] font-bold text-slate-500 dark:text-slate-400 pt-1">
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span> Pagado</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span> Cuota hoy</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span> Atraso</span>
+          <span class="text-indigo-600 dark:text-indigo-400">Toca un día para ver detalle</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PESTAÑA 4: MAPA Y RUTA GPS INTERNA ==================== -->
+    <section id="tab-mapa" class="hidden space-y-3.5">
+      <div id="mapCardContainer" class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+        <div class="relative">
+          <!-- Botón Actualizar Mapa (Solo Administrador — consulta collector_locations en tiempo real) -->
+          <button type="button" id="adminFloatingRefreshMapBtn" onclick="refreshAdminCollectorPins(this)"
+            class="hidden absolute top-3 left-3 z-[25] px-3 py-1.5 rounded-full bg-emerald-600/95 hover:bg-emerald-700 text-white text-[11px] font-extrabold shadow-lg backdrop-blur-md flex items-center gap-1.5 transition active:scale-95">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <span>Actualizar mapa</span>
+          </button>
+
+          <!-- Botón Mi Ubicación GPS dentro del mapa (arriba a la derecha) -->
+          <button type="button" id="mapExpandedGpsBtn" onclick="centerOnMyGPS()" data-tip="Centrar en mi ubicación GPS">
+            <i data-lucide="locate-fixed" class="w-4 h-4"></i>
+          </button>
+
+          <!-- Botón para Ampliar / Retrotraer el mapa (abajo a la derecha) -->
+          <button type="button" id="mapExpandToggleBtn" onclick="toggleMapExpanded()" data-tip="Ampliar o reducir mapa">
+            <i id="mapExpandIcon" data-lucide="maximize-2" class="w-4 h-4"></i>
+          </button>
+
+          <!-- Botón Vista General 2D / Conducción 3D -->
+          <button type="button" id="mapOverviewToggleBtn" onclick="toggleMapOverviewMode()" data-tip="Alternar vista 2D / 3D">
+            <i id="mapOverviewIcon" data-lucide="compass" class="w-4 h-4"></i>
+          </button>
+
+          <!-- Botón Voz Guía (Activar / Silenciar) -->
+          <button type="button" id="mapVoiceToggleBtn" onclick="toggleNavVoice()" data-tip="Activar o silenciar guía por voz">
+            <i id="mapVoiceIcon" data-lucide="volume-2" class="w-4 h-4"></i>
+          </button>
+
+          <!-- Píldora inteligente Centrar (solo aparece al mover el mapa manualmente) -->
+          <button type="button" id="mapRecenterPill" onclick="centerOnMyGPS()" class="hidden animate-fade-in" data-tip="Volver a seguir mi ubicación">
+            <i data-lucide="navigation-2" class="w-3.5 h-3.5 fill-current"></i>
+            <span>Centrar</span>
+          </button>
+
+          <!-- HUD Liquid Glass de navegación paso a paso -->
+          <div id="activeNavHud" class="hidden animate-fade-in">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0 flex-1">
+                <span id="navHudTurnIconWrap" class="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <i id="navHudTurnIcon" data-lucide="arrow-up" class="w-4 h-4"></i>
+                </span>
+                <div class="min-w-0 flex-1">
+                  <p class="text-[11.5px] font-extrabold text-slate-900 dark:text-white truncate leading-tight" id="navHudManeuver">Calculando ruta...</p>
+                  <p class="text-[10px] font-semibold text-slate-600 dark:text-slate-300 truncate leading-tight mt-0.5">
+                    <span id="navHudClientName">1. —</span>
+                    <span id="navHudDistanceEta" class="font-bold text-emerald-700 dark:text-emerald-400"></span>
+                  </p>
+                </div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" id="navHudCollectBtn" onclick="collectFromNavHud()" data-tip="Cobrar cuota ahora"
+                  class="px-2.5 py-1.5 bg-emerald-600 text-white font-bold text-[10px] rounded-full">
+                  Cobrar
+                </button>
+                <button type="button" onclick="stopInternalRoute()" data-tip="Detener navegación"
+                  class="w-7 h-7 rounded-full bg-rose-600 text-white flex items-center justify-center">
+                  <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div id="map"></div>
+        </div>
+      </div>
+
+      <!-- Lista de clientes (queda flotando encima del mapa cuando está ampliado) -->
+      <div id="routeSequenceCard" class="space-y-2">
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100 flex items-center gap-1.5 min-w-0">
+              <i data-lucide="route" class="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0"></i>
+              <span class="truncate">Secuencia de Visita</span>
+            </h3>
+            <button type="button" id="startRouteMainBtn" onclick="toggleInternalRoute(this)"
+              class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-full shadow-sm flex items-center gap-1.5 shrink-0 transition">
+              <i data-lucide="navigation" class="w-3.5 h-3.5"></i>
+              <span>Iniciar ruta</span>
+            </button>
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button type="button" id="routeScopeToggleBtn" onclick="toggleRouteScopeMode()" data-tip="Alternar entre pendientes de hoy y todos los activos"
+              class="route-mini-btn px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/25 shrink-0">
+              Hoy
+            </button>
+            <button type="button" id="routeReorderToggleBtn" onclick="toggleRouteReorderMode()" data-tip="Reordenar manualmente las paradas"
+              class="route-mini-btn px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-slate-200/80 dark:bg-white/15 text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 shrink-0">
+              <i data-lucide="arrow-up-down" class="w-3 h-3"></i>
+              <span id="routeReorderToggleLabel">Ordenar</span>
+            </button>
+            <button type="button" id="routeResetNearestBtn" onclick="optimizeRouteGPS()" data-tip="Restablecer orden por cercanía GPS"
+              class="route-mini-btn px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 inline-flex items-center gap-1 shrink-0">
+              <i data-lucide="navigation" class="w-3 h-3"></i>
+              <span>Por cercanía</span>
+            </button>
+            <button type="button" id="adminRefreshMapBtn" onclick="refreshAdminCollectorPins(this)" data-tip="Actualizar ubicación de cobradores en vivo"
+              class="hidden route-mini-btn px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-emerald-600 text-white shadow-xs inline-flex items-center gap-1 shrink-0">
+              <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+              <span>Actualizar mapa</span>
+            </button>
+            <button type="button" id="btnOfflineMapDownload" onclick="openOfflineMapConfirm()" data-tip="Descargar mapa de esta zona para uso sin internet"
+              class="route-mini-btn px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/25 inline-flex items-center gap-1 shrink-0">
+              <i data-lucide="download-cloud" class="w-3 h-3"></i>
+              <span id="offlineMapBtnLabel">Mapa offline</span>
+            </button>
+            <button type="button" id="toggleSheetListBtn" onclick="toggleExpandedSheetList()"
+              class="hidden route-mini-btn px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-slate-200/80 dark:bg-white/15 text-slate-700 dark:text-slate-200 shrink-0">
+              Ocultar
+            </button>
+            <button type="button" id="restoreSkippedBtn" onclick="restoreSkippedStopsToday()"
+              class="hidden route-mini-btn px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25 shrink-0">
+              Restaurar (<span id="skippedCountBadge">0</span>)
+            </button>
+          </div>
+        </div>
+        <div id="routeSequenceListWrap">
+          <div class="lg-accordion-inner">
+            <div id="routeSequenceList" class="space-y-2"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VISTA COMPLETA: ACTIVIDAD Y CONFIGURACIÓN ==================== -->
+    <section id="tab-nube" class="hidden">
+
+      <div id="activityMainView" class="flex flex-col h-full w-full max-w-2xl mx-auto">
+        <div class="shrink-0 px-4 pb-2 flex items-center justify-between gap-2" style="padding-top: calc(14px + env(safe-area-inset-top));">
+          <h2 class="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Actividad</h2>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="toggleActivitySearch()" title="Buscar en actividad" class="gemini-circle-btn">
+              <i data-lucide="search" class="w-[18px] h-[18px]"></i>
+            </button>
+            <button type="button" onclick="closeActivityView()" title="Cerrar" class="gemini-circle-btn">
+              <i data-lucide="x" class="w-[18px] h-[18px]"></i>
+            </button>
+          </div>
+        </div>
+
+        <div id="activitySearchWrap" class="hidden shrink-0 px-4 pb-2 animate-fade-in">
+          <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5"></i>
+            <input type="text" id="activitySearchInput" oninput="renderMenuActivityHistory()"
+              placeholder="Buscar cliente, monto, Yape, fecha..."
+              class="w-full pl-10 pr-16 py-2 bg-slate-100/90 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 rounded-full text-xs outline-none focus:border-emerald-500 text-slate-800 dark:text-white" />
+            <button type="button" id="voiceActivityBtn" onclick="toggleVoiceInput('activitySearchInput', 'voiceActivityBtn', renderMenuActivityHistory)" aria-label="Buscar por voz"
+              class="voice-mic-btn route-mini-btn absolute right-8 top-1 w-7 h-7 rounded-full text-slate-500 dark:text-slate-300 flex items-center justify-center transition">
+              <i data-lucide="mic" class="w-3.5 h-3.5"></i>
+            </button>
+            <button type="button" onclick="document.getElementById('activitySearchInput').value=''; renderMenuActivityHistory();"
+              class="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs font-bold px-1">✕</button>
+          </div>
+        </div>
+
+        <!-- Mes flotante debajo de "Actividad" (cambia dinámicamente al hacer scroll) -->
+        <div id="activityStickyMonthBar" class="hidden shrink-0">Diciembre 2026</div>
+
+        <div id="activityScrollViewport" class="flex-1 overflow-y-auto px-4 py-2">
+          <div id="menuActivityHistoryContainer" class="space-y-2 text-xs"></div>
+        </div>
+
+        <!-- Subpestañas reubicadas abajo, justo arriba de la barra de Configuración -->
+        <div class="shrink-0 px-4 pt-2 pb-2 border-t border-slate-200/70 dark:border-white/10 bg-white/75 dark:bg-black/75 backdrop-blur-md">
+          <div class="wa-chip-row no-scrollbar">
+            <button type="button" onclick="setMenuHistoryFilter('todo')" id="menuHistFilter-todo" class="wa-chip active">
+              <span>Todo</span><span id="actChipCount-todo" class="wa-chip-count">0</span>
+            </button>
+            <button type="button" onclick="setMenuHistoryFilter('pago')" id="menuHistFilter-pago" class="wa-chip">
+              <span>Pagos</span><span id="actChipCount-pago" class="wa-chip-count">0</span>
+            </button>
+            <button type="button" onclick="setMenuHistoryFilter('prestamo')" id="menuHistFilter-prestamo" class="wa-chip">
+              <span>Préstamos</span><span id="actChipCount-prestamo" class="wa-chip-count">0</span>
+            </button>
+            <button type="button" onclick="setMenuHistoryFilter('papelera')" id="menuHistFilter-papelera" class="wa-chip wa-chip-danger">
+              <span>Papelera</span><span id="actChipCount-papelera" class="wa-chip-count">0</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="shrink-0 px-4 pt-2.5 border-t border-slate-200/60 dark:border-white/10 flex items-center justify-between gap-3 bg-white/85 dark:bg-black/85 backdrop-blur-md"
+          style="padding-bottom: max(14px, env(safe-area-inset-bottom));">
+          <div onclick="openActivitySettings()" class="flex items-center gap-2.5 cursor-pointer min-w-0">
+            <img src="./icon-192.png" alt="Prestafácil" class="w-9 h-9 rounded-xl object-cover shrink-0 shadow-xs" />
+            <div class="min-w-0">
+              <p class="text-sm font-bold text-slate-900 dark:text-white leading-tight truncate">
+                Presta<span class="text-[#a3e635]">fácil</span>
+              </p>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate" id="activityFooterSyncLabel">Sincronización activa</p>
+            </div>
+          </div>
+          <button type="button" onclick="openActivitySettings()" title="Configuración y Ajustes"
+            class="btn-glass-neutral px-3.5 py-2 text-xs font-bold flex items-center gap-1.5 shrink-0 transition">
+            <i data-lucide="settings" class="w-4 h-4 text-slate-600 dark:text-slate-200"></i>
+            <span>Configuración</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="activitySettingsView" class="hidden flex flex-col h-full w-full max-w-2xl mx-auto">
+        <div class="shrink-0 px-4 pb-3 flex items-center justify-between gap-2 border-b border-slate-200/60 dark:border-white/10" style="padding-top: calc(14px + env(safe-area-inset-top));">
+          <div class="flex items-center gap-2.5">
+            <button type="button" onclick="closeActivitySettings()" title="Volver a Actividad" class="gemini-circle-btn">
+              <i data-lucide="arrow-left" class="w-[18px] h-[18px]"></i>
+            </button>
+            <div>
+              <h2 class="text-xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">Configuración</h2>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">Cuenta, apariencia, datos y sistema</p>
+            </div>
+          </div>
+          <button type="button" onclick="closeActivityView()" title="Cerrar" class="gemini-circle-btn">
+            <i data-lucide="x" class="w-[18px] h-[18px]"></i>
+          </button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto px-4 py-4 space-y-4" style="padding-bottom: max(28px, env(safe-area-inset-bottom));">
+
+          <!-- GRUPO 1: APARIENCIA Y FLUIDEZ (LISTA PLANA ESTILO iOS) -->
+          <div class="space-y-1.5">
+            <p class="settings-group-title">Apariencia</p>
+            <div class="settings-ios-group">
+              <div class="settings-ios-row flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <p class="font-semibold text-[13px] text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                    <i data-lucide="sun-moon" class="w-4 h-4 text-amber-500 shrink-0"></i> Tema de pantalla
+                  </p>
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Claro cristal o negro OLED</p>
+                </div>
+                <button type="button" onclick="toggleDarkMode()"
+                  class="settings-row-btn settings-action-pill bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100 shrink-0">
+                  <i id="themeIcon" data-lucide="moon" class="w-3.5 h-3.5 text-amber-500"></i>
+                  <span id="themeLabelText">Oscuro</span>
+                </button>
+              </div>
+
+              <div class="settings-ios-row">
+                <button type="button" onclick="toggleActivitySection('transparencia')" class="settings-row-btn w-full flex items-center justify-between gap-2 text-left rounded-lg">
+                  <div class="min-w-0">
+                    <p class="font-semibold text-[13px] text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                      <i data-lucide="sparkles" class="w-4 h-4 text-sky-500 shrink-0"></i> Transparencia Liquid Glass
+                    </p>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span id="glassTransparencyValue" class="text-xs font-bold text-sky-600 dark:text-sky-400">75%</span>
+                    <i id="actChev-transparencia" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
+                  </div>
+                </button>
+                <div id="actBody-transparencia" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-white/10 space-y-3">
+                  <div class="space-y-1.5">
+                    <input type="range" id="glassTransparencySlider" min="0" max="100" step="1" value="75"
+                      oninput="window.setGlassTransparency(this.value, true)"
+                      onchange="window.setGlassTransparency(this.value, true)"
+                      class="lg-slider" />
+                    <div class="flex justify-between text-[10px] font-semibold text-slate-400">
+                      <span>0% Sólido</span><span>50%</span><span>100% Cristal</span>
+                    </div>
+                  </div>
+                  <div class="grid grid-cols-5 gap-1.5">
+                    <button type="button" onclick="window.setGlassTransparency(0, true)" data-glass-preset="0" class="glass-preset-btn py-1.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">0%</button>
+                    <button type="button" onclick="window.setGlassTransparency(25, true)" data-glass-preset="25" class="glass-preset-btn py-1.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">25%</button>
+                    <button type="button" onclick="window.setGlassTransparency(50, true)" data-glass-preset="50" class="glass-preset-btn py-1.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">50%</button>
+                    <button type="button" onclick="window.setGlassTransparency(75, true)" data-glass-preset="75" class="glass-preset-btn py-1.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">75%</button>
+                    <button type="button" onclick="window.setGlassTransparency(100, true)" data-glass-preset="100" class="glass-preset-btn py-1.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">100%</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-ios-row">
+                <button type="button" onclick="toggleActivitySection('animSpeed')" class="settings-row-btn w-full flex items-center justify-between gap-2 text-left rounded-lg">
+                  <div class="min-w-0">
+                    <p class="font-semibold text-[13px] text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                      <i data-lucide="gauge" class="w-4 h-4 text-indigo-500 shrink-0"></i> Velocidad de Animación
+                    </p>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span id="animSpeedLabel" class="text-xs font-bold text-indigo-600 dark:text-indigo-400">Suave</span>
+                    <i id="actChev-animSpeed" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
+                  </div>
+                </button>
+                <div id="actBody-animSpeed" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-white/10 space-y-2.5">
+                  <input type="range" id="animSpeedSlider" min="1" max="6" step="1" value="3"
+                    oninput="window.setAnimationSpeedLevel(this.value, true)"
+                    onchange="window.setAnimationSpeedLevel(this.value, true)"
+                    class="lg-slider" />
+                  <div class="grid grid-cols-6 text-[9px] font-bold text-slate-400 text-center">
+                    <span>1<br/>Muy lenta</span><span>2<br/>Lenta</span><span>3<br/>Suave</span><span>4<br/>Normal</span><span>5<br/>Rápida</span><span>6<br/>Muy rápida</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- GRUPO 2: ALMACENAMIENTO, VIDEOS Y MENSAJES -->
+          <div class="space-y-1.5">
+            <p class="settings-group-title">Datos y Comunicación</p>
+            <div class="settings-ios-group">
+              <div class="settings-ios-row">
+                <button type="button" onclick="toggleActivitySection('storageUsage')" class="settings-row-btn w-full flex items-center justify-between gap-2 text-left rounded-lg">
+                  <p class="font-semibold text-[13px] text-slate-900 dark:text-slate-100 flex items-center gap-2 min-w-0">
+                    <i data-lucide="pie-chart" class="w-4 h-4 text-emerald-500 shrink-0"></i>
+                    <span class="truncate">Almacenamiento (R2 / Local)</span>
+                  </p>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span id="storageHeaderBadge" class="text-xs font-bold text-emerald-600 dark:text-emerald-400">0 MB</span>
+                    <i id="actChev-storageUsage" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
+                  </div>
+                </button>
+                <div id="actBody-storageUsage" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-white/10 space-y-3.5 text-xs">
+                  <div class="space-y-1.5">
+                    <div class="flex items-center justify-between">
+                      <span class="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-amber-500 inline-block"></span> Nube Cloudflare R2
+                      </span>
+                      <span class="font-extrabold text-slate-900 dark:text-white" id="fbUsageText">0 KB / 500 MB (0%)</span>
+                    </div>
+                    <div class="w-full h-2 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
+                      <div id="fbUsageBar" class="h-full rounded-full bg-emerald-500 transition-all duration-500" style="width: 1%;"></div>
+                    </div>
+                    <div class="flex justify-between text-[10px] text-slate-500 dark:text-slate-400" id="fbBreakdownText">
+                      <span>Expedientes R2: 0 KB • Datos D1: 0 KB</span>
+                      <span id="fbDocsCountText">0 docs</span>
+                    </div>
+                  </div>
+                  <div class="space-y-1.5 pt-2 border-t border-slate-100 dark:border-white/10">
+                    <div class="flex items-center justify-between">
+                      <span class="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-sky-500 inline-block"></span> Memoria Local (IndexedDB + Videos)
+                      </span>
+                      <span class="font-extrabold text-slate-900 dark:text-white" id="localUsageText">Calculando...</span>
+                    </div>
+                    <div class="w-full h-2 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
+                      <div id="localUsageBar" class="h-full rounded-full bg-sky-500 transition-all duration-500" style="width: 1%;"></div>
+                    </div>
+                    <div class="flex justify-between text-[10px] text-slate-500 dark:text-slate-400" id="localBreakdownText">
+                      <span>Base local + fotos + videos</span>
+                      <span id="localQuotaText">Disponible: —</span>
+                    </div>
+                  </div>
+                  <div class="flex justify-end">
+                    <button type="button" onclick="refreshStorageMetrics(true, this)" class="settings-action-pill bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">
+                      <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Actualizar
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-ios-row">
+                <button type="button" onclick="toggleActivitySection('videoManager')" class="settings-row-btn w-full flex items-center justify-between gap-2 text-left rounded-lg">
+                  <div class="min-w-0">
+                    <p class="font-semibold text-[13px] text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                      <i data-lucide="hard-drive" class="w-4 h-4 text-indigo-500 shrink-0"></i> Caché local del dispositivo
+                    </p>
+                    <p class="text-[10.5px] text-slate-500 dark:text-slate-400">Videos y mapas en este celular · Nunca borra la nube</p>
+                  </div>
+                  <i id="actChev-videoManager" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200"></i>
+                </button>
+                <div id="actBody-videoManager" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-white/10 space-y-3">
+                  <div class="rounded-xl bg-emerald-500/10 border border-emerald-500/20 px-3 py-2 text-[11px] text-emerald-700 dark:text-emerald-300 leading-relaxed">
+                    <b>Seguro para tu empresa:</b> Limpiar caché solo libera espacio temporal en este celular. Todos tus clientes, fotos y videos permanecen intactos en la nube (Cloudflare R2).
+                  </div>
+
+                  <div class="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/70 px-3 py-2.5 rounded-xl border border-slate-200/70 dark:border-white/10">
+                    <div class="min-w-0">
+                      <p class="text-xs font-bold text-slate-800 dark:text-slate-100">Mapas offline descargados</p>
+                      <p id="offlineMapCacheCountLabel" class="text-[10.5px] text-slate-500 dark:text-slate-400">Calculando...</p>
+                    </div>
+                    <button type="button" onclick="clearOfflineMapTilesCache()" class="settings-action-pill bg-slate-200/80 dark:bg-white/10 text-slate-800 dark:text-slate-100 shrink-0">
+                      Limpiar mapas
+                    </button>
+                  </div>
+
+                  <div class="flex items-center justify-between gap-2 pt-1">
+                    <label class="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 cursor-pointer">
+                      <input type="checkbox" id="selectAllVideosCheck" onchange="toggleAllVideoSelection(this)" class="w-4 h-4 accent-indigo-600 rounded" /> Videos en caché
+                    </label>
+                    <button type="button" onclick="deleteSelectedVideos()" class="settings-action-pill bg-rose-500/15 text-rose-600 dark:text-rose-300">
+                      Limpiar seleccionados
+                    </button>
+                  </div>
+                  <div id="videoManagerList" class="space-y-2 max-h-60 overflow-y-auto pr-1"></div>
+                </div>
+              </div>
+
+              <div class="settings-ios-row">
+                <button type="button" onclick="toggleActivitySection('waTemplates')" class="settings-row-btn w-full flex items-center justify-between gap-2 text-left rounded-lg">
+                  <p class="font-semibold text-[13px] text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                    <i data-lucide="message-square-text" class="w-4 h-4 text-emerald-500 shrink-0"></i> Mensajes de WhatsApp
+                  </p>
+                  <i id="actChev-waTemplates" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200"></i>
+                </button>
+                <div id="actBody-waTemplates" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-white/10 space-y-3">
+                  <p class="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                    Variables: <b>{nombre}</b>, <b>{cuota}</b>, <b>{saldo}</b>, <b>{atraso}</b>, <b>{cuotas_mora}</b>
+                  </p>
+                  <div class="space-y-1">
+                    <label class="text-[11px] font-bold text-slate-700 dark:text-slate-200">1. Mapa GPS — "Ya llegué"</label>
+                    <textarea id="waTplArrived" rows="2" oninput="saveWaTemplatesFromUI()" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none dark:text-white"></textarea>
+                  </div>
+                  <div class="space-y-1">
+                    <label class="text-[11px] font-bold text-slate-700 dark:text-slate-200">2. Agenda de Hoy — "Mensaje"</label>
+                    <textarea id="waTplToday" rows="2" oninput="saveWaTemplatesFromUI()" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none dark:text-white"></textarea>
+                  </div>
+                  <div class="space-y-1">
+                    <label class="text-[11px] font-bold text-slate-700 dark:text-slate-200">3. Mora — Recordatorio</label>
+                    <textarea id="waTplOverdue" rows="3" oninput="saveWaTemplatesFromUI()" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none dark:text-white"></textarea>
+                  </div>
+                  <div class="flex justify-end">
+                    <button type="button" onclick="resetWaTemplatesDefault()" class="settings-action-pill bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">
+                      <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Restaurar
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="settingsBackupRow" class="settings-ios-row">
+                <button type="button" onclick="toggleActivitySection('backup')" class="settings-row-btn w-full flex items-center justify-between gap-2 text-left rounded-lg">
+                  <p class="font-semibold text-[13px] text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                    <i data-lucide="hard-drive-download" class="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0"></i> Respaldos (.json)
+                  </p>
+                  <i id="actChev-backup" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200"></i>
+                </button>
+                <div id="actBody-backup" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-white/10">
+                  <div class="grid grid-cols-2 gap-2">
+                    <button type="button" onclick="exportBackupJSON()" class="settings-action-block bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">
+                      <i data-lucide="download" class="w-3.5 h-3.5"></i> Descargar (.json)
+                    </button>
+                    <label class="settings-action-block bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100 cursor-pointer">
+                      <i data-lucide="upload" class="w-3.5 h-3.5"></i> Importar Respaldo
+                      <input type="file" accept=".json" class="hidden" onchange="importBackupJSON(this)" />
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- GRUPO 3: SISTEMA Y VERSIÓN -->
+          <div class="space-y-1.5">
+            <p class="settings-group-title">Aplicación</p>
+            <div class="settings-ios-group">
+              <div class="settings-ios-row">
+                <button type="button" onclick="toggleActivitySection('appUpdate')" class="settings-row-btn w-full flex items-center justify-between gap-2 text-left rounded-lg">
+                  <p class="font-semibold text-[13px] text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                    <i data-lucide="download-cloud" class="w-4 h-4 text-sky-500 shrink-0"></i> Versión y Actualizaciones
+                  </p>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.12</span>
+                    <i id="actChev-appUpdate" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
+                  </div>
+                </button>
+                <div id="actBody-appUpdate" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-white/10 space-y-3">
+                  <div class="flex items-center justify-between gap-3 bg-slate-50 dark:bg-white/[0.04] rounded-2xl px-3 py-2.5 border border-slate-200/70 dark:border-white/10">
+                    <div class="min-w-0">
+                      <p class="text-xs font-bold text-slate-900 dark:text-white">Actualización automática</p>
+                      <p class="text-[10.5px] text-slate-500 dark:text-slate-400 leading-snug">Comprueba e instala nuevas versiones al abrir la app.</p>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                      <input type="checkbox" id="toggleAutoAppUpdate" checked onchange="toggleAutoAppUpdate(this.checked)" class="sr-only peer" />
+                      <div class="w-10 h-6 bg-slate-300 dark:bg-slate-700 peer-checked:bg-emerald-500 rounded-full transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-4"></div>
+                    </label>
+                  </div>
+                  <p id="appUpdateStatusText" class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                    Comprueba si hay una versión más reciente disponible en el servidor sin perder tus datos locales.
+                  </p>
+                  <button type="button" id="checkAppUpdateBtn" onclick="checkAppUpdate(this)"
+                    class="settings-action-block w-full bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">
+                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-sky-500"></i>
+                    <span>Buscar actualización</span>
+                  </button>
+                  <button type="button" id="applyAppUpdateBtn" onclick="applyPendingAppUpdate(this)"
+                    class="hidden settings-action-block w-full bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm">
+                    <i data-lucide="download-cloud" class="w-3.5 h-3.5"></i>
+                    <span id="applyAppUpdateLabel">Instalar nueva versión ahora</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="actBody-peligro" class="hidden"></div>
+
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <div id="fabBackdrop" onclick="closeFabMenu()" class="hidden fixed inset-0 z-30 bg-slate-950/35 backdrop-blur-[1px]"></div>
+
+  <div id="fabSpeedDial" class="fixed bottom-20 right-4 z-40 flex flex-col items-end gap-2.5">
+    <div id="fabMenuItems" class="hidden flex flex-col items-end gap-2.5 mb-1">
+      <button type="button" onclick="closeFabMenu(); openEmulateLoanModal()"
+        class="flex items-center gap-2.5 bg-white dark:bg-slate-800 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 pl-3.5 pr-2.5 py-2 rounded-full shadow-lg transition">
+        <span class="text-xs font-bold">Emular Crédito</span>
+        <span class="w-8 h-8 rounded-full bg-sky-600 text-white flex items-center justify-center"><i data-lucide="calculator" class="w-4 h-4"></i></span>
+      </button>
+      <button type="button" onclick="closeFabMenu(); openQuickCollectModal()"
+        class="flex items-center gap-2.5 bg-white dark:bg-slate-800 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 pl-3.5 pr-2.5 py-2 rounded-full shadow-lg transition">
+        <span class="text-xs font-bold">Cobro Rápido</span>
+        <span class="w-8 h-8 rounded-full bg-amber-500 text-white flex items-center justify-center"><i data-lucide="zap" class="w-4 h-4"></i></span>
+      </button>
+      <button type="button" onclick="closeFabMenu(); openClientFormModal(null)"
+        class="flex items-center gap-2.5 bg-white dark:bg-slate-800 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 pl-3.5 pr-2.5 py-2 rounded-full shadow-lg transition">
+        <span class="text-xs font-bold">Nuevo Cliente</span>
+        <span class="w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center"><i data-lucide="user-plus" class="w-4 h-4"></i></span>
+      </button>
+      <button type="button" onclick="closeFabMenu(); openNewLoanModal()"
+        class="flex items-center gap-2.5 bg-white dark:bg-slate-800 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 pl-3.5 pr-2.5 py-2 rounded-full shadow-lg transition">
+        <span class="text-xs font-bold">Nuevo Préstamo</span>
+        <span class="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center"><i data-lucide="wallet-cards" class="w-4 h-4"></i></span>
+      </button>
+    </div>
+
+    <button type="button" id="fabMainBtn" onclick="handleMainFabClick()" title="Acciones Rápidas"
+      class="text-slate-800 dark:text-white">
+      <i id="fabMainIcon" data-lucide="plus" class="w-5 h-5 transition-transform duration-200"></i>
+    </button>
+  </div>
+
+  <!-- DOCK INFERIOR UNIFICADO LIQUID GLASS (4 PESTAÑAS + BUSCADOR INTEGRADO CON PÁLPITO) -->
+  <div id="bottomGlassDock">
+    <nav id="mainGlassNav" class="shadow-lg">
+      <div id="navGlassLens"></div>
+      <div class="grid grid-cols-5">
+        <button type="button" id="nav-inicio" data-tab="inicio" class="nav-btn nav-active-pill flex flex-col items-center py-1 rounded-full text-emerald-600 dark:text-emerald-400 font-bold">
+          <i data-lucide="layout-dashboard" class="w-[17px] h-[17px]"></i>
+          <span class="text-[9px] mt-0.5 leading-none">Inicio</span>
+        </button>
+        <button type="button" id="nav-clientes" data-tab="clientes" class="nav-btn flex flex-col items-center py-1 rounded-full text-slate-500 dark:text-slate-400 font-bold">
+          <i data-lucide="users" class="w-[17px] h-[17px]"></i>
+          <span class="text-[9px] mt-0.5 leading-none">Clientes</span>
+        </button>
+        <button type="button" id="nav-prestamos" data-tab="prestamos" class="nav-btn flex flex-col items-center py-1 rounded-full text-slate-500 dark:text-slate-400 font-bold">
+          <i data-lucide="wallet-cards" class="w-[17px] h-[17px]"></i>
+          <span class="text-[9px] mt-0.5 leading-none">Préstamos</span>
+        </button>
+        <button type="button" id="nav-mapa" data-tab="mapa" class="nav-btn flex flex-col items-center py-1 rounded-full text-slate-500 dark:text-slate-400 font-bold">
+          <i data-lucide="map" class="w-[17px] h-[17px]"></i>
+          <span class="text-[9px] mt-0.5 leading-none">Ruta GPS</span>
+        </button>
+        <button type="button" id="nav-buscar" data-tab="buscar" class="nav-btn flex flex-col items-center py-1 rounded-full text-slate-500 dark:text-slate-400 font-bold">
+          <i data-lucide="search" class="w-[17px] h-[17px]"></i>
+          <span class="text-[9px] mt-0.5 leading-none">Buscar</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- ==================== MODALES FLOTANTES ==================== -->
+  <div id="modalCajaHistory" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalCajaHistory')" class="hidden fixed inset-0 z-[104] bg-slate-900/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white dark:bg-[#121214] w-full max-w-md rounded-t-3xl sm:rounded-3xl h-[84dvh] sm:h-[80vh] max-h-[88vh] flex flex-col p-4 sm:p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-white/10 space-y-3">
+      <div class="flex items-center justify-between border-b border-slate-100 dark:border-white/10 pb-2.5 shrink-0">
+        <div class="min-w-0">
+          <h3 id="cajaModalHeading" class="font-extrabold text-[15px] text-slate-900 dark:text-white flex items-center gap-2 truncate">
+            <i data-lucide="calculator" class="w-4 h-4 text-emerald-500 shrink-0"></i>
+            <span id="cajaModalHeadingText" class="truncate">Cierre de Caja</span>
+          </h3>
+          <p id="cajaModalSubtitle" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Pagos, préstamos nuevos y renovaciones</p>
+        </div>
+        <button type="button" onclick="closeModal('modalCajaHistory')" aria-label="Cerrar" class="modal-close-btn shrink-0"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <!-- Filtros de periodo limpios y holgados (sin apretar textos largos) -->
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar bg-slate-100/85 dark:bg-white/[0.06] p-1 rounded-2xl shrink-0">
+        <button type="button" onclick="setCajaHistoryPeriod('hoy')" id="cajaPeriod-hoy" class="flex-1 min-w-fit whitespace-nowrap px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-bold text-[11px] shadow-2xs transition">Hoy</button>
+        <button type="button" onclick="setCajaHistoryPeriod('ayer')" id="cajaPeriod-ayer" class="flex-1 min-w-fit whitespace-nowrap px-3 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 font-semibold text-[11px] transition">Ayer</button>
+        <button type="button" onclick="setCajaHistoryPeriod('semana')" id="cajaPeriod-semana" class="flex-1 min-w-fit whitespace-nowrap px-3 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 font-semibold text-[11px] transition">Esta semana</button>
+        <button type="button" onclick="setCajaHistoryPeriod('mes')" id="cajaPeriod-mes" class="flex-1 min-w-fit whitespace-nowrap px-3 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 font-semibold text-[11px] transition">Este mes</button>
+      </div>
+
+      <!-- Navegador por semana (visible en Esta semana — Lun a Sáb sin domingos) -->
+      <div id="cajaWeekNavBar" class="hidden flex items-center justify-between gap-2 bg-slate-100/80 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 rounded-full px-2 py-1 shrink-0">
+        <button type="button" onclick="shiftCajaWeek(-1)" aria-label="Semana anterior"
+          class="w-7 h-7 rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-100 text-xs font-bold flex items-center justify-center">◀</button>
+        <span id="cajaWeekRangeLabel" class="text-[11px] font-bold text-slate-800 dark:text-slate-100 truncate">Esta semana</span>
+        <button type="button" id="cajaWeekNextBtn" onclick="shiftCajaWeek(1)" aria-label="Semana siguiente"
+          class="w-7 h-7 rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-100 text-xs font-bold flex items-center justify-center">▶</button>
+      </div>
+
+      <!-- Resumen jerárquico limpio: Total Cobrado + Pagos / Nuevos / Renovaciones + Caja Neta -->
+      <div id="cajaPeriodSummaryBox" class="bg-slate-50 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 rounded-2xl p-3 space-y-2.5 shrink-0">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate" id="cajaPeriodTitle">Cierre de Hoy</p>
+            <p class="text-xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums leading-tight mt-0.5" id="cajaPeriodTotal">S/ 0.00</p>
+          </div>
+          <div class="text-right shrink-0">
+            <p class="text-[10px] font-semibold text-slate-400">Caja neta</p>
+            <p class="text-sm font-black text-slate-900 dark:text-white tabular-nums mt-0.5" id="cajaPeriodNet">S/ 0.00</p>
+          </div>
+        </div>
+        <p class="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 tabular-nums" id="cajaPeriodBreakdown">Ef: S/ 0.00 • Yape: S/ 0.00 • Plin: S/ 0.00</p>
+        <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-200/70 dark:border-white/10 text-center">
+          <div class="bg-white dark:bg-white/[0.04] rounded-xl py-1.5 px-1 border border-slate-200/60 dark:border-white/5">
+            <p class="text-[9.5px] font-semibold text-slate-400">Pagos</p>
+            <p class="text-xs font-black text-emerald-600 dark:text-emerald-400 tabular-nums" id="cajaPeriodPayCount">0</p>
+          </div>
+          <div class="bg-white dark:bg-white/[0.04] rounded-xl py-1.5 px-1 border border-slate-200/60 dark:border-white/5">
+            <p class="text-[9.5px] font-semibold text-slate-400">Nuevos</p>
+            <p class="text-xs font-black text-sky-600 dark:text-sky-400 tabular-nums" id="cajaPeriodNewLoans">0 · S/ 0</p>
+          </div>
+          <div class="bg-white dark:bg-white/[0.04] rounded-xl py-1.5 px-1 border border-slate-200/60 dark:border-white/5">
+            <p class="text-[9.5px] font-semibold text-slate-400">Renovaciones</p>
+            <p class="text-xs font-black text-violet-600 dark:text-violet-400 tabular-nums" id="cajaPeriodRenewals">0 · S/ 0</p>
+          </div>
+        </div>
+        <div id="cajaPeriodInsightsRow" class="hidden"></div>
+        <span id="cajaPeriodDisbursed" class="hidden">S/ 0.00</span>
+      </div>
+
+      <!-- Sub-filtros de movimiento: Todo / Efectivo / Yape / Plin / Préstamos -->
+      <div class="flex items-center gap-1 overflow-x-auto no-scrollbar bg-slate-100/80 dark:bg-white/[0.06] p-1 rounded-2xl text-[10.5px] font-bold shrink-0">
+        <button type="button" onclick="setCajaHistoryMethod('Todos')" id="cajaHistFilter-Todos" class="flex-1 min-w-fit whitespace-nowrap px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs transition">Todo</button>
+        <button type="button" onclick="setCajaHistoryMethod('Efectivo')" id="cajaHistFilter-Efectivo" class="flex-1 min-w-fit whitespace-nowrap px-2.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 transition">Efectivo</button>
+        <button type="button" onclick="setCajaHistoryMethod('Yape')" id="cajaHistFilter-Yape" class="flex-1 min-w-fit whitespace-nowrap px-2.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 transition">Yape</button>
+        <button type="button" onclick="setCajaHistoryMethod('Plin')" id="cajaHistFilter-Plin" class="flex-1 min-w-fit whitespace-nowrap px-2.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 transition">Plin</button>
+        <button type="button" onclick="setCajaHistoryMethod('Prestamos')" id="cajaHistFilter-Prestamos" class="flex-1 min-w-fit whitespace-nowrap px-2.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 transition">Préstamos</button>
+      </div>
+
+      <div id="cajaHistoryList" class="space-y-1.5 overflow-y-auto flex-1 min-h-0 pr-0.5 text-xs"></div>
+
+    </div>
+  </div>
+  <div id="modalLoanStatusDetail" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalLoanStatusDetail')" class="hidden fixed inset-0 z-[108] bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[82vh] flex flex-col p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
+      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-3 shrink-0">
+        <div>
+          <h3 class="font-bold text-base text-slate-800 dark:text-slate-100" id="loanStatusModalTitle">Préstamos</h3>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400" id="loanStatusModalSubtitle">0 registros</p>
+        </div>
+        <button type="button" onclick="closeModal('modalLoanStatusDetail')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div id="loanStatusModalBody" class="space-y-2 overflow-y-auto flex-1 pr-0.5 text-xs"></div>
+    </div>
+  </div>
+
+  <div id="modalQuotaAction" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalQuotaAction')" class="hidden fixed inset-0 z-[112] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
+      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
+        <div>
+          <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100" id="quotaActionTitle">Cuota #1 / 24</h3>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400" id="quotaActionDate">Fecha</p>
+        </div>
+        <button type="button" onclick="closeModal('modalQuotaAction')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div id="quotaActionBody" class="space-y-2.5 text-xs"></div>
+    </div>
+  </div>
+
+  <div id="modalKpiDetail" role="dialog" aria-modal="true" onclick="if(event.target===this) closeKpiDetail()" class="hidden fixed inset-0 z-[102] bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[82vh] flex flex-col p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
+      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-3 shrink-0">
+        <h3 class="font-bold text-base text-slate-800 dark:text-slate-100" id="kpiDrawerTitle">Detalle</h3>
+        <button type="button" onclick="closeKpiDetail()" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div id="kpiDrawerBody" class="space-y-2 overflow-y-auto flex-1 pr-0.5"></div>
+    </div>
+  </div>
+
+  <div id="modalSyncHistory" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalSyncHistory')" class="hidden fixed inset-0 z-[104] bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[80vh] flex flex-col p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
+      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-3 shrink-0">
+        <div>
+          <h3 class="font-bold text-base text-slate-800 dark:text-slate-100 flex items-center gap-2">
+            <i data-lucide="refresh-cw" class="w-4 h-4 text-emerald-500"></i> Estado de Sincronización
+          </h3>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400" id="syncLastTimeLabel">Última actualización: —</p>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="forceSyncNow(this)" id="forceSyncBtn"
+            class="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 shadow-xs transition">
+            <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
+            <span>Forzar Sincronización</span>
+          </button>
+          <button type="button" onclick="closeModal('modalSyncHistory')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+      </div>
+      <div id="syncStatusSummaryBox" class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs mb-3 shrink-0"></div>
+      <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2 shrink-0">Historial Reciente</p>
+      <div id="syncHistoryList" class="space-y-1.5 overflow-y-auto flex-1 text-xs"></div>
+    </div>
+  </div>
+
+  <div id="modalQuickCollect" role="dialog" aria-modal="true" onclick="if(event.target===this || event.target===this.firstElementChild) closeModal('modalQuickCollect')" class="hidden fixed inset-0 z-[108] flex flex-col">
+    <div class="flex flex-col h-full w-full">
+      <!-- Cabecera fija superior -->
+      <div class="shrink-0 px-4 pb-2 flex items-center justify-between gap-2" style="padding-top: calc(14px + env(safe-area-inset-top));">
+        <h3 class="font-extrabold text-lg text-slate-900 dark:text-white flex items-center gap-2">
+          <i data-lucide="zap" class="w-5 h-5 text-amber-500"></i> Cobro Rápido
+        </h3>
+        <span id="quickCollectCountBadge" class="text-[11px] font-bold text-slate-500 dark:text-slate-400">0 clientes</span>
+      </div>
+
+      <!-- Lista desplazable de arriba hacia abajo -->
+      <div class="flex-1 overflow-y-auto px-4 pb-2">
+        <div id="quickCollectList" class="space-y-2"></div>
+      </div>
+
+      <!-- Barra Liquid Glass fija justo arriba del teclado -->
+      <div class="lg-kb-bar-dock shrink-0 px-3.5 flex items-center gap-2">
+        <div class="lg-search-bar-pill flex-1 min-w-0">
+          <i data-lucide="search" class="w-4 h-4 text-slate-500 dark:text-slate-300 shrink-0"></i>
+          <input type="search" id="quickCollectSearch" enterkeyhint="search" autocomplete="off"
+            oninput="renderQuickCollectList()"
+            onkeydown="if(event.key==='Enter'){ this.blur(); }"
+            placeholder="Buscar cliente o DNI para cobrar..."
+            class="flex-1 min-w-0 text-sm outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500" />
+          <button type="button" id="quickCollectClearBtn" onclick="clearQuickCollectSearch()" aria-label="Limpiar texto"
+            class="hidden w-6 h-6 rounded-full bg-slate-300/70 dark:bg-white/20 text-slate-700 dark:text-white flex items-center justify-center shrink-0">
+            <i data-lucide="x" class="w-3 h-3"></i>
+          </button>
+          <button type="button" id="voiceQuickCollectBtn" onclick="toggleVoiceInput('quickCollectSearch', 'voiceQuickCollectBtn', renderQuickCollectList)" aria-label="Buscar por voz" data-tip="Buscar por voz"
+            class="voice-mic-btn w-8 h-8 rounded-full text-slate-600 dark:text-slate-200 flex items-center justify-center shrink-0 transition">
+            <i data-lucide="mic" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <button type="button" onclick="closeModal('modalQuickCollect')" aria-label="Cerrar Cobro Rápido"
+          class="gemini-circle-btn shrink-0" style="width:46px !important; height:46px !important;">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modalUniversalSearch" role="dialog" aria-modal="true" onclick="if(event.target===this || event.target===this.firstElementChild) closeModal('modalUniversalSearch')" class="hidden fixed inset-0 z-[102] flex flex-col">
+    <div class="flex flex-col h-full w-full">
+      <!-- Resultados desplazables de arriba hacia abajo -->
+      <div class="flex-1 overflow-y-auto px-4 space-y-3" style="padding-top: calc(16px + env(safe-area-inset-top)); padding-bottom: 14px;">
+        <div id="universalSearchHistoryBar" class="hidden space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-slate-800 dark:text-slate-100">Recientes</span>
+            <button type="button" onclick="confirmClearSearchHistory()"
+              class="btn-glass-neutral px-2.5 py-1 text-[10.5px] font-bold flex items-center gap-1">
+              <i data-lucide="trash-2" class="w-3 h-3"></i> Borrar historial
+            </button>
+          </div>
+          <div id="universalSearchHistoryChips" class="wa-chip-row no-scrollbar"></div>
+        </div>
+        <div id="universalSearchResults" class="space-y-2 text-xs"></div>
+      </div>
+
+      <!-- Barra de búsqueda Liquid Glass fija justo arriba del teclado -->
+      <div class="lg-kb-bar-dock shrink-0 px-3.5 flex items-center gap-2">
+        <div class="lg-search-bar-pill flex-1 min-w-0">
+          <i data-lucide="search" class="w-4 h-4 text-slate-500 dark:text-slate-300 shrink-0"></i>
+          <input type="search" id="universalSearchInput" enterkeyhint="search" autocomplete="off"
+            oninput="renderUniversalSearchResults()"
+            onkeydown="if(event.key==='Enter'){ saveSearchHistoryTerm(this.value); this.blur(); }"
+            placeholder="Buscar cliente, DNI, monto, Yape..."
+            class="flex-1 min-w-0 text-sm outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500" />
+          <button type="button" id="univSearchClearBtn" onclick="clearUniversalSearchInput()" aria-label="Limpiar texto"
+            class="hidden w-6 h-6 rounded-full bg-slate-300/70 dark:bg-white/20 text-slate-700 dark:text-white flex items-center justify-center shrink-0">
+            <i data-lucide="x" class="w-3 h-3"></i>
+          </button>
+          <button type="button" id="voiceSearchBtn" onclick="toggleVoiceSearch()" aria-label="Búsqueda por voz" data-tip="Buscar por voz"
+            class="voice-mic-btn w-8 h-8 rounded-full text-slate-600 dark:text-slate-200 flex items-center justify-center shrink-0 transition">
+            <i data-lucide="mic" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <button type="button" onclick="closeModal('modalUniversalSearch')" aria-label="Cerrar buscador"
+          class="gemini-circle-btn shrink-0" style="width:46px !important; height:46px !important;">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modalClientNote" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalClientNote')" class="hidden fixed inset-0 z-[112] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
+      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
+        <div>
+          <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100">Agregar Nota al Cliente</h3>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400" id="clientNoteSubtitle">Cliente</p>
+        </div>
+        <button type="button" onclick="closeModal('modalClientNote')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <form onsubmit="saveClientNote(event)" class="space-y-3">
+        <div>
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Nota / Observación *</label>
+          <textarea id="clientNoteInput" rows="3" required placeholder="Ej. Paga en las tardes, negocio abierto lunes a sábado..."
+            class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none focus:border-amber-500 dark:text-white"></textarea>
+        </div>
+        <button type="submit" id="saveClientNoteSubmitBtn" class="w-full bg-amber-500 hover:bg-amber-600 text-white font-bold py-2.5 rounded-xl text-xs shadow flex items-center justify-center gap-2">
+          Guardar Nota
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div id="modalCropPhoto" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalCropPhoto')" class="hidden fixed inset-0 z-[116] bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
+      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
+        <div>
+          <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100">Recortar Foto</h3>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">Ajusta el zoom y encuadre dentro del marco</p>
+        </div>
+        <button type="button" onclick="closeModal('modalCropPhoto')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <div class="relative w-full h-60 rounded-2xl overflow-hidden bg-slate-950 border border-slate-700 flex items-center justify-center">
+        <canvas id="cropCanvas" width="280" height="220" class="max-w-full max-h-full"></canvas>
+      </div>
+
+      <div class="space-y-2 text-xs">
+        <div>
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex justify-between">
+            <span>Zoom</span><span id="cropZoomVal">1.0x</span>
+          </label>
+          <input type="range" id="cropZoomRange" min="1" max="3" step="0.05" value="1" oninput="renderCropPreview()" class="w-full accent-emerald-600" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-[10px] font-bold text-slate-500">Mover Horizontal</label>
+            <input type="range" id="cropPanX" min="-100" max="100" step="2" value="0" oninput="renderCropPreview()" class="w-full accent-indigo-600" />
+          </div>
+          <div>
+            <label class="text-[10px] font-bold text-slate-500">Mover Vertical</label>
+            <input type="range" id="cropPanY" min="-100" max="100" step="2" value="0" oninput="renderCropPreview()" class="w-full accent-indigo-600" />
+          </div>
+        </div>
+      </div>
+
+      <div class="flex gap-2 pt-1">
+        <button type="button" onclick="applyPhotoCrop()" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs shadow">
+          Guardar Recorte ✓
+        </button>
+        <button type="button" onclick="closeModal('modalCropPhoto')" class="px-4 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl">
+          Cancelar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modalCalendarDayDetail" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalCalendarDayDetail')" class="hidden fixed inset-0 z-[108] bg-slate-900/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[84vh] flex flex-col p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
+      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-2.5 shrink-0 gap-2">
+        <div class="min-w-0">
+          <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100 truncate" id="calDetailDateTitle">Día</h3>
+          <p class="text-[11px] font-bold text-indigo-600 dark:text-indigo-400" id="calDetailSummary">0 cuotas</p>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" onclick="openCalendarDayHistoryModal()"
+            class="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1">
+            <i data-lucide="history" class="w-3.5 h-3.5"></i> Historial
+          </button>
+          <button type="button" onclick="closeModal('modalCalendarDayDetail')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+      </div>
+      <div id="calDetailStatusBanner" class="mb-2.5 shrink-0"></div>
+      <div id="calDetailItems" class="space-y-2 overflow-y-auto flex-1 text-xs"></div>
+    </div>
+  </div>
+
+  <div id="modalCalendarDayHistory" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalCalendarDayHistory')" class="hidden fixed inset-0 z-[112] bg-slate-900/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[82vh] flex flex-col p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
+      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-3 shrink-0">
+        <div>
+          <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100">Historial de Pagos Anteriores</h3>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">Cobros registrados y antecedentes de atraso</p>
+        </div>
+        <button type="button" onclick="closeModal('modalCalendarDayHistory')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div id="calDayHistoryBody" class="space-y-2 overflow-y-auto flex-1 text-xs"></div>
+    </div>
+  </div>
+
+  <div id="modalConfirmAction" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalConfirmAction')" class="hidden fixed inset-0 z-[125] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-xs rounded-3xl p-5 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800 text-center">
+      <div class="w-11 h-11 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
+        <i data-lucide="alert-circle" class="w-6 h-6"></i>
+      </div>
+      <p id="confirmActionMessage" class="text-xs font-semibold text-slate-700 dark:text-slate-200 leading-relaxed">¿Confirmar acción?</p>
+      <div class="flex gap-2">
+        <button type="button" onclick="closeModal('modalConfirmAction')" class="flex-1 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl">
+          Cancelar
+        </button>
+        <button type="button" id="confirmActionYesBtn" class="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5">
+          Sí, confirmar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL FICHA DE CLIENTE (DIVIDIDO EN NOMBRES Y APELLIDOS) -->
+  <div id="modalClientForm" role="dialog" aria-modal="true" onclick="if(event.target===this) requestCloseClientForm()" class="hidden fixed inset-0 z-[106] bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-lg rounded-3xl flex flex-col overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800">
+      <div class="shrink-0 px-5 pt-4 pb-3 flex items-center justify-between border-b border-slate-200/60 dark:border-white/10">
+        <h3 class="font-bold text-base text-slate-800 dark:text-slate-100" id="clientFormTitle">Registrar Nuevo Cliente</h3>
+        <button type="button" onclick="requestCloseClientForm()" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto px-5 py-4">
+      <form id="clientEditFormEl" onsubmit="saveClientForm(event)" oninput="markClientFormDirty()" class="space-y-3">
+        <input type="hidden" id="editingClientId" value="" />
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">DNI (8 dígitos) *</label>
+            <input type="text" id="cliDni" required maxlength="12" placeholder="45891234" oninput="scheduleClientDuplicateCheck()"
+              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:border-emerald-500 dark:text-white" />
+          </div>
+          <div>
+            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Celular / WhatsApp *</label>
+            <input type="tel" id="cliPhone" required placeholder="987654321" oninput="scheduleClientDuplicateCheck()"
+              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:border-emerald-500 dark:text-white" />
+          </div>
+        </div>
+        <div id="cliDupCheckBanner" class="hidden rounded-2xl px-3 py-2 text-[11px] font-bold leading-snug border"></div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Nombres *</label>
+            <input type="text" id="cliFirstName" required placeholder="Ej. María Elena"
+              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:border-emerald-500 dark:text-white" />
+          </div>
+          <div>
+            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Apellidos *</label>
+            <input type="text" id="cliLastName" required placeholder="Ej. Quispe Ramos"
+              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:border-emerald-500 dark:text-white" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div class="sm:col-span-2">
+            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Dirección o Referencia de Negocio *</label>
+            <input type="text" id="cliAddress" required placeholder="Av. Giráldez 450 - Puesto 12"
+              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:border-emerald-500 dark:text-white" />
+          </div>
+          <div>
+            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Ubicación GPS</label>
+            <button type="button" onclick="captureClientGPS(this)"
+              class="w-full mt-1 px-3 py-2 bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-xs rounded-xl border border-indigo-200 dark:border-indigo-800 flex items-center justify-center gap-1">
+              <i data-lucide="crosshair" class="w-3.5 h-3.5"></i> <span id="gpsCaptureLabel">Capturar GPS</span>
+            </button>
+          </div>
+        </div>
+        <input type="hidden" id="cliLat" value="-12.0651" />
+        <input type="hidden" id="cliLng" value="-75.2049" />
+
+        <div class="pt-1 rounded-2xl border border-slate-200/80 dark:border-white/10 p-3 bg-slate-50/70 dark:bg-white/[0.04]">
+          <button type="button" onclick="const b=document.getElementById('cliPhotosCollapse'); const c=document.getElementById('cliPhotosChev'); const hid=b.classList.toggle('hidden'); if(c) c.style.transform=hid?'rotate(0deg)':'rotate(180deg)';" class="w-full flex items-center justify-between text-left">
+            <span class="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+              <i data-lucide="camera" class="w-3.5 h-3.5 text-emerald-500"></i> Expediente Visual (6 Fotos + Video — opcional)
+            </span>
+            <i id="cliPhotosChev" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
+          </button>
+          <div id="cliPhotosCollapse" class="hidden mt-3 pt-2.5 border-t border-slate-200/60 dark:border-white/10">
+          <div class="grid grid-cols-2 gap-2.5">
+            <label class="border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
+              <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200 block">1. Foto del Cliente</span>
+              <span id="status-photoProfile" class="text-[10px] text-slate-400">Subir / Cámara</span>
+              <input type="file" accept="image/*" class="hidden" onchange="handlePhotoUpload(this, 'photoProfile')" />
+            </label>
+            <label class="border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
+              <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200 block">2. DNI Cara Principal</span>
+              <span id="status-photoDniFront" class="text-[10px] text-slate-400">Subir / Cámara</span>
+              <input type="file" accept="image/*" class="hidden" onchange="handlePhotoUpload(this, 'photoDniFront')" />
+            </label>
+            <label class="border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
+              <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200 block">3. DNI Reverso</span>
+              <span id="status-photoDniBack" class="text-[10px] text-slate-400">Subir / Cámara</span>
+              <input type="file" accept="image/*" class="hidden" onchange="handlePhotoUpload(this, 'photoDniBack')" />
+            </label>
+            <label class="border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
+              <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200 block">4. Recibo de Luz</span>
+              <span id="status-photoUtility" class="text-[10px] text-slate-400">Subir / Cámara</span>
+              <input type="file" accept="image/*" class="hidden" onchange="handlePhotoUpload(this, 'photoUtility')" />
+            </label>
+            <label class="border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
+              <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200 block">5. Negocio / Casa (Fuera)</span>
+              <span id="status-photoExterior" class="text-[10px] text-slate-400">Subir / Cámara</span>
+              <input type="file" accept="image/*" class="hidden" onchange="handlePhotoUpload(this, 'photoExterior')" />
+            </label>
+            <label class="border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
+              <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200 block">6. Negocio / Casa (Interior)</span>
+              <span id="status-photoInterior" class="text-[10px] text-slate-400">Subir / Cámara</span>
+              <input type="file" accept="image/*" class="hidden" onchange="handlePhotoUpload(this, 'photoInterior')" />
+            </label>
+          </div>
+
+          <div class="mt-3">
+            <label class="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">Video de Confirmación (Solo se guarda en este celular)</label>
+            <label class="border border-dashed border-indigo-300 dark:border-indigo-700 rounded-xl p-2.5 text-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 block">
+              <span class="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 block">🎬 Video de Confirmación</span>
+              <span id="status-confirmationVideo" class="text-[10px] text-slate-400">Seleccionar video o grabar</span>
+              <input type="file" accept="video/*" class="hidden" onchange="handleVideoUpload(this, 'status-confirmationVideo')" />
+            </label>
+          </div>
+          </div>
+        </div>
+
+        <button type="submit" id="clientFormSubmitBtn" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm shadow mt-2 flex items-center justify-center gap-2">
+          Guardar Cliente
+        </button>
+      </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL EMULAR CRÉDITO (CABECERA FIJA + BUSCADOR DE CLIENTES EN AMBOS MODOS) -->
+  <div id="modalEmulateLoan" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalEmulateLoan')" class="hidden fixed inset-0 z-[108] bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-3xl flex flex-col overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800">
+      <!-- Cabecera estática (no se oculta al abrir teclado o hacer scroll) -->
+      <div class="shrink-0 px-5 pt-4 pb-3 border-b border-slate-200/60 dark:border-white/10 space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="font-bold text-base text-slate-800 dark:text-slate-100 flex items-center gap-2">
+              <i data-lucide="calculator" class="w-4 h-4 text-sky-500"></i> Emular Crédito
+            </h3>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">Simula cuotas sin afectar tu cartera</p>
+          </div>
+          <button type="button" onclick="closeModal('modalEmulateLoan')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+
+        <div class="emu-seg-wrap">
+          <div id="emuSegLens"></div>
+          <button type="button" onclick="setEmulateMode('nuevo')" id="emuTabBtn-nuevo" class="emu-seg-btn active">Nuevo Crédito</button>
+          <button type="button" onclick="setEmulateMode('refinanciar')" id="emuTabBtn-refinanciar" class="emu-seg-btn">Refinanciar</button>
+        </div>
+      </div>
+
+      <!-- Cuerpo desplazable -->
+      <div class="flex-1 overflow-y-auto px-5 py-3.5 space-y-3">
+        <!-- MODO 1: NUEVO CRÉDITO -->
+        <div id="emuPanel-nuevo" class="space-y-3 animate-fade-in">
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Capital (S/)</label>
+              <input type="number" id="emuPrincipal" min="50" step="10" value="500" oninput="updateEmulateNewPreview()"
+                class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
+            </div>
+            <div>
+              <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Interés (%)</label>
+              <input type="number" id="emuInterest" min="0" max="100" value="20" oninput="updateEmulateNewPreview()"
+                class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
+            </div>
+          </div>
+
+          <div>
+            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Fecha de Inicio</label>
+            <input type="date" id="emuStartDate" onchange="updateEmulateNewPreview()"
+              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none dark:text-white" />
+          </div>
+
+          <div class="bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/70 rounded-2xl p-3.5 space-y-1.5">
+            <div class="flex justify-between text-xs">
+              <span class="text-emerald-800 dark:text-emerald-300">Total a Pagar (24 cuotas):</span>
+              <span class="font-black text-emerald-950 dark:text-emerald-100" id="emuNewTotal">S/ 600.00</span>
+            </div>
+            <div class="flex justify-between text-xs">
+              <span class="text-emerald-800 dark:text-emerald-300">Cuota Diaria (Lun–Sáb):</span>
+              <span class="font-black text-emerald-700 dark:text-emerald-400 text-sm" id="emuNewDaily">S/ 25.00</span>
+            </div>
+            <div class="flex justify-between text-[11px] pt-1 border-t border-emerald-200/70 dark:border-emerald-800/70">
+              <span class="text-emerald-700 dark:text-emerald-400">Finalización (sin domingos):</span>
+              <span class="font-bold text-emerald-900 dark:text-emerald-200" id="emuNewEndDate">—</span>
+            </div>
+          </div>
+
+          <!-- Bloque desplegable: Buscar cliente registrado O registrar prospecto nuevo -->
+          <div class="rounded-2xl border border-slate-200/80 dark:border-white/10 p-3 bg-slate-50/70 dark:bg-white/[0.04]">
+            <button type="button" onclick="toggleEmulateProspectFields()" class="w-full flex items-center justify-between text-left">
+              <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                <i data-lucide="user-search" class="w-3.5 h-3.5 text-indigo-500"></i> Cliente registrado o nuevo prospecto (opcional)
+              </span>
+              <i id="emuProspectChev" data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 transition-transform duration-300"></i>
+            </button>
+            <div id="emuProspectAcc" class="lg-accordion">
+              <div class="lg-accordion-inner">
+                <div class="pt-2.5 space-y-2.5">
+                  <!-- Buscador de clientes registrados -->
+                  <div class="space-y-1.5">
+                    <div class="relative">
+                      <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5"></i>
+                      <input type="text" id="emuExistingClientSearch" oninput="renderEmulateExistingClientResults()"
+                        placeholder="Buscar cliente registrado por nombre o DNI..."
+                        class="w-full pl-8 pr-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full text-xs outline-none focus:border-emerald-500 dark:text-white" />
+                    </div>
+                    <div id="emuSelectedExistingChip" class="hidden flex items-center justify-between gap-2 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-bold text-emerald-800 dark:text-emerald-200">
+                      <span id="emuSelectedExistingName" class="truncate">Cliente seleccionado</span>
+                      <button type="button" onclick="clearEmulateSelectedExistingClient()" class="text-rose-500 font-black px-1">✕</button>
+                    </div>
+                    <div id="emuExistingClientDropdown" class="hidden emu-search-dropdown p-1.5 space-y-1"></div>
+                  </div>
+
+                  <!-- Campos para prospecto nuevo (se ocultan si se eligió un cliente registrado) -->
+                  <div id="emuNewProspectFieldsWrap" class="space-y-2 pt-1 border-t border-slate-200/60 dark:border-white/10">
+                    <p class="text-[10px] font-semibold text-slate-400">O ingresa datos de un cliente nuevo:</p>
+                    <div class="grid grid-cols-2 gap-2">
+                      <input type="text" id="emuProsFirstName" oninput="updateEmulateNewPreview()" placeholder="Nombres"
+                        class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none dark:text-white" />
+                      <input type="text" id="emuProsLastName" oninput="updateEmulateNewPreview()" placeholder="Apellidos"
+                        class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none dark:text-white" />
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                      <input type="tel" id="emuProsPhone" oninput="updateEmulateNewPreview()" placeholder="Celular / WhatsApp"
+                        class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none dark:text-white" />
+                      <input type="text" id="emuProsDni" maxlength="12" placeholder="DNI (opcional)"
+                        class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none dark:text-white" />
+                    </div>
+                    <input type="text" id="emuProsAddress" placeholder="Dirección o negocio (opcional)"
+                      class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none dark:text-white" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <button type="button" onclick="sendEmulateNewWhatsApp()"
+              class="btn-glass-neutral py-2.5 px-3 text-xs font-bold flex items-center justify-center gap-1.5">
+              <i data-lucide="send" class="w-3.5 h-3.5 text-emerald-500"></i> Enviar WA
+            </button>
+            <button type="button" id="emuNewActionBtn" onclick="applyEmulateNewAction(this)"
+              class="bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 px-3 text-xs font-bold rounded-full shadow-sm flex items-center justify-center gap-1.5">
+              <i data-lucide="check" class="w-3.5 h-3.5"></i> <span id="emuNewActionLabel">Usar en Préstamo</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- MODO 2: REFINANCIAR CLIENTE ACTUAL (CON BUSCADOR VISUAL) -->
+        <div id="emuPanel-refinanciar" class="hidden space-y-3 animate-fade-in">
+          <div class="space-y-1.5">
+            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Buscar Cliente con Préstamo Activo</label>
+            <div class="relative">
+              <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5"></i>
+              <input type="text" id="emuRefSearchInput" oninput="renderEmulateRefLoanList()" onfocus="renderEmulateRefLoanList(true)"
+                placeholder="Escribe nombre, apellido o DNI..."
+                class="w-full pl-8 pr-8 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full text-xs outline-none focus:border-emerald-500 dark:text-white" />
+              <button type="button" id="emuRefClearSearchBtn" onclick="clearEmulateRefSearch()" class="hidden absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs font-bold">✕</button>
+            </div>
+            <input type="hidden" id="emuRefLoanSelect" value="" />
+            <div id="emuRefSelectedPill" class="hidden flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-indigo-500/12 border border-indigo-500/25 text-xs">
+              <div class="min-w-0">
+                <p id="emuRefSelectedName" class="font-extrabold text-slate-800 dark:text-white truncate">—</p>
+                <p id="emuRefSelectedMeta" class="text-[10px] text-slate-500 dark:text-slate-300 truncate">—</p>
+              </div>
+              <span class="text-[10px] font-bold text-indigo-600 dark:text-indigo-300 shrink-0">Elegido ✓</span>
+            </div>
+            <div id="emuRefLoanDropdown" class="emu-search-dropdown p-1.5 space-y-1"></div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Capital Extra (S/)</label>
+              <input type="number" id="emuRefExtra" min="0" step="10" value="0" oninput="updateEmulateRefPreview()"
+                class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
+            </div>
+            <div>
+              <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Nuevo Interés (%)</label>
+              <input type="number" id="emuRefInterest" min="0" max="100" value="20" oninput="updateEmulateRefPreview()"
+                class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
+            </div>
+          </div>
+
+          <div class="bg-slate-900 dark:bg-slate-950 text-white p-3.5 rounded-2xl space-y-1 text-xs border border-slate-800">
+            <div class="flex justify-between">
+              <span class="text-slate-400">Saldo pendiente actual:</span>
+              <span class="font-bold text-rose-400" id="emuRefPending">S/ 0.00</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-400">Nuevo Capital Base:</span>
+              <span class="font-bold" id="emuRefBase">S/ 0.00</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-400">Nuevo Total (24d):</span>
+              <span class="font-black text-emerald-400" id="emuRefTotal">S/ 0.00</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-400">Nueva Cuota Diaria:</span>
+              <span class="font-black text-amber-300 text-sm" id="emuRefDaily">S/ 0.00</span>
+            </div>
+            <div class="flex justify-between text-[11px] pt-1 border-t border-slate-800">
+              <span class="text-slate-400">Nueva Finalización (sin dom.):</span>
+              <span class="font-bold text-white" id="emuRefEndDate">—</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <button type="button" onclick="sendEmulateRefWhatsApp()"
+              class="btn-glass-neutral py-2.5 px-3 text-xs font-bold flex items-center justify-center gap-1.5">
+              <i data-lucide="send" class="w-3.5 h-3.5 text-emerald-500"></i> Enviar WA
+            </button>
+            <button type="button" onclick="applyEmulateRefAction()"
+              class="bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 px-3 text-xs font-bold rounded-full shadow-sm flex items-center justify-center gap-1.5">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Aplicar Refinanc.
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="modalNewLoan" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalNewLoan')" class="hidden fixed inset-0 z-[108] bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-3xl flex flex-col overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800">
+      <div class="shrink-0 px-5 pt-4 pb-3 flex items-center justify-between border-b border-slate-200/60 dark:border-white/10">
+        <h3 class="font-bold text-base text-slate-800 dark:text-slate-100">Otorgar Préstamo (24 Días)</h3>
+        <button type="button" onclick="closeModal('modalNewLoan')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto px-5 py-4">
+      <form onsubmit="saveNewLoan(event)" class="space-y-3">
+        <div>
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Seleccionar Cliente *</label>
+          <select id="loanClientSelect" required class="w-full mt-1 px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none dark:text-white"></select>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Capital Prestado (S/) *</label>
+            <input type="number" id="loanPrincipal" required min="50" step="10" value="500" oninput="updateLoanPreview()"
+              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
+          </div>
+          <div>
+            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Interés (%) *</label>
+            <input type="number" id="loanInterest" required min="0" max="100" value="20" oninput="updateLoanPreview()"
+              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
+          </div>
+        </div>
+
+        <div>
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Fecha de Inicio (Desembolso)</label>
+          <input type="date" id="loanStartDate" required onchange="updateLoanPreview()"
+            class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none dark:text-white" />
+        </div>
+
+        <div class="bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded-2xl p-3.5 space-y-1.5">
+          <div class="flex justify-between text-xs">
+            <span class="text-emerald-800 dark:text-emerald-300">Total a Pagar (24 cuotas):</span>
+            <span class="font-black text-emerald-950 dark:text-emerald-100" id="prevTotalPay">S/ 600.00</span>
+          </div>
+          <div class="flex justify-between text-xs">
+            <span class="text-emerald-800 dark:text-emerald-300">Cuota Diaria (Lun–Sáb):</span>
+            <span class="font-black text-emerald-700 dark:text-emerald-400 text-sm" id="prevDailyQuota">S/ 25.00</span>
+          </div>
+          <div class="flex justify-between text-[11px] pt-1 border-t border-emerald-200/70 dark:border-emerald-800/70">
+            <span class="text-emerald-700 dark:text-emerald-400">Fecha Finalización (sin domingos):</span>
+            <span class="font-bold text-emerald-900 dark:text-emerald-200" id="prevEndDate">—</span>
+          </div>
+        </div>
+
+        <div>
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">Video de Confirmación (Opcional — solo en este celular)</label>
+          <label class="border border-dashed border-indigo-300 dark:border-indigo-700 rounded-xl p-2 text-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 block">
+            <span class="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 block">🎬 Grabar o adjuntar video</span>
+            <span id="status-loanConfirmationVideo" class="text-[10px] text-slate-400">No se sube a la nube</span>
+            <input type="file" accept="video/*" class="hidden" onchange="handleVideoUpload(this, 'status-loanConfirmationVideo')" />
+          </label>
+        </div>
+
+        <button type="submit" id="saveNewLoanSubmitBtn" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm shadow flex items-center justify-center gap-2">
+          Activar Préstamo de 24 Días
+        </button>
+      </form>
+      </div>
+    </div>
+  </div>
+
+  <div id="modalLoanCreated" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalLoanCreated')" class="hidden fixed inset-0 z-[110] bg-slate-900/70 flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800 text-center">
+      <div class="w-12 h-12 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
+        <i data-lucide="badge-check" class="w-6 h-6"></i>
+      </div>
+      <div>
+        <h3 class="font-bold text-base text-slate-800 dark:text-slate-100">¡Préstamo Registrado!</h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Envía el registro completo por WhatsApp</p>
+      </div>
+      <pre id="loanCreatedSummaryBox" class="text-left text-[11px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 rounded-xl whitespace-pre-wrap font-mono text-slate-700 dark:text-slate-200"></pre>
+      <div class="flex flex-col gap-2">
+        <div class="flex gap-2">
+          <a id="loanCreatedWhatsappBtn" href="#" target="_blank" rel="noopener noreferrer"
+            class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-3 rounded-xl flex items-center justify-center gap-1.5">
+            <i data-lucide="send" class="w-3.5 h-3.5"></i> Enviar Texto WA
+          </a>
+          <button type="button" onclick="closeModal('modalLoanCreated')" class="px-4 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl">
+            Cerrar
+          </button>
+        </div>
+        <button type="button" id="loanCreatedShareVideoBtn" onclick="shareLastCreatedLoanVideoWhatsApp()"
+          class="hidden w-full btn-glass-neutral font-bold text-xs py-2.5 rounded-xl flex items-center justify-center gap-1.5">
+          <i data-lucide="video" class="w-3.5 h-3.5 text-indigo-500"></i> Compartir Video por WhatsApp
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modalConfirmPayment" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalConfirmPayment')" class="hidden fixed inset-0 z-[108] bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
+      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+        <div>
+          <h3 class="font-bold text-base text-slate-800 dark:text-slate-100">Confirmar Gestión de Cobro</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400" id="payModalClientName">Cliente</p>
+        </div>
+        <button type="button" onclick="closeModal('modalConfirmPayment')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <div class="bg-slate-50 dark:bg-slate-800/90 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2.5">
+        <div class="grid grid-cols-3 gap-2 text-center divide-x divide-slate-200/70 dark:divide-white/10">
+          <div class="px-1">
+            <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Cuota N°</p>
+            <p class="text-sm font-black text-indigo-600 dark:text-indigo-400 mt-0.5" id="payModalQuotaNumber">1 / 24</p>
+          </div>
+          <div class="px-1">
+            <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Cuota Diaria</p>
+            <p class="text-sm font-black text-slate-800 dark:text-white mt-0.5" id="payModalQuotaInfo">S/ 25.00</p>
+          </div>
+          <div class="px-1">
+            <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Saldo Restante</p>
+            <p class="text-sm font-black text-rose-600 dark:text-rose-400 mt-0.5" id="payModalRemaining">S/ 0.00</p>
+          </div>
+        </div>
+        <div class="space-y-1">
+          <div class="w-full h-1.5 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
+            <div id="payModalProgressBar" class="h-full rounded-full bg-emerald-500 transition-all duration-300" style="width: 0%;"></div>
+          </div>
+          <div class="flex justify-between text-[10px] text-slate-500 dark:text-slate-400">
+            <span id="payModalPaidSummary">Pagadas: 0 de 24 cuotas</span>
+            <span id="payModalMoraBadge" class="font-bold text-emerald-600 dark:text-emerald-400">Al día</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="space-y-3">
+        <div>
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Monto a Cobrar Hoy (S/) — Admite abono parcial o adelanto</label>
+          <input type="number" id="payAmountInput" step="0.50" min="1"
+            class="w-full mt-1 px-3.5 py-2.5 bg-white dark:bg-slate-800 border-2 border-emerald-500 rounded-2xl text-xl font-black text-emerald-700 dark:text-emerald-400 outline-none text-center" />
+          <div id="quickPayAmountChips" class="grid grid-cols-3 gap-2 mt-2">
+            <button type="button" id="chipPayExact" onclick="setQuickPayAmount('exact')" class="py-2 px-2 rounded-full text-xs font-extrabold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35">1 Cuota</button>
+            <button type="button" id="chipPayDouble" onclick="setQuickPayAmount('double')" class="py-2 px-2 rounded-full text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700">2 Cuotas</button>
+            <button type="button" id="chipPayFull" onclick="setQuickPayAmount('full')" class="py-2 px-2 rounded-full text-xs font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30">Liquidar</button>
+          </div>
+        </div>
+
+        <div>
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Medio de Pago</label>
+          <div class="grid grid-cols-3 gap-2 mt-1">
+            <label class="cursor-pointer">
+              <input type="radio" name="payMethod" value="Efectivo" checked class="peer hidden" />
+              <div class="text-center py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold dark:text-slate-300 peer-checked:bg-emerald-600 peer-checked:text-white peer-checked:border-emerald-600">Efectivo</div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="payMethod" value="Yape" class="peer hidden" />
+              <div class="text-center py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold dark:text-slate-300 peer-checked:bg-purple-600 peer-checked:text-white peer-checked:border-purple-600">Yape</div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="payMethod" value="Plin" class="peer hidden" />
+              <div class="text-center py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold dark:text-slate-300 peer-checked:bg-sky-600 peer-checked:text-white peer-checked:border-sky-600">Plin</div>
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Nota / Observación del Cobro (Opcional)</label>
+          <input type="text" id="payNoteInput" placeholder="Ej. Pagó en tienda, mañana completa..."
+            class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none focus:border-emerald-500 dark:text-white" />
+        </div>
+
+        <button type="button" id="confirmPaymentSubmitBtn" onclick="confirmPaymentAction(this)"
+          class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm shadow flex items-center justify-center gap-2">
+          <i data-lucide="check-circle" class="w-4 h-4"></i> Confirmar y Registrar Pago
+        </button>
+
+        <div class="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">Motivo si no paga hoy:</span>
+            <input type="date" id="visitPromiseDateInput" aria-label="Fecha de promesa de pago"
+              class="px-2 py-0.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 outline-none" />
+          </div>
+          <div class="flex flex-wrap gap-1.5" id="visitReasonChipsRow">
+            <button type="button" onclick="selectVisitReasonChip(this, 'No estaba')" class="visit-reason-chip px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-transparent">No estaba</button>
+            <button type="button" onclick="selectVisitReasonChip(this, 'Cerrado')" class="visit-reason-chip px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-transparent">Cerrado</button>
+            <button type="button" onclick="selectVisitReasonChip(this, 'Promesa de pago')" class="visit-reason-chip px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35">Promesa de pago</button>
+            <button type="button" onclick="selectVisitReasonChip(this, 'Sin efectivo')" class="visit-reason-chip px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-transparent">Sin efectivo</button>
+          </div>
+          <input type="hidden" id="selectedVisitReasonInput" value="Promesa de pago" />
+          <button type="button" id="noPayVisitSubmitBtn" onclick="registerNoPayVisit(this)"
+            class="w-full bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5">
+            <i data-lucide="calendar-x" class="w-3.5 h-3.5"></i> Registrar Visita sin Pago
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="modalClientDetail" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalClientDetail')" class="hidden fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-lg rounded-3xl max-h-[88vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800">
+      <!-- Cabecera fija del cliente (nunca desaparece al hacer scroll) -->
+      <div class="shrink-0 px-5 pt-5 pb-3 border-b border-slate-200/60 dark:border-white/10">
+        <div class="flex items-start justify-between gap-2.5">
+          <div class="flex items-start gap-3 min-w-0 flex-1">
+            <img id="detAvatar" src="" alt="Cliente" onclick="openSelectedClientAvatarLightbox()" title="Toca para ampliar foto" class="w-12 h-12 rounded-2xl object-cover bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 shrink-0 mt-0.5 cursor-pointer active:scale-95 transition" />
+            <div class="min-w-0 flex-1 space-y-1">
+              <h3 class="font-bold text-base leading-snug text-slate-800 dark:text-slate-100 break-words" id="detName">Nombre</h3>
+              <div class="text-xs text-slate-600 dark:text-slate-300 space-y-0.5 leading-relaxed" id="detMeta">DNI • Dirección</div>
+            </div>
+          </div>
+          <button type="button" onclick="closeModal('modalClientDetail')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+      </div>
+
+      <!-- Cuerpo desplazable -->
+      <div class="flex-1 overflow-y-auto px-5 py-3.5 space-y-3.5">
+        <button type="button" id="detPrimaryCtaBtn" onclick="handleClientDetailPrimaryCta()"
+          class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 px-4 rounded-full text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm transition">
+          <i data-lucide="coins" class="w-4 h-4"></i>
+          <span id="detPrimaryCtaLabel">Cobrar Cuota</span>
+        </button>
+
+        <div class="grid grid-cols-5 gap-1.5">
+          <a id="detCallBtn" href="#" class="ios-contact-action" data-tip="Llamada telefónica directa">
+            <i data-lucide="phone" class="w-[17px] h-[17px] text-emerald-600 dark:text-emerald-400"></i>
+            <span class="text-[9.5px] font-semibold leading-none">Llamar</span>
+          </a>
+          <a id="detWhatsappBtn" href="#" target="_blank" rel="noopener noreferrer" class="ios-contact-action" data-tip="Enviar mensaje por WhatsApp">
+            <i data-lucide="message-circle" class="w-[17px] h-[17px] text-emerald-500"></i>
+            <span class="text-[9.5px] font-semibold leading-none">WhatsApp</span>
+          </a>
+          <button type="button" id="detMapsBtn" onclick="navigateToSelectedClientInApp()" class="ios-contact-action" data-tip="Ir a este cliente en Ruta GPS">
+            <i data-lucide="navigation" class="w-[17px] h-[17px] text-sky-500"></i>
+            <span class="text-[9.5px] font-semibold leading-none">Ruta</span>
+          </button>
+          <button type="button" onclick="openClientNoteModal()" class="ios-contact-action" data-tip="Agregar nota">
+            <i data-lucide="notebook-pen" class="w-[17px] h-[17px] text-amber-500"></i>
+            <span class="text-[9.5px] font-semibold leading-none">Nota</span>
+          </button>
+          <button type="button" onclick="openEditSelectedClient()" class="ios-contact-action" data-tip="Editar datos">
+            <i data-lucide="user-pen" class="w-[17px] h-[17px] text-slate-600 dark:text-slate-300"></i>
+            <span class="text-[9.5px] font-semibold leading-none">Editar</span>
+          </button>
+        </div>
+
+        <div id="detSegWrap" class="det-seg-wrap">
+          <div id="detSegLens"></div>
+          <button type="button" onclick="setClientDetailTab('prestamos')" id="detTabBtn-prestamos" class="det-seg-btn active">
+            <span>Préstamos</span>
+            <span id="detTabCount-prestamos" class="text-[10px] opacity-80">0</span>
+          </button>
+          <button type="button" onclick="setClientDetailTab('expediente')" id="detTabBtn-expediente" class="det-seg-btn">
+            <span>Expediente</span>
+            <span id="detTabCount-expediente" class="text-[10px] opacity-80">0/6</span>
+          </button>
+          <button type="button" onclick="setClientDetailTab('historial')" id="detTabBtn-historial" class="det-seg-btn">
+            <span>Historial</span>
+            <span id="detTabCount-historial" class="text-[10px] opacity-80">0</span>
+          </button>
+        </div>
+
+        <div id="detTabStage" class="det-tab-stage">
+          <div id="detPanel-prestamos" class="det-tab-panel space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-slate-700 dark:text-slate-200" id="detLoansCountBadge">Préstamos activos</span>
+              <button type="button" onclick="openNewLoanForSelectedClient()"
+                class="btn-glass-neutral px-3 py-1.5 text-[11px] font-bold flex items-center gap-1 transition">
+                <i data-lucide="plus" class="w-3.5 h-3.5 text-emerald-500"></i> Nuevo préstamo
+              </button>
+            </div>
+            <div id="detLoansContainer" class="space-y-2.5"></div>
+          </div>
+
+          <div id="detPanel-expediente" class="det-tab-panel hidden space-y-2.5">
+            <p class="text-[11px] text-slate-600 dark:text-slate-300">Toca cualquier foto para ampliar.</p>
+            <div id="detPhotosGrid" class="grid grid-cols-3 gap-2"></div>
+            <div id="detVideoBox" class="hidden"></div>
+          </div>
+
+          <div id="detPanel-historial" class="det-tab-panel hidden space-y-2">
+            <div id="detPaymentsHistory" class="space-y-1.5 max-h-72 overflow-y-auto"></div>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-slate-200/60 dark:border-white/10 flex justify-end">
+          <button type="button" onclick="confirmDeleteSelectedClient()" class="text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Eliminar cliente
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL ELECCIÓN DE RUTA ACTIVA (RUTA NUEVA VS PRIORIDAD #1) -->
+  <div id="modalRouteChoice" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalRouteChoice')" class="hidden fixed inset-0 z-[108] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-xs rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800 text-center">
+      <div class="w-11 h-11 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center mx-auto">
+        <i data-lucide="navigation" class="w-5 h-5"></i>
+      </div>
+      <div>
+        <h3 class="font-bold text-sm text-slate-900 dark:text-white">Ya tienes una ruta activa</h3>
+        <p id="routeChoiceSubtitle" class="text-[11px] text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">¿Cómo deseas ir hacia este cliente?</p>
+      </div>
+      <div class="space-y-2 pt-1">
+        <button type="button" onclick="executeRouteChoice('new')"
+          class="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-full flex items-center justify-center gap-1.5 shadow-sm">
+          <i data-lucide="route" class="w-3.5 h-3.5"></i> Crear ruta nueva (solo a este cliente)
+        </button>
+        <button type="button" onclick="executeRouteChoice('prioritize')"
+          class="w-full btn-glass-neutral py-2.5 px-3 font-bold text-xs rounded-full flex items-center justify-center gap-1.5">
+          <i data-lucide="arrow-up-to-line" class="w-3.5 h-3.5 text-sky-500"></i> Dar prioridad #1 en ruta actual
+        </button>
+        <button type="button" onclick="closeModal('modalRouteChoice')"
+          class="w-full py-2 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+          Cancelar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CAMBIOS SIN GUARDAR AL CERRAR FICHA DE EDICIÓN -->
+  <div id="modalUnsavedClientForm" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalUnsavedClientForm')" class="hidden fixed inset-0 z-[118] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-xs rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800 text-center">
+      <div class="w-11 h-11 rounded-full bg-amber-500/15 text-amber-500 flex items-center justify-center mx-auto">
+        <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+      </div>
+      <div>
+        <h3 class="font-bold text-sm text-slate-900 dark:text-white">Cambios sin guardar</h3>
+        <p class="text-[11px] text-slate-600 dark:text-slate-300 mt-1">Editaste datos de este cliente. ¿Qué deseas hacer?</p>
+      </div>
+      <div class="space-y-2 pt-1">
+        <button type="button" onclick="saveClientFormFromUnsavedDialog()"
+          class="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-full shadow-sm">
+          Guardar cambios
+        </button>
+        <button type="button" onclick="discardAndCloseClientForm()"
+          class="w-full py-2.5 px-3 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-full shadow-sm">
+          Descartar y cerrar
+        </button>
+        <button type="button" onclick="closeModal('modalUnsavedClientForm')"
+          class="w-full btn-glass-neutral py-2 px-3 text-[11px] font-bold">
+          Seguir editando
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL COBRO MÚLTIPLE PARA CLIENTES CON 2+ PRÉSTAMOS PENDIENTES HOY -->
+  <div id="modalMultiLoanCollect" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalMultiLoanCollect')" class="hidden fixed inset-0 z-[112] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
+      <div class="flex items-center justify-between border-b border-slate-100 dark:border-white/10 pb-2.5">
+        <div class="min-w-0">
+          <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100 truncate" id="multiLoanClientName">Cobrar cuotas</h3>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400" id="multiLoanSubtitle">2 préstamos pendientes hoy</p>
+        </div>
+        <button type="button" onclick="closeModal('modalMultiLoanCollect')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <div id="multiLoanListBody" class="space-y-2 max-h-60 overflow-y-auto"></div>
+
+      <div class="pt-2 border-t border-slate-100 dark:border-white/10 space-y-2.5">
+        <div class="grid grid-cols-3 gap-1.5">
+          <label class="cursor-pointer">
+            <input type="radio" name="multiPayMethod" value="Efectivo" checked class="peer hidden" />
+            <div class="text-center py-1.5 rounded-full border border-slate-200 dark:border-slate-700 text-[11px] font-bold dark:text-slate-300 peer-checked:bg-emerald-600 peer-checked:text-white peer-checked:border-emerald-600">Efectivo</div>
+          </label>
+          <label class="cursor-pointer">
+            <input type="radio" name="multiPayMethod" value="Yape" class="peer hidden" />
+            <div class="text-center py-1.5 rounded-full border border-slate-200 dark:border-slate-700 text-[11px] font-bold dark:text-slate-300 peer-checked:bg-purple-600 peer-checked:text-white peer-checked:border-purple-600">Yape</div>
+          </label>
+          <label class="cursor-pointer">
+            <input type="radio" name="multiPayMethod" value="Plin" class="peer hidden" />
+            <div class="text-center py-1.5 rounded-full border border-slate-200 dark:border-slate-700 text-[11px] font-bold dark:text-slate-300 peer-checked:bg-sky-600 peer-checked:text-white peer-checked:border-sky-600">Plin</div>
+          </label>
+        </div>
+        <button type="button" id="multiLoanCollectAllBtn" onclick="collectAllMultiLoansTogether(this)"
+          class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2.5 px-4 rounded-full shadow-sm flex items-center justify-center gap-1.5">
+          <i data-lucide="coins" class="w-3.5 h-3.5"></i>
+          <span id="multiLoanCollectAllLabel">Cobrar todo junto</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modalRefinance" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalRefinance')" class="hidden fixed inset-0 z-[108] bg-slate-900/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
+      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+        <div>
+          <h3 class="font-bold text-base text-slate-800 dark:text-slate-100">Refinanciar Préstamo Específico</h3>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400" id="refLoanSubtitle">Préstamo seleccionado</p>
+        </div>
+        <button type="button" onclick="closeModal('modalRefinance')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <form onsubmit="executeRefinance(event)" class="space-y-3">
+        <div class="bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 p-3 rounded-xl text-xs text-amber-900 dark:text-amber-200 space-y-1">
+          <div class="flex justify-between items-center">
+            <span class="font-semibold">Saldo pendiente de este préstamo:</span>
+            <span id="refPendingBalance" class="text-sm font-black">S/ 0.00</span>
+          </div>
+          <div class="flex justify-between text-[11px] text-amber-800 dark:text-amber-300">
+            <span>Crédito original: <b id="refOrigTotal">S/ 0.00</b></span>
+            <span>Pagado: <b id="refOrigPaid">S/ 0.00</b></span>
+          </div>
+          <p class="text-[11px] pt-1 border-t border-amber-200/70 dark:border-amber-800/70">Solo <b>este préstamo</b> pasará a estado <b>Refinanciado</b> y se creará un nuevo préstamo de 24 días sin domingos.</p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Capital Extra a Entregar (S/)</label>
+            <input type="number" id="refExtraCapital" min="0" step="10" value="0" oninput="updateRefinancePreview()"
+              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
+          </div>
+          <div>
+            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Nuevo Interés (%)</label>
+            <input type="number" id="refNewInterest" min="0" max="100" value="20" oninput="updateRefinancePreview()"
+              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
+          </div>
+        </div>
+
+        <div class="bg-slate-900 dark:bg-slate-950 text-white p-3.5 rounded-2xl space-y-1 text-xs border border-slate-800">
+          <div class="flex justify-between">
+            <span class="text-slate-400">Nuevo Capital Base:</span>
+            <span class="font-bold" id="refNewBase">S/ 0.00</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">Nuevo Total a Pagar (24d):</span>
+            <span class="font-black text-emerald-400" id="refNewTotal">S/ 0.00</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">Nueva Cuota Diaria:</span>
+            <span class="font-black text-amber-300 text-sm" id="refNewDaily">S/ 0.00</span>
+          </div>
+          <div class="flex justify-between text-[11px] pt-1 border-t border-slate-800">
+            <span class="text-slate-400">Nueva Finalización (sin domingos):</span>
+            <span class="font-bold text-white" id="refNewEndDate">—</span>
+          </div>
+        </div>
+
+        <button type="submit" id="executeRefinanceSubmitBtn" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-3 rounded-xl text-sm shadow flex items-center justify-center gap-2">
+          Confirmar Refinanciamiento
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div id="modalRefinanceCreated" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalRefinanceCreated')" class="hidden fixed inset-0 z-[110] bg-slate-900/70 flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800 text-center">
+      <div class="w-12 h-12 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-400 flex items-center justify-center mx-auto">
+        <i data-lucide="refresh-cw" class="w-6 h-6"></i>
+      </div>
+      <div>
+        <h3 class="font-bold text-base text-slate-800 dark:text-slate-100">¡Préstamo Refinanciado!</h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Envía el detalle completo por WhatsApp</p>
+      </div>
+      <pre id="refinanceSummaryBox" class="text-left text-[11px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 rounded-xl whitespace-pre-wrap font-mono text-slate-700 dark:text-slate-200"></pre>
+      <div class="flex gap-2">
+        <a id="refinanceWhatsappBtn" href="#" target="_blank" rel="noopener noreferrer"
+          class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-3 rounded-xl flex items-center justify-center gap-1.5">
+          <i data-lucide="send" class="w-3.5 h-3.5"></i> Enviar por WhatsApp
+        </a>
+        <button type="button" onclick="closeModal('modalRefinanceCreated')" class="px-4 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl">
+          Cerrar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modalTicket" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalTicket')" class="hidden fixed inset-0 z-[112] bg-slate-900/70 flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800 text-center overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+            <i data-lucide="check" class="w-4 h-4"></i>
+          </span>
+          <div class="text-left">
+            <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100 leading-tight">¡Pago Registrado!</h3>
+            <p class="text-[10.5px] text-slate-500 dark:text-slate-400">Comprobante visual o texto listo</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeModal('modalTicket')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <!-- Vista previa del comprobante visual (generado en Canvas) -->
+      <div id="ticketVisualWrap" class="rounded-2xl overflow-hidden border border-slate-200/80 dark:border-white/15 shadow-sm bg-slate-950">
+        <img id="ticketVisualImg" src="" alt="Comprobante Prestafácil" class="w-full h-auto block cursor-pointer" onclick="openLightbox(this.src, 'Comprobante de Pago', false)" />
+      </div>
+
+      <pre id="ticketPreviewBox" class="hidden text-left text-[11px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 rounded-xl whitespace-pre-wrap font-mono text-slate-700 dark:text-slate-200"></pre>
+
+      <!-- Banner de avance automático a la siguiente parada cuando está en Ruta GPS -->
+      <div id="ticketNextStopBanner" class="hidden bg-sky-500/12 dark:bg-sky-500/15 border border-sky-500/30 rounded-2xl p-2.5 flex items-center justify-between gap-2 text-left animate-fade-in">
+        <div class="min-w-0">
+          <p class="text-[10px] font-extrabold uppercase tracking-wider text-sky-700 dark:text-sky-300">Siguiente parada en ruta</p>
+          <p class="text-xs font-bold text-slate-800 dark:text-white truncate" id="ticketNextStopName">—</p>
+        </div>
+        <button type="button" onclick="advanceToNextRouteStopFromTicket()"
+          class="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-full shrink-0 flex items-center gap-1">
+          <span>Ir ahora</span> <i data-lucide="arrow-right" class="w-3 h-3"></i>
+        </button>
+      </div>
+
+      <div>
+        <button type="button" onclick="shareTicketUnifiedWhatsApp(this)"
+          class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs py-3 px-4 rounded-full flex items-center justify-center gap-2 shadow-md">
+          <i data-lucide="send" class="w-4 h-4"></i> Enviar Comprobante por WhatsApp
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL COMPROBANTE DE HISTORIAL CREDITICIO (24 DÍAS) -->
+  <div id="modalCreditHistoryCard" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalCreditHistoryCard')" class="hidden fixed inset-0 z-[112] bg-slate-900/75 flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800 text-center overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-8 h-8 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+            <i data-lucide="calendar-check-2" class="w-4 h-4"></i>
+          </span>
+          <div class="text-left">
+            <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100 leading-tight">Historial Crediticio (24d)</h3>
+            <p class="text-[10.5px] text-slate-500 dark:text-slate-400">Tarjeta visual lista para WhatsApp</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeModal('modalCreditHistoryCard')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <div class="rounded-2xl overflow-hidden border border-slate-200/80 dark:border-white/15 shadow-sm bg-slate-950">
+        <img id="creditHistoryVisualImg" src="" alt="Historial Crediticio 24 días" class="w-full h-auto block cursor-pointer" onclick="openLightbox(this.src, 'Historial Crediticio 24 Días', false)" />
+      </div>
+
+      <button type="button" onclick="shareCreditHistoryWhatsApp(this)"
+        class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs py-3 px-4 rounded-full flex items-center justify-center gap-2 shadow-md">
+        <i data-lucide="send" class="w-4 h-4"></i> Enviar Historial por WhatsApp
+      </button>
+    </div>
+  </div>
+
+    <!-- MODAL RECORDATORIO MASIVO WHATSAPP PARA CLIENTES EN MORA -->
+  <div id="modalBulkMoraWa" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalBulkMoraWa')" class="hidden fixed inset-0 z-[112] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
+      <div class="flex items-center justify-between border-b border-slate-100 dark:border-white/10 pb-2.5">
+        <div>
+          <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+            <i data-lucide="megaphone" class="w-4 h-4 text-rose-500"></i> Recordatorio Masivo WA
+          </h3>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400" id="bulkMoraProgressLabel">Cliente 1 de 1</p>
+        </div>
+        <button type="button" onclick="closeModal('modalBulkMoraWa')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <div class="w-full h-1.5 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
+        <div id="bulkMoraProgressBar" class="h-full rounded-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div>
+      </div>
+
+      <div class="bg-rose-50/70 dark:bg-rose-950/40 border border-rose-200/80 dark:border-rose-900 rounded-2xl p-3 space-y-1">
+        <p class="font-extrabold text-sm text-slate-900 dark:text-white truncate" id="bulkMoraClientName">—</p>
+        <p class="text-[11px] text-rose-700 dark:text-rose-300 font-semibold" id="bulkMoraMeta">—</p>
+      </div>
+
+      <div>
+        <label class="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">Mensaje personalizado (editable):</label>
+        <textarea id="bulkMoraMessageInput" rows="4"
+          class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl text-xs outline-none focus:border-emerald-500 dark:text-white"></textarea>
+      </div>
+
+      <div class="flex gap-2">
+        <button type="button" onclick="skipBulkMoraItem()"
+          class="btn-glass-neutral px-3.5 py-2.5 text-xs font-bold">
+          Saltar
+        </button>
+        <button type="button" onclick="sendCurrentBulkMoraWa()"
+          class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2.5 px-3 rounded-full flex items-center justify-center gap-1.5 shadow-sm">
+          <i data-lucide="send" class="w-3.5 h-3.5"></i> Enviar y Siguiente
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="lightboxModal" onclick="closeLightbox(event)" class="hidden fixed inset-0 z-[130] bg-black/90 flex flex-col items-center justify-center p-4 transition-opacity">
+    <p id="lightboxCaption" class="text-white text-xs font-bold mb-3 text-center px-4"></p>
+    <img id="lightboxImg" src="" alt="Evidencia" class="max-h-[80vh] max-w-full rounded-xl object-contain shadow-2xl hidden" />
+    <video id="lightboxVideo" controls playsinline class="hidden max-h-[80vh] max-w-full rounded-xl bg-black shadow-2xl"></video>
+    <span class="text-slate-400 text-[11px] mt-3 pointer-events-none">Toca en el fondo oscuro para cerrar</span>
+  </div>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

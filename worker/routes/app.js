@@ -1,7 +1,7 @@
 /**
  * Field Operations routes (/api/app/*) — Collector & Admin
- * Strict company_id isolation + STRICT collector route RBAC (only assigned clients)
- * + Private R2 media guard + Collector Activity & Safe Soft-Delete Trash
+ * Strict company_id isolation + collector route RBAC + atomic financial updates
+ * + strict media magic-byte & CSP sandbox + adaptive GPS trail + soft-delete trash
  */
 
 import { makeId } from '../lib/crypto.js';
@@ -10,12 +10,15 @@ import {
   badRequest,
   forbidden,
   notFound,
+  conflict,
   readJson,
   cleanText,
   roundMoney,
   isPositiveAmount,
   isValidDateStr,
+  isValidTimeStr,
   isValidCoord,
+  decodePathParam,
   PAYMENT_METHODS,
   ALLOWED_MEDIA_FIELDS,
   ALLOWED_IMAGE_TYPES,
@@ -29,7 +32,12 @@ import {
   generate24Schedule,
   checkMutation,
   recordMutation,
+  touchCompanySync,
 } from '../lib/db.js';
+
+const SYNC_PAYMENTS_LIMIT = 1500;
+const SYNC_COLLECTOR_PAYMENTS_LIMIT = 1200;
+const SYNC_VISITS_LIMIT = 500;
 
 /**
  * STRICT multi-tenant + route guard:
@@ -60,13 +68,30 @@ function normalizePhoneDigits(val) {
   return digits.length > 9 ? digits.slice(-9) : digits;
 }
 
-async function resolveSafeId(env, table, rawId, prefix) {
-  const cleaned = cleanText(rawId, 64);
-  if (cleaned && /^[a-zA-Z0-9_-]{4,64}$/.test(cleaned)) {
-    const taken = await env.DB.prepare(`SELECT id FROM ${table} WHERE id = ?`).bind(cleaned).first();
-    if (!taken) return cleaned;
+/**
+ * Validates binary file magic bytes to prevent spoofed SVG/HTML uploads (Stored XSS).
+ */
+function validateMagicBytes(bytes, isVideo) {
+  if (!bytes || bytes.length < 12) return false;
+  if (!isVideo) {
+    // JPEG: FF D8 FF
+    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return true;
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return true;
+    // WebP: RIFF....WEBP
+    if (
+      bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+    ) return true;
+    // HEIC/HEIF: ....ftyp
+    if (bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) return true;
+    return false;
   }
-  return makeId(prefix);
+  // MP4 / MOV: ....ftyp
+  if (bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) return true;
+  // WebM / Matroska: 1A 45 DF A3
+  if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) return true;
+  return false;
 }
 
 export async function handleAppRoutes(path, method, request, env, session) {
@@ -81,35 +106,46 @@ export async function handleAppRoutes(path, method, request, env, session) {
   const now = Date.now();
   const url = new URL(request.url);
 
-  // GET /api/app/sync — Offline-first snapshot strictly scoped to company & collector route (+ incremental ?since= optimization)
+  // GET /api/app/sync — Offline-first snapshot strictly scoped to company & collector route
   if (path === '/api/app/sync' && method === 'GET') {
     const isCollector = session.role === 'collector';
     const sinceParam = Number(url.searchParams.get('since') || 0);
+    const sinceDay = cleanText(url.searchParams.get('sinceDay') || '', 16);
     let lastModified = now;
 
     try {
-      const modRow = await env.DB.prepare(
-        `SELECT MAX(ts) AS last_mod FROM (
-           SELECT MAX(COALESCE(updated_at, created_at, 0)) AS ts FROM clients WHERE company_id = ?
-           UNION ALL
-           SELECT MAX(COALESCE(updated_at, created_at, 0)) AS ts FROM loans WHERE company_id = ?
-           UNION ALL
-           SELECT MAX(COALESCE(created_at, 0)) AS ts FROM payments WHERE company_id = ?
-           UNION ALL
-           SELECT MAX(COALESCE(created_at, 0)) AS ts FROM visits WHERE company_id = ?
-           UNION ALL
-           SELECT MAX(COALESCE(created_at, 0)) AS ts FROM media_files WHERE company_id = ?
-         )`
-      )
-        .bind(companyId, companyId, companyId, companyId, companyId)
-        .first();
-      lastModified = Number(modRow?.last_mod || 0);
-      if (Number.isFinite(sinceParam) && sinceParam > 0 && lastModified > 0 && lastModified <= sinceParam) {
+      const [modRow, cmpRow] = await Promise.all([
+        env.DB.prepare(
+          `SELECT MAX(ts) AS last_mod FROM (
+             SELECT MAX(COALESCE(updated_at, created_at, 0)) AS ts FROM clients WHERE company_id = ?
+             UNION ALL
+             SELECT MAX(COALESCE(updated_at, created_at, 0)) AS ts FROM loans WHERE company_id = ?
+             UNION ALL
+             SELECT MAX(COALESCE(created_at, 0)) AS ts FROM payments WHERE company_id = ?
+             UNION ALL
+             SELECT MAX(COALESCE(created_at, 0)) AS ts FROM visits WHERE company_id = ?
+             UNION ALL
+             SELECT MAX(COALESCE(created_at, 0)) AS ts FROM media_files WHERE company_id = ?
+           )`
+        )
+          .bind(companyId, companyId, companyId, companyId, companyId)
+          .first(),
+        env.DB.prepare('SELECT last_mutation_at FROM companies WHERE id = ?')
+          .bind(companyId)
+          .first()
+          .catch(() => null),
+      ]);
+      lastModified = Math.max(Number(modRow?.last_mod || 0), Number(cmpRow?.last_mutation_at || 0));
+      // Only short-circuit unchanged when BOTH timestamp hasn't advanced AND Peru day hasn't rolled over
+      const samePeruDay = !sinceDay ? getPeruDateStr(sinceParam) === today : sinceDay === today;
+      if (Number.isFinite(sinceParam) && sinceParam > 0 && lastModified > 0 && lastModified <= sinceParam && samePeruDay) {
         return json({ ok: true, unchanged: true, serverTime: now, today, lastModified });
       }
     } catch {
       lastModified = now;
     }
+
+    const payLimit = isCollector ? SYNC_COLLECTOR_PAYMENTS_LIMIT : SYNC_PAYMENTS_LIMIT;
 
     const [clientsRes, loansRes, paymentsRes, visitsRes, mediaRes, storageRow, todayMethodsRes] = await Promise.all([
       isCollector
@@ -140,24 +176,24 @@ export async function handleAppRoutes(path, method, request, env, session) {
             `SELECT p.* FROM payments p
              JOIN clients c ON c.id = p.client_id AND c.company_id = p.company_id
              WHERE p.company_id = ? AND (p.collector_id = ? OR c.assigned_collector_id = ?) AND c.deleted_at IS NULL
-             ORDER BY p.created_at DESC LIMIT 1200`
+             ORDER BY p.created_at DESC LIMIT ?`
           )
-            .bind(companyId, session.user_id, session.user_id)
+            .bind(companyId, session.user_id, session.user_id, payLimit + 1)
             .all()
-        : env.DB.prepare('SELECT * FROM payments WHERE company_id = ? ORDER BY created_at DESC LIMIT 1500')
-            .bind(companyId)
+        : env.DB.prepare('SELECT * FROM payments WHERE company_id = ? ORDER BY created_at DESC LIMIT ?')
+            .bind(companyId, payLimit + 1)
             .all(),
       (isCollector
         ? env.DB.prepare(
             `SELECT v.* FROM visits v
              JOIN clients c ON c.id = v.client_id AND c.company_id = v.company_id
              WHERE v.company_id = ? AND (v.collector_id = ? OR c.assigned_collector_id = ?) AND c.deleted_at IS NULL
-             ORDER BY v.created_at DESC LIMIT 500`
+             ORDER BY v.created_at DESC LIMIT ?`
           )
-            .bind(companyId, session.user_id, session.user_id)
+            .bind(companyId, session.user_id, session.user_id, SYNC_VISITS_LIMIT + 1)
             .all()
-        : env.DB.prepare('SELECT * FROM visits WHERE company_id = ? ORDER BY created_at DESC LIMIT 500')
-            .bind(companyId)
+        : env.DB.prepare('SELECT * FROM visits WHERE company_id = ? ORDER BY created_at DESC LIMIT ?')
+            .bind(companyId, SYNC_VISITS_LIMIT + 1)
             .all()
       ).catch(() => ({ results: [] })),
       isCollector
@@ -180,7 +216,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
         .bind(companyId)
         .first(),
       env.DB.prepare(
-        `SELECT method, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count
+        `SELECT method, ROUND(COALESCE(SUM(amount), 0), 2) AS total, COUNT(*) AS count
          FROM payments
          WHERE company_id = ? AND collector_id = ? AND paid_date = ?
          GROUP BY method`
@@ -188,6 +224,11 @@ export async function handleAppRoutes(path, method, request, env, session) {
         .bind(companyId, session.user_id, today)
         .all(),
     ]);
+
+    const rawPays = paymentsRes.results || [];
+    const rawVisits = visitsRes.results || [];
+    const paymentsTruncated = rawPays.length > payLimit;
+    const visitsTruncated = rawVisits.length > SYNC_VISITS_LIMIT;
 
     return json({
       ok: true,
@@ -200,80 +241,91 @@ export async function handleAppRoutes(path, method, request, env, session) {
       myTodayMethods: todayMethodsRes.results || [],
       clients: clientsRes.results || [],
       loans: loansRes.results || [],
-      payments: paymentsRes.results || [],
-      visits: visitsRes.results || [],
+      payments: paymentsTruncated ? rawPays.slice(0, payLimit) : rawPays,
+      visits: visitsTruncated ? rawVisits.slice(0, SYNC_VISITS_LIMIT) : rawVisits,
       media: mediaRes.results || [],
+      truncated: { payments: paymentsTruncated, visits: visitsTruncated },
     });
   }
 
-  // GET /api/app/activity — Collector's OWN recent movements ONLY
+  // GET /api/app/activity — Collector's OWN recent movements ONLY (runs only needed queries for typeFilter)
   if (path === '/api/app/activity' && method === 'GET') {
     const typeFilter = cleanText(url.searchParams.get('type') || 'todos', 32);
+    const wantPay = typeFilter === 'todos' || typeFilter === 'pago';
+    const wantLoan = typeFilter === 'todos' || typeFilter === 'prestamo';
+    const wantCli = typeFilter === 'todos' || typeFilter === 'cliente';
+
     const [paysRes, loansRes, clientsRes] = await Promise.all([
-      env.DB.prepare(
-        `SELECT p.id, p.amount, p.method, p.paid_date, p.paid_time, p.created_at,
-                c.first_name || ' ' || c.last_name AS client_name
-         FROM payments p
-         LEFT JOIN clients c ON c.id = p.client_id AND c.company_id = p.company_id
-         WHERE p.company_id = ? AND p.collector_id = ?
-         ORDER BY p.created_at DESC LIMIT 30`
-      ).bind(companyId, session.user_id).all(),
-      env.DB.prepare(
-        `SELECT l.id, l.principal, l.total, l.status, l.created_at,
-                c.first_name || ' ' || c.last_name AS client_name
-         FROM loans l
-         JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
-         WHERE l.company_id = ? AND l.created_by = ? AND c.assigned_collector_id = ? AND l.deleted_at IS NULL
-         ORDER BY l.created_at DESC LIMIT 20`
-      ).bind(companyId, session.user_id, session.user_id).all(),
-      env.DB.prepare(
-        `SELECT id, first_name || ' ' || last_name AS client_name, dni, created_at
-         FROM clients
-         WHERE company_id = ? AND assigned_collector_id = ? AND deleted_at IS NULL
-         ORDER BY created_at DESC LIMIT 20`
-      ).bind(companyId, session.user_id).all(),
+      wantPay
+        ? env.DB.prepare(
+            `SELECT p.id, p.amount, p.method, p.paid_date, p.paid_time, p.created_at,
+                    c.first_name || ' ' || c.last_name AS client_name
+             FROM payments p
+             LEFT JOIN clients c ON c.id = p.client_id AND c.company_id = p.company_id
+             WHERE p.company_id = ? AND p.collector_id = ?
+             ORDER BY p.created_at DESC LIMIT 30`
+          )
+            .bind(companyId, session.user_id)
+            .all()
+        : Promise.resolve({ results: [] }),
+      wantLoan
+        ? env.DB.prepare(
+            `SELECT l.id, l.principal, l.total, l.status, l.created_at,
+                    c.first_name || ' ' || c.last_name AS client_name
+             FROM loans l
+             JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
+             WHERE l.company_id = ? AND l.created_by = ? AND c.assigned_collector_id = ? AND l.deleted_at IS NULL
+             ORDER BY l.created_at DESC LIMIT 20`
+          )
+            .bind(companyId, session.user_id, session.user_id)
+            .all()
+        : Promise.resolve({ results: [] }),
+      wantCli
+        ? env.DB.prepare(
+            `SELECT id, first_name || ' ' || last_name AS client_name, dni, created_at
+             FROM clients
+             WHERE company_id = ? AND assigned_collector_id = ? AND deleted_at IS NULL
+             ORDER BY created_at DESC LIMIT 20`
+          )
+            .bind(companyId, session.user_id)
+            .all()
+        : Promise.resolve({ results: [] }),
     ]);
 
     const items = [];
-    if (typeFilter === 'todos' || typeFilter === 'pago') {
-      for (const p of paysRes.results || []) {
-        items.push({
-          type: 'pago',
-          id: p.id,
-          title: `Cobro S/ ${Number(p.amount).toFixed(2)} (${p.method})`,
-          subtitle: `${p.client_name || 'Cliente'} · ${p.paid_date} ${p.paid_time || ''}`,
-          created_at: p.created_at,
-        });
-      }
+    for (const p of paysRes.results || []) {
+      items.push({
+        type: 'pago',
+        id: p.id,
+        title: `Cobro S/ ${Number(p.amount).toFixed(2)} (${p.method})`,
+        subtitle: `${p.client_name || 'Cliente'} · ${p.paid_date} ${p.paid_time || ''}`,
+        created_at: p.created_at,
+      });
     }
-    if (typeFilter === 'todos' || typeFilter === 'prestamo') {
-      for (const l of loansRes.results || []) {
-        items.push({
-          type: 'prestamo',
-          id: l.id,
-          title: `Préstamo S/ ${Number(l.principal).toFixed(2)}`,
-          subtitle: `${l.client_name || 'Cliente'} · Total S/ ${Number(l.total).toFixed(2)}`,
-          created_at: l.created_at,
-        });
-      }
+    for (const l of loansRes.results || []) {
+      items.push({
+        type: 'prestamo',
+        id: l.id,
+        title: `Préstamo S/ ${Number(l.principal).toFixed(2)}`,
+        subtitle: `${l.client_name || 'Cliente'} · Total S/ ${Number(l.total).toFixed(2)}`,
+        created_at: l.created_at,
+      });
     }
-    if (typeFilter === 'todos' || typeFilter === 'cliente') {
-      for (const c of clientsRes.results || []) {
-        items.push({
-          type: 'cliente',
-          id: c.id,
-          title: `Cliente agregado: ${c.client_name}`,
-          subtitle: `DNI ${c.dni || '—'}`,
-          created_at: c.created_at,
-        });
-      }
+    for (const c of clientsRes.results || []) {
+      items.push({
+        type: 'cliente',
+        id: c.id,
+        title: `Cliente agregado: ${c.client_name}`,
+        subtitle: `DNI ${c.dni || '—'}`,
+        created_at: c.created_at,
+      });
     }
 
     items.sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
     return json({ ok: true, items: items.slice(0, 40) });
   }
 
-  // GET /api/app/trash & POST /api/app/trash/restore (Collector sees ONLY own soft-deleted items)
+  // GET /api/app/trash & POST /api/app/trash/restore (excludes rejected loans)
   if (path === '/api/app/trash' && method === 'GET') {
     const isCollector = session.role === 'collector';
     const [clientsRes, loansRes] = await Promise.all([
@@ -282,23 +334,33 @@ export async function handleAppRoutes(path, method, request, env, session) {
             `SELECT id, first_name, last_name, dni, deleted_at FROM clients
              WHERE company_id = ? AND assigned_collector_id = ? AND deleted_by = ? AND deleted_at IS NOT NULL
              ORDER BY deleted_at DESC LIMIT 30`
-          ).bind(companyId, session.user_id, session.user_id).all()
+          )
+            .bind(companyId, session.user_id, session.user_id)
+            .all()
         : env.DB.prepare(
             `SELECT id, first_name, last_name, dni, deleted_at FROM clients
              WHERE company_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 50`
-          ).bind(companyId).all(),
+          )
+            .bind(companyId)
+            .all(),
       isCollector
         ? env.DB.prepare(
             `SELECT l.id, l.principal, l.total, l.deleted_at, c.first_name || ' ' || c.last_name AS client_name
-             FROM loans l LEFT JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
-             WHERE l.company_id = ? AND l.deleted_by = ? AND l.deleted_at IS NOT NULL
+             FROM loans l JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
+             WHERE l.company_id = ? AND l.deleted_by = ? AND c.assigned_collector_id = ?
+               AND l.deleted_at IS NOT NULL AND COALESCE(l.approval_status, 'approved') != 'rejected'
              ORDER BY l.deleted_at DESC LIMIT 30`
-          ).bind(companyId, session.user_id).all()
+          )
+            .bind(companyId, session.user_id, session.user_id)
+            .all()
         : env.DB.prepare(
             `SELECT l.id, l.principal, l.total, l.deleted_at, c.first_name || ' ' || c.last_name AS client_name
              FROM loans l LEFT JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
-             WHERE l.company_id = ? AND l.deleted_at IS NOT NULL ORDER BY l.deleted_at DESC LIMIT 50`
-          ).bind(companyId).all(),
+             WHERE l.company_id = ? AND l.deleted_at IS NOT NULL AND COALESCE(l.approval_status, 'approved') != 'rejected'
+             ORDER BY l.deleted_at DESC LIMIT 50`
+          )
+            .bind(companyId)
+            .all(),
     ]);
     return json({ ok: true, clients: clientsRes.results || [], loans: loansRes.results || [] });
   }
@@ -322,29 +384,35 @@ export async function handleAppRoutes(path, method, request, env, session) {
       await env.DB.prepare('UPDATE clients SET deleted_at = NULL, deleted_by = NULL, updated_at = ? WHERE id = ? AND company_id = ?')
         .bind(now, entityId, companyId)
         .run();
+      await touchCompanySync(env, companyId, now);
       await logAudit(env, companyId, session.user_id, 'RESTAURAR_PAPELERA', `Cliente restaurado: ${cli.first_name} ${cli.last_name}`);
     } else {
       const ln = await env.DB.prepare('SELECT * FROM loans WHERE id = ? AND company_id = ? AND deleted_at IS NOT NULL')
         .bind(entityId, companyId)
         .first();
       if (!ln) return notFound('Préstamo no encontrado en papelera.');
+      if (ln.approval_status === 'rejected') {
+        return forbidden('Un préstamo rechazado por administración no puede restaurarse desde papelera.');
+      }
       if (session.role === 'collector' && ln.deleted_by !== session.user_id) {
         return forbidden('No tienes permisos para restaurar este préstamo.');
+      }
+      const parentClient = await getAuthorizedClient(env, session, ln.client_id);
+      if (!parentClient) {
+        return badRequest('Primero restaura el cliente asociado antes de restaurar este préstamo.');
       }
       await env.DB.prepare('UPDATE loans SET deleted_at = NULL, deleted_by = NULL, updated_at = ? WHERE id = ? AND company_id = ?')
         .bind(now, entityId, companyId)
         .run();
+      await touchCompanySync(env, companyId, now);
       await logAudit(env, companyId, session.user_id, 'RESTAURAR_PAPELERA', `Préstamo restaurado: ${ln.id}`);
     }
     return json({ ok: true });
   }
 
-  // Helper: read silent company live-tracking boost status (auto-creates table if needed)
   async function readLiveTrackingBoost() {
     try {
-      const row = await env.DB.prepare(
-        'SELECT requested_until FROM live_tracking_requests WHERE company_id = ?'
-      )
+      const row = await env.DB.prepare('SELECT requested_until FROM live_tracking_requests WHERE company_id = ?')
         .bind(companyId)
         .first();
       const until = Number(row?.requested_until || 0);
@@ -359,13 +427,13 @@ export async function handleAppRoutes(path, method, request, env, session) {
     }
   }
 
-  // GET /api/app/location/status — Lightweight silent poll for collectors to detect active "Ver en vivo" window
+  // GET /api/app/location/status
   if (path === '/api/app/location/status' && method === 'GET') {
     const boost = await readLiveTrackingBoost();
     return json({ ok: true, serverTime: now, ...boost });
   }
 
-  // POST /api/app/location — Precise 15s collector GPS ping + adaptive trail history (>12m, >=60s, or live boost)
+  // POST /api/app/location — Compares against LAST HISTORY POINT (fixes broken trail recording!) & computes Peru date server-side
   if (path === '/api/app/location' && method === 'POST') {
     const body = await readJson(request);
     if (!isValidCoord(body.lat, body.lng)) {
@@ -373,38 +441,39 @@ export async function handleAppRoutes(path, method, request, env, session) {
     }
     const lat = Number(body.lat);
     const lng = Number(body.lng);
-    const accuracy = Number.isFinite(Number(body.accuracy)) ? Math.max(0, Number(body.accuracy)) : 0;
+    const accuracy =
+      body.accuracy !== null && body.accuracy !== undefined && body.accuracy !== '' && Number.isFinite(Number(body.accuracy))
+        ? Math.max(0, Number(body.accuracy))
+        : null;
     const idempotencyKey = body.idempotencyKey ? cleanText(body.idempotencyKey, 80) : null;
     const recordedAt =
       Number.isFinite(Number(body.recordedAt)) && Math.abs(now - Number(body.recordedAt)) < 7 * 24 * 3600 * 1000
         ? Number(body.recordedAt)
         : now;
 
-    const boost = await readLiveTrackingBoost();
+    const [boost, prevLive, lastHistory, policyRow] = await Promise.all([
+      readLiveTrackingBoost(),
+      env.DB.prepare('SELECT lat, lng, updated_at FROM collector_locations WHERE user_id = ? AND company_id = ?')
+        .bind(session.user_id, companyId)
+        .first(),
+      env.DB.prepare(
+        `SELECT lat, lng, recorded_at FROM collector_location_history
+         WHERE company_id = ? AND user_id = ?
+         ORDER BY recorded_at DESC LIMIT 1`
+      )
+        .bind(companyId, session.user_id)
+        .first()
+        .catch(() => null),
+      env.DB.prepare(
+        `SELECT enabled, mode, work_start, work_end, retention_days FROM company_gps_settings WHERE company_id = ?`
+      )
+        .bind(companyId)
+        .first()
+        .catch(() => null),
+    ]);
 
-    if (idempotencyKey) {
-      try {
-        const dup = await env.DB.prepare(
-          `SELECT id FROM collector_location_history WHERE company_id = ? AND idempotency_key = ?`
-        )
-          .bind(companyId, idempotencyKey)
-          .first();
-        if (dup) {
-          return json({ ok: true, recordedHistory: false, deduplicated: true, ...boost });
-        }
-      } catch {
-        // Pre-migration DB without idempotency_key column; proceed gracefully
-      }
-    }
-
-    const prevLoc = await env.DB.prepare(
-      `SELECT lat, lng, updated_at FROM collector_locations WHERE user_id = ? AND company_id = ?`
-    )
-      .bind(session.user_id, companyId)
-      .first();
-
-    // Only advance live position if this point is at least as recent as the last stored live position
-    if (!prevLoc || recordedAt >= Number(prevLoc.updated_at || 0)) {
+    // Update live position if this point is at least as recent as last stored live position
+    if (!prevLive || recordedAt >= Number(prevLive.updated_at || 0)) {
       await env.DB.prepare(
         `INSERT INTO collector_locations (user_id, company_id, lat, lng, accuracy, updated_at)
          VALUES (?, ?, ?, ?, ?, ?)
@@ -419,105 +488,65 @@ export async function handleAppRoutes(path, method, request, env, session) {
         .run();
     }
 
-    // Precise movement history: save trail point if first ping, moved >= 12m, >= 60s elapsed, forced, or live boost active
+    // Compare distance & elapsed time against LAST PERSISTED HISTORY POINT (not the 15s live ping!)
     let movedMeters = 9999;
     let elapsedMs = 999999;
-    if (prevLoc && Number.isFinite(Number(prevLoc.lat)) && Number.isFinite(Number(prevLoc.lng))) {
+    if (lastHistory && Number.isFinite(Number(lastHistory.lat)) && Number.isFinite(Number(lastHistory.lng))) {
       const toRad = (deg) => (deg * Math.PI) / 180;
-      const dLat = toRad(lat - Number(prevLoc.lat));
-      const dLng = toRad(lng - Number(prevLoc.lng));
+      const dLat = toRad(lat - Number(lastHistory.lat));
+      const dLng = toRad(lng - Number(lastHistory.lng));
       const a =
         Math.sin(dLat / 2) ** 2 +
-        Math.cos(toRad(Number(prevLoc.lat))) * Math.cos(toRad(lat)) * Math.sin(dLng / 2) ** 2;
+        Math.cos(toRad(Number(lastHistory.lat))) * Math.cos(toRad(lat)) * Math.sin(dLng / 2) ** 2;
       movedMeters = 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-      elapsedMs = Math.abs(recordedAt - Number(prevLoc.updated_at || 0));
+      elapsedMs = Math.abs(recordedAt - Number(lastHistory.recorded_at || 0));
     }
+
+    const gpsPolicy = policyRow
+      ? {
+          enabled: Number(policyRow.enabled) !== 0,
+          mode: policyRow.mode === 'allday' ? 'allday' : 'workhours',
+          workStart: isValidTimeStr(String(policyRow.work_start || '')) ? policyRow.work_start : '07:00',
+          workEnd: isValidTimeStr(String(policyRow.work_end || '')) ? policyRow.work_end : '20:00',
+          retentionDays: Math.min(15, Math.max(1, Number(policyRow.retention_days || 2))),
+        }
+      : { enabled: true, mode: 'workhours', workStart: '07:00', workEnd: '20:00', retentionDays: 2 };
+
+    const curHm = getPeruTimeStr(recordedAt);
+    const inWorkWindow =
+      gpsPolicy.mode === 'allday'
+        ? true
+        : gpsPolicy.workStart <= gpsPolicy.workEnd
+          ? curHm >= gpsPolicy.workStart && curHm <= gpsPolicy.workEnd
+          : curHm >= gpsPolicy.workStart || curHm <= gpsPolicy.workEnd;
+    const shouldSaveByPolicy = boost.liveBoostActive || (gpsPolicy.enabled && inWorkWindow);
 
     let recordedHistory = false;
     let deduplicated = false;
 
-    // Load company GPS trail policy (auto-defaults to enabled, 07:00-20:00 Peru time, 2 days retention)
-    let gpsPolicy = { enabled: true, mode: 'workhours', workStart: '07:00', workEnd: '20:00', retentionDays: 2 };
-    try {
-      const pRow = await env.DB.prepare(
-        `SELECT enabled, mode, work_start, work_end, retention_days
-         FROM company_gps_settings WHERE company_id = ?`
-      )
-        .bind(companyId)
-        .first();
-      if (pRow) {
-        gpsPolicy = {
-          enabled: Number(pRow.enabled) !== 0,
-          mode: pRow.mode === 'allday' ? 'allday' : 'workhours',
-          workStart: /^\d{2}:\d{2}$/.test(String(pRow.work_start || '')) ? pRow.work_start : '07:00',
-          workEnd: /^\d{2}:\d{2}$/.test(String(pRow.work_end || '')) ? pRow.work_end : '20:00',
-          retentionDays: Math.min(15, Math.max(1, Number(pRow.retention_days || 2))),
-        };
-      }
-    } catch {
-      // Table not created yet; keep defaults
-    }
-
-    const curHm = getPeruTimeStr(recordedAt);
-    const inWorkWindow = (() => {
-      if (gpsPolicy.mode === 'allday') return true;
-      const start = gpsPolicy.workStart;
-      const end = gpsPolicy.workEnd;
-      if (start <= end) return curHm >= start && curHm <= end;
-      return curHm >= start || curHm <= end;
-    })();
-    const shouldSaveByPolicy = boost.liveBoostActive || (gpsPolicy.enabled && inWorkWindow);
-
-    if (shouldSaveByPolicy && (!prevLoc || movedMeters >= 12 || elapsedMs >= 60000 || body.forceHistory === true || boost.liveBoostActive)) {
-      const recordedDate = isValidDateStr(body.localDate) ? body.localDate : today;
-      const retentionCutoff = now - gpsPolicy.retentionDays * 24 * 60 * 60 * 1000;
+    if (shouldSaveByPolicy && (!lastHistory || movedMeters >= 12 || elapsedMs >= 60000 || body.forceHistory === true || boost.liveBoostActive)) {
+      // ALWAYS compute Peru date server-side from recordedAt (prevents UTC evening rollover bug)
+      const recordedDate = getPeruDateStr(recordedAt);
       try {
-        if (idempotencyKey) {
-          const dup = await env.DB.prepare(
-            `SELECT id FROM collector_location_history WHERE company_id = ? AND idempotency_key = ?`
+        const res = await env.DB.prepare(
+          `INSERT OR IGNORE INTO collector_location_history
+             (company_id, user_id, lat, lng, accuracy, recorded_date, recorded_at, idempotency_key)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+          .bind(companyId, session.user_id, lat, lng, accuracy, recordedDate, recordedAt, idempotencyKey)
+          .run();
+        if (res?.meta?.changes > 0) recordedHistory = true;
+        else if (idempotencyKey) deduplicated = true;
+      } catch (err) {
+        if (String(err?.message || '').includes('no such column')) {
+          await env.DB.prepare(
+            `INSERT INTO collector_location_history (company_id, user_id, lat, lng, accuracy, recorded_date, recorded_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`
           )
-            .bind(companyId, idempotencyKey)
-            .first();
-          if (dup) {
-            deduplicated = true;
-          } else {
-            await env.DB.batch([
-              env.DB.prepare(
-                `INSERT OR IGNORE INTO collector_location_history (company_id, user_id, lat, lng, accuracy, recorded_date, recorded_at, idempotency_key)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-              ).bind(companyId, session.user_id, lat, lng, accuracy, recordedDate, recordedAt, idempotencyKey),
-              env.DB.prepare(
-                `DELETE FROM collector_location_history WHERE company_id = ? AND recorded_at < ?`
-              ).bind(companyId, retentionCutoff),
-            ]);
-            recordedHistory = true;
-          }
-        } else {
-          await env.DB.batch([
-            env.DB.prepare(
-              `INSERT INTO collector_location_history (company_id, user_id, lat, lng, accuracy, recorded_date, recorded_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)`
-            ).bind(companyId, session.user_id, lat, lng, accuracy, recordedDate, recordedAt),
-            env.DB.prepare(
-              `DELETE FROM collector_location_history WHERE company_id = ? AND recorded_at < ?`
-            ).bind(companyId, retentionCutoff),
-          ]);
+            .bind(companyId, session.user_id, lat, lng, accuracy, recordedDate, recordedAt)
+            .run();
           recordedHistory = true;
         }
-      } catch {
-        // Fallback when migration_v1_0_0_4.sql (idempotency_key) is not yet applied
-        try {
-          await env.DB.batch([
-            env.DB.prepare(
-              `INSERT INTO collector_location_history (company_id, user_id, lat, lng, accuracy, recorded_date, recorded_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)`
-            ).bind(companyId, session.user_id, lat, lng, accuracy, recordedDate, recordedAt),
-            env.DB.prepare(
-              `DELETE FROM collector_location_history WHERE company_id = ? AND recorded_at < ?`
-            ).bind(companyId, retentionCutoff),
-          ]);
-          recordedHistory = true;
-        } catch {}
       }
     }
 
@@ -527,7 +556,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
   // GET /api/app/clients/:id/history — Paginated payment history
   const cliHistMatch = path.match(/^\/api\/app\/clients\/([^/]+)\/history$/);
   if (cliHistMatch && method === 'GET') {
-    const clientId = cliHistMatch[1];
+    const clientId = decodePathParam(cliHistMatch[1]);
     const client = await getAuthorizedClient(env, session, clientId);
     if (!client) return forbidden('Cliente no encontrado o fuera de tu ruta.');
 
@@ -542,7 +571,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
       env.DB.prepare(
         `SELECT p.*, u.full_name AS collector_name, u.username AS collector_username
          FROM payments p
-         LEFT JOIN users u ON u.id = p.collector_id
+         LEFT JOIN users u ON u.id = p.collector_id AND u.company_id = p.company_id
          WHERE p.company_id = ? AND p.client_id = ?
          ORDER BY p.paid_date DESC, p.created_at DESC
          LIMIT ? OFFSET ?`
@@ -560,7 +589,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
     });
   }
 
-  // Helper: find duplicate client by normalized DNI or phone strictly within session.company_id
+  // Indexed duplicate client check strictly within session.company_id (eliminates full-table scan!)
   async function findCompanyClientConflict(rawDni, rawPhone, excludeClientId = null) {
     const normDni = normalizeDni(rawDni);
     const normPhone = normalizePhoneDigits(rawPhone);
@@ -568,66 +597,52 @@ export async function handleAppRoutes(path, method, request, env, session) {
     let phoneMatch = null;
 
     if (normDni.length >= 6) {
-      const rows = await env.DB.prepare(
+      const row = await env.DB.prepare(
         `SELECT c.id, c.dni, c.first_name, c.last_name, c.assigned_collector_id, c.deleted_at,
-                u.full_name AS collector_name, u.username AS collector_username
+                c.is_blacklisted, c.blacklist_reason,
+                u.full_name AS collector_name, u.username AS collector_username,
+                (SELECT COUNT(*) FROM loans l
+                 WHERE l.company_id = c.company_id AND l.client_id = c.id
+                   AND l.status = 'activo' AND l.approval_status = 'approved' AND l.deleted_at IS NULL) AS active_loans
          FROM clients c
          LEFT JOIN users u ON u.id = c.assigned_collector_id AND u.company_id = c.company_id
-         WHERE c.company_id = ? AND c.dni IS NOT NULL AND c.dni != ''`
+         WHERE c.company_id = ? AND UPPER(REPLACE(REPLACE(COALESCE(c.dni, ''), '-', ''), ' ', '')) = ?
+           AND (? IS NULL OR c.id != ?)
+         LIMIT 1`
       )
-        .bind(companyId)
-        .all();
-      for (const r of rows.results || []) {
-        if (excludeClientId && r.id === excludeClientId) continue;
-        if (normalizeDni(r.dni) === normDni) {
-          dniMatch = r;
-          break;
-        }
-      }
-      if (dniMatch) {
-        let blacklistInfo = { is_blacklisted: 0, blacklist_reason: null };
-        try {
-          const bl = await env.DB.prepare('SELECT is_blacklisted, blacklist_reason FROM clients WHERE id = ? AND company_id = ?')
-            .bind(dniMatch.id, companyId)
-            .first();
-          if (bl) blacklistInfo = bl;
-        } catch {}
-        const activeLoanRow = await env.DB.prepare(
-          `SELECT COUNT(*) AS cnt FROM loans WHERE company_id = ? AND client_id = ? AND status = 'activo' AND deleted_at IS NULL`
-        )
-          .bind(companyId, dniMatch.id)
-          .first();
+        .bind(companyId, normDni, excludeClientId, excludeClientId)
+        .first();
+      if (row) {
         dniMatch = {
-          ...dniMatch,
-          is_blacklisted: Number(blacklistInfo.is_blacklisted || 0) === 1,
-          blacklist_reason: blacklistInfo.blacklist_reason || null,
-          has_active_loan: Number(activeLoanRow?.cnt || 0) > 0,
+          ...row,
+          is_blacklisted: Number(row.is_blacklisted || 0) === 1,
+          blacklist_reason: row.blacklist_reason || null,
+          has_active_loan: Number(row.active_loans || 0) > 0,
         };
       }
     }
 
     if (!dniMatch && normPhone.length >= 7) {
-      const pRows = await env.DB.prepare(
+      const pRow = await env.DB.prepare(
         `SELECT c.id, c.phone, c.assigned_collector_id, u.full_name AS collector_name
          FROM clients c
          LEFT JOIN users u ON u.id = c.assigned_collector_id AND u.company_id = c.company_id
-         WHERE c.company_id = ? AND c.deleted_at IS NULL AND c.phone IS NOT NULL AND c.phone != ''`
+         WHERE c.company_id = ? AND c.deleted_at IS NULL
+           AND (c.phone = ? OR c.phone LIKE ?)
+           AND (? IS NULL OR c.id != ?)
+         LIMIT 1`
       )
-        .bind(companyId)
-        .all();
-      for (const r of pRows.results || []) {
-        if (excludeClientId && r.id === excludeClientId) continue;
-        if (normalizePhoneDigits(r.phone) === normPhone) {
-          phoneMatch = r;
-          break;
-        }
+        .bind(companyId, normPhone, `%${normPhone}`, excludeClientId, excludeClientId)
+        .first();
+      if (pRow && normalizePhoneDigits(pRow.phone) === normPhone) {
+        phoneMatch = pRow;
       }
     }
 
     return { dniMatch, phoneMatch };
   }
 
-  // GET /api/app/clients/check-duplicate?dni=&phone=&excludeId=
+  // GET /api/app/clients/check-duplicate
   if (path === '/api/app/clients/check-duplicate' && method === 'GET') {
     const rawDni = url.searchParams.get('dni') || '';
     const rawPhone = url.searchParams.get('phone') || '';
@@ -682,7 +697,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
     return json({ ok: true, duplicate: false, dniExists: false, phoneWarning: false, phoneMatches: false });
   }
 
-  // POST /api/app/clients — Collector always creates assigned to self; strictly prevents duplicate DNI within same company
+  // POST /api/app/clients
   if (path === '/api/app/clients' && method === 'POST') {
     const body = await readJson(request);
     const mutationId = cleanText(body.mutationId, 80) || null;
@@ -699,11 +714,9 @@ export async function handleAppRoutes(path, method, request, env, session) {
     const phone = cleanText(body.phone, 24);
     const address = cleanText(body.address, 200);
     const notes = cleanText(body.notes, 500);
-    const hasCoords = body.lat !== undefined && body.lng !== undefined && body.lat !== '' && body.lng !== '';
-    const lat = hasCoords && isValidCoord(body.lat, body.lng) ? Number(body.lat) : null;
-    const lng = hasCoords && isValidCoord(body.lat, body.lng) ? Number(body.lng) : null;
+    const lat = isValidCoord(body.lat, body.lng) ? Number(body.lat) : null;
+    const lng = isValidCoord(body.lat, body.lng) ? Number(body.lng) : null;
 
-    // Intra-company duplicate DNI check (companies remain 100% isolated from each other)
     if (dni.length >= 6) {
       const { dniMatch } = await findCompanyClientConflict(dni, null, null);
       if (dniMatch) {
@@ -733,30 +746,40 @@ export async function handleAppRoutes(path, method, request, env, session) {
     let assignedCollectorId = session.user_id;
     if (session.role === 'admin' && body.assignedCollectorId) {
       const col = await env.DB.prepare(
-        `SELECT id FROM users WHERE id = ? AND company_id = ? AND role = 'collector'`
+        `SELECT id FROM users WHERE id = ? AND company_id = ? AND role = 'collector' AND status = 'active'`
       )
         .bind(cleanText(body.assignedCollectorId, 64), companyId)
         .first();
-      if (col) assignedCollectorId = col.id;
+      if (!col) return badRequest('El cobrador asignado no existe o está desactivado en tu empresa.');
+      assignedCollectorId = col.id;
     }
 
-    const id = await resolveSafeId(env, 'clients', body.id, 'cli');
-    await env.DB.prepare(
-      `INSERT INTO clients (id, company_id, assigned_collector_id, dni, first_name, last_name, phone, address, lat, lng, notes, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-      .bind(id, companyId, assignedCollectorId, dni, firstName, lastName, phone, address, lat, lng, notes, now, now)
-      .run();
+    // Server-generated ID eliminates cross-tenant ID oracle
+    const id = makeId('cli');
+    try {
+      await env.DB.prepare(
+        `INSERT INTO clients (id, company_id, assigned_collector_id, dni, first_name, last_name, phone, address, lat, lng, notes, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+        .bind(id, companyId, assignedCollectorId, dni, firstName, lastName, phone, address, lat, lng, notes, now, now)
+        .run();
+    } catch (err) {
+      if (String(err?.message || '').includes('UNIQUE')) {
+        return conflict('Este DNI ya está registrado en tu empresa.');
+      }
+      throw err;
+    }
 
     await recordMutation(env, companyId, mutationId, 'client', id);
+    await touchCompanySync(env, companyId, now);
     await logAudit(env, companyId, session.user_id, 'CREAR_CLIENTE', `${firstName} ${lastName}${dni ? ' (DNI ' + dni + ')' : ''}`);
     return json({ ok: true, id }, 201);
   }
 
-  // PATCH / DELETE (Soft-delete to Papelera) /api/app/clients/:id
+  // PATCH / DELETE /api/app/clients/:id
   const cliMatch = path.match(/^\/api\/app\/clients\/([^/]+)$/);
   if (cliMatch && method === 'PATCH') {
-    const clientId = cliMatch[1];
+    const clientId = decodePathParam(cliMatch[1]);
     const existing = await getAuthorizedClient(env, session, clientId);
     if (!existing) return forbidden('Cliente no encontrado o fuera de tu ruta.');
 
@@ -782,10 +805,16 @@ export async function handleAppRoutes(path, method, request, env, session) {
 
     let lat = existing.lat;
     let lng = existing.lng;
-    if (body.lat !== undefined && body.lng !== undefined) {
-      if (!isValidCoord(body.lat, body.lng)) return badRequest('Coordenadas GPS inválidas.');
-      lat = Number(body.lat);
-      lng = Number(body.lng);
+    const hasLatInput = body.lat !== undefined || body.lng !== undefined;
+    if (hasLatInput) {
+      if (body.lat === null && body.lng === null) {
+        lat = null;
+        lng = null;
+      } else if (body.lat !== '' && body.lng !== '') {
+        if (!isValidCoord(body.lat, body.lng)) return badRequest('Coordenadas GPS inválidas.');
+        lat = Number(body.lat);
+        lng = Number(body.lng);
+      }
     }
 
     await env.DB.prepare(
@@ -808,22 +837,24 @@ export async function handleAppRoutes(path, method, request, env, session) {
       )
       .run();
 
+    await touchCompanySync(env, companyId, now);
     return json({ ok: true, id: clientId });
   }
 
   if (cliMatch && method === 'DELETE') {
-    const clientId = cliMatch[1];
+    const clientId = decodePathParam(cliMatch[1]);
     const existing = await getAuthorizedClient(env, session, clientId);
     if (!existing) return forbidden('Cliente no encontrado o fuera de tu ruta.');
 
-    // Collectors can only hide an own client created today with ZERO loans/payments (protects company ledger)
     if (session.role === 'collector') {
       const createdDate = getPeruDateStr(Number(existing.created_at || 0));
       const counts = await env.DB.prepare(
         `SELECT
           (SELECT COUNT(*) FROM loans WHERE company_id = ? AND client_id = ? AND deleted_at IS NULL) AS loans_cnt,
           (SELECT COUNT(*) FROM payments WHERE company_id = ? AND client_id = ?) AS pays_cnt`
-      ).bind(companyId, clientId, companyId, clientId).first();
+      )
+        .bind(companyId, clientId, companyId, clientId)
+        .first();
       if (createdDate !== today || Number(counts?.loans_cnt || 0) > 0 || Number(counts?.pays_cnt || 0) > 0) {
         return forbidden('Solo puedes mover a papelera clientes creados hoy sin préstamos ni pagos. Solicítalo al administrador.');
       }
@@ -832,6 +863,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
     await env.DB.prepare('UPDATE clients SET deleted_at = ?, deleted_by = ?, updated_at = ? WHERE id = ? AND company_id = ?')
       .bind(now, session.user_id, now, clientId, companyId)
       .run();
+    await touchCompanySync(env, companyId, now);
     await logAudit(env, companyId, session.user_id, 'MOVER_PAPELERA', `Cliente archivado: ${existing.first_name} ${existing.last_name}`);
     return json({ ok: true });
   }
@@ -864,7 +896,6 @@ export async function handleAppRoutes(path, method, request, env, session) {
       );
     }
 
-    // Check optional collector autonomous loan limit (configured by Admin)
     let approvalStatus = 'approved';
     if (session.role === 'collector') {
       try {
@@ -878,32 +909,10 @@ export async function handleAppRoutes(path, method, request, env, session) {
       } catch {}
     }
 
-    const rawLoanId = cleanText(body.id, 64);
-    if (rawLoanId && /^[a-zA-Z0-9_-]{4,64}$/.test(rawLoanId)) {
-      const existingLoan = await env.DB.prepare(
-        'SELECT id, status, paid_amount, approval_status FROM loans WHERE id = ? AND company_id = ?'
-      )
-        .bind(rawLoanId, companyId)
-        .first();
-      if (existingLoan) {
-        return json(
-          {
-            ok: true,
-            id: existingLoan.id,
-            duplicated: true,
-            paidAmount: Number(existingLoan.paid_amount || 0),
-            loanStatus: existingLoan.status || 'activo',
-            approvalStatus: existingLoan.approval_status || 'approved',
-          },
-          409
-        );
-      }
-    }
-
     const total = roundMoney(principal * (1 + interest / 100));
     const dailyQuota = roundMoney(total / 24);
     const schedule = generate24Schedule(startDate);
-    const id = await resolveSafeId(env, 'loans', body.id, 'ln');
+    const id = makeId('ln');
 
     try {
       await env.DB.prepare(
@@ -928,8 +937,9 @@ export async function handleAppRoutes(path, method, request, env, session) {
           now
         )
         .run();
-    } catch {
-      // Fallback for pre-migration DB without approval_status column
+    } catch (err) {
+      // Only fall back when the legacy schema lacks approval_status — never silently approve on other errors
+      if (!String(err?.message || '').includes('no column named approval_status')) throw err;
       approvalStatus = 'approved';
       await env.DB.prepare(
         `INSERT INTO loans (id, company_id, client_id, principal, interest, total, daily_quota, paid_amount, start_date, schedule_json, status, created_by, created_at, updated_at)
@@ -940,6 +950,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
     }
 
     await recordMutation(env, companyId, mutationId, 'loan', id);
+    await touchCompanySync(env, companyId, now);
     await logAudit(
       env,
       companyId,
@@ -950,31 +961,36 @@ export async function handleAppRoutes(path, method, request, env, session) {
     return json({ ok: true, id, total, dailyQuota, schedule, approvalStatus, requiresApproval: approvalStatus === 'pending' }, 201);
   }
 
-  // PATCH / DELETE /api/app/loans/:id
+  // PATCH / DELETE /api/app/loans/:id — Manual status overrides strictly Admin-only!
   const loanDelMatch = path.match(/^\/api\/app\/loans\/([^/]+)$/);
   if (loanDelMatch && method === 'PATCH') {
-    const loanId = loanDelMatch[1];
+    if (session.role !== 'admin') {
+      return forbidden('Solo el administrador puede modificar manualmente el estado de un préstamo.');
+    }
+    const loanId = decodePathParam(loanDelMatch[1]);
     const loan = await env.DB.prepare('SELECT * FROM loans WHERE id = ? AND company_id = ? AND deleted_at IS NULL')
       .bind(loanId, companyId)
       .first();
     if (!loan) return notFound('Préstamo no encontrado.');
-    const client = await getAuthorizedClient(env, session, loan.client_id);
-    if (!client) return forbidden('No tienes permisos sobre este préstamo.');
 
     const body = await readJson(request);
     const allowedStatus = new Set(['activo', 'pagado', 'refinanciado']);
-    const nextStatus = body.status && allowedStatus.has(body.status) ? body.status : loan.status;
+    if (!body.status || !allowedStatus.has(body.status)) {
+      return badRequest('Estado inválido (activo, pagado o refinanciado).');
+    }
     await env.DB.prepare('UPDATE loans SET status = ?, updated_at = ? WHERE id = ? AND company_id = ?')
-      .bind(nextStatus, now, loanId, companyId)
+      .bind(body.status, now, loanId, companyId)
       .run();
-    return json({ ok: true, id: loanId, status: nextStatus });
+    await touchCompanySync(env, companyId, now);
+    await logAudit(env, companyId, session.user_id, 'CAMBIAR_ESTADO_PRESTAMO', `Préstamo ${loanId}: ${loan.status} -> ${body.status}`);
+    return json({ ok: true, id: loanId, status: body.status });
   }
 
   if (loanDelMatch && method === 'DELETE') {
     if (session.role !== 'admin') {
       return forbidden('Solo el administrador puede archivar préstamos.');
     }
-    const loanId = loanDelMatch[1];
+    const loanId = decodePathParam(loanDelMatch[1]);
     const loan = await env.DB.prepare('SELECT * FROM loans WHERE id = ? AND company_id = ? AND deleted_at IS NULL')
       .bind(loanId, companyId)
       .first();
@@ -982,22 +998,37 @@ export async function handleAppRoutes(path, method, request, env, session) {
     await env.DB.prepare('UPDATE loans SET deleted_at = ?, deleted_by = ?, updated_at = ? WHERE id = ? AND company_id = ?')
       .bind(now, session.user_id, now, loanId, companyId)
       .run();
+    await touchCompanySync(env, companyId, now);
     await logAudit(env, companyId, session.user_id, 'MOVER_PAPELERA', `Préstamo archivado: ${loanId} (S/ ${Number(loan.principal).toFixed(2)})`);
     return json({ ok: true });
   }
 
-  // POST /api/app/loans/:id/refinance
+  // POST /api/app/loans/:id/refinance — Atomic, idempotent, enforces approval, blacklist & collector cap
   const refMatch = path.match(/^\/api\/app\/loans\/([^/]+)\/refinance$/);
   if (refMatch && method === 'POST') {
-    const oldLoanId = refMatch[1];
+    const oldLoanId = decodePathParam(refMatch[1]);
     const body = await readJson(request);
+    const mutationId = cleanText(body.mutationId, 80) || null;
+    if (mutationId) {
+      const prev = await checkMutation(env, companyId, mutationId);
+      if (prev) return json({ ok: true, id: prev.entity_id, duplicated: true });
+    }
+
     const oldLoan = await env.DB.prepare('SELECT * FROM loans WHERE id = ? AND company_id = ? AND deleted_at IS NULL')
       .bind(oldLoanId, companyId)
       .first();
     if (!oldLoan || oldLoan.status !== 'activo') return badRequest('Préstamo activo no encontrado.');
+    if (oldLoan.approval_status && oldLoan.approval_status !== 'approved') {
+      return forbidden('No se puede refinanciar un préstamo pendiente o rechazado.');
+    }
 
     const client = await getAuthorizedClient(env, session, oldLoan.client_id);
     if (!client) return forbidden('No tienes permisos sobre este cliente.');
+    if (Number(client.is_blacklisted || 0) === 1) {
+      return forbidden(
+        `No se puede refinanciar: cliente bloqueado en Lista Negra${client.blacklist_reason ? ` (${client.blacklist_reason})` : ''}.`
+      );
+    }
 
     const remaining = Math.max(0, roundMoney(Number(oldLoan.total) - Number(oldLoan.paid_amount)));
     const extra = roundMoney(body.extraCapital ?? 0);
@@ -1006,20 +1037,38 @@ export async function handleAppRoutes(path, method, request, env, session) {
     if (!Number.isFinite(interest) || interest < 0 || interest > 300) return badRequest('Interés debe estar entre 0% y 300%.');
 
     const newBase = roundMoney(remaining + extra);
-    if (newBase <= 0) return badRequest('El capital refinanciado debe ser mayor a 0.');
+    if (!isPositiveAmount(newBase, 2000000)) return badRequest('El capital refinanciado debe ser mayor a 0.');
+
+    // Enforce collector's autonomous loan limit on refinanced principal
+    let approvalStatus = 'approved';
+    if (session.role === 'collector') {
+      try {
+        const uRow = await env.DB.prepare('SELECT max_auto_loan_amount FROM users WHERE id = ? AND company_id = ?')
+          .bind(session.user_id, companyId)
+          .first();
+        const cap = Number(uRow?.max_auto_loan_amount || 0);
+        if (cap > 0 && newBase > cap) {
+          approvalStatus = 'pending';
+        }
+      } catch {}
+    }
 
     const newTotal = roundMoney(newBase * (1 + interest / 100));
     const newDaily = roundMoney(newTotal / 24);
     const startDate = isValidDateStr(body.startDate) ? body.startDate : today;
     const schedule = generate24Schedule(startDate);
-    const newId = await resolveSafeId(env, 'loans', body.id, 'ln');
+    const newId = makeId('ln');
 
-    await env.DB.batch([
-      env.DB.prepare(`UPDATE loans SET status = 'refinanciado', updated_at = ? WHERE id = ? AND company_id = ?`)
-        .bind(now, oldLoanId, companyId),
+    // Conditional INSERT BEFORE UPDATE inside atomic batch prevents TOCTOU double-refinance
+    const batchResults = await env.DB.batch([
       env.DB.prepare(
-        `INSERT INTO loans (id, company_id, client_id, principal, interest, total, daily_quota, paid_amount, start_date, schedule_json, status, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'activo', ?, ?, ?)`
+        `INSERT INTO loans (id, company_id, client_id, principal, interest, total, daily_quota, paid_amount, start_date, schedule_json, status, approval_status, approved_by, approved_at, created_by, created_at, updated_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'activo', ?, ?, ?, ?, ?, ?
+         WHERE EXISTS (
+           SELECT 1 FROM loans
+           WHERE id = ? AND company_id = ? AND status = 'activo'
+             AND COALESCE(approval_status, 'approved') = 'approved' AND deleted_at IS NULL
+         )`
       ).bind(
         newId,
         companyId,
@@ -1030,23 +1079,49 @@ export async function handleAppRoutes(path, method, request, env, session) {
         newDaily,
         startDate,
         JSON.stringify(schedule),
+        approvalStatus,
+        approvalStatus === 'approved' ? session.user_id : null,
+        approvalStatus === 'approved' ? now : null,
         session.user_id,
         now,
-        now
+        now,
+        oldLoanId,
+        companyId
       ),
+      env.DB.prepare(
+        `UPDATE loans SET status = 'refinanciado', updated_at = ?
+         WHERE id = ? AND company_id = ? AND status = 'activo' AND deleted_at IS NULL`
+      ).bind(now, oldLoanId, companyId),
     ]);
 
+    if (!batchResults?.[0]?.meta?.changes || !batchResults?.[1]?.meta?.changes) {
+      return conflict('Este préstamo ya fue refinanciado o modificado concurrentemente.');
+    }
+
+    await recordMutation(env, companyId, mutationId, 'loan', newId);
+    await touchCompanySync(env, companyId, now);
     await logAudit(
       env,
       companyId,
       session.user_id,
       'REFINANCIAR',
-      `${client.first_name} ${client.last_name}: ${oldLoanId} -> ${newId} (Base S/${newBase.toFixed(2)}, Total S/${newTotal.toFixed(2)})`
+      `${client.first_name} ${client.last_name}: ${oldLoanId} -> ${newId} (Base S/${newBase.toFixed(2)}, Extra S/${extra.toFixed(2)}, Total S/${newTotal.toFixed(2)})`
     );
-    return json({ ok: true, id: newId, total: newTotal, dailyQuota: newDaily, schedule }, 201);
+    return json(
+      {
+        ok: true,
+        id: newId,
+        total: newTotal,
+        dailyQuota: newDaily,
+        schedule,
+        approvalStatus,
+        requiresApproval: approvalStatus === 'pending',
+      },
+      201
+    );
   }
 
-  // POST /api/app/visits — No-pay field visits with idempotency
+  // POST /api/app/visits — No-pay field visits with idempotency & loan validation
   if (path === '/api/app/visits' && method === 'POST') {
     const body = await readJson(request);
     const mutationId = cleanText(body.mutationId, 80) || null;
@@ -1060,49 +1135,57 @@ export async function handleAppRoutes(path, method, request, env, session) {
     const reason = cleanText(body.reason, 60) || null;
     const promiseDate = isValidDateStr(body.promiseDate) ? body.promiseDate : null;
     const note = cleanText(body.note, 250) || (reason ? `${reason}${promiseDate ? ` (Promesa: ${promiseDate})` : ''}` : 'Visita sin pago');
-    const visitDate = isValidDateStr(body.visitDate || body.date) ? (body.visitDate || body.date) : today;
-    const visitTime = /^\d{2}:\d{2}$/.test(String(body.visitTime || body.time || ''))
-      ? String(body.visitTime || body.time)
-      : getPeruTimeStr();
+    const visitDate = isValidDateStr(body.visitDate || body.date) ? body.visitDate || body.date : today;
+    const rawTime = String(body.visitTime || body.time || '').trim();
+    const visitTime = isValidTimeStr(rawTime) ? rawTime : getPeruTimeStr();
 
     if (!clientId) return badRequest('Cliente requerido.');
     const client = await getAuthorizedClient(env, session, clientId);
     if (!client) return forbidden('No tienes permisos sobre este cliente.');
 
-    const visitId = await resolveSafeId(env, 'visits', body.id, 'vis');
+    let validatedLoanId = '';
+    if (loanId) {
+      const ln = await env.DB.prepare(
+        'SELECT id FROM loans WHERE id = ? AND company_id = ? AND client_id = ? AND deleted_at IS NULL'
+      )
+        .bind(loanId, companyId, clientId)
+        .first();
+      if (!ln) return badRequest('El préstamo asociado a la visita no pertenece a este cliente.');
+      validatedLoanId = ln.id;
+    }
+
+    const visitId = makeId('vis');
     try {
       await env.DB.prepare(
-        `INSERT INTO visits (id, company_id, loan_id, client_id, collector_id, visit_date, visit_time, note, reason, promise_date, mutation_id, created_at)
+        `INSERT OR IGNORE INTO visits (id, company_id, loan_id, client_id, collector_id, visit_date, visit_time, note, reason, promise_date, mutation_id, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-        .bind(visitId, companyId, loanId, clientId, session.user_id, visitDate, visitTime, note, reason, promiseDate, mutationId, now)
+        .bind(visitId, companyId, validatedLoanId, clientId, session.user_id, visitDate, visitTime, note, reason, promiseDate, mutationId, now)
         .run();
       await recordMutation(env, companyId, mutationId, 'visit', visitId);
-    } catch {
-      try {
-        await env.DB.prepare(
-          `INSERT INTO visits (id, company_id, loan_id, client_id, collector_id, visit_date, visit_time, note, mutation_id, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-          .bind(visitId, companyId, loanId, clientId, session.user_id, visitDate, visitTime, note, mutationId, now)
-          .run();
-        await recordMutation(env, companyId, mutationId, 'visit', visitId);
-      } catch {
-        await logAudit(env, companyId, session.user_id, 'VISITA_SIN_PAGO', `${client.first_name} ${client.last_name}: ${note}`);
-        return json({ ok: true, id: visitId, fallbackAudit: true }, 201);
-      }
+    } catch (err) {
+      if (!String(err?.message || '').includes('no such column')) throw err;
+      await env.DB.prepare(
+        `INSERT OR IGNORE INTO visits (id, company_id, loan_id, client_id, collector_id, visit_date, visit_time, note, mutation_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+        .bind(visitId, companyId, validatedLoanId, clientId, session.user_id, visitDate, visitTime, note, mutationId, now)
+        .run();
+      await recordMutation(env, companyId, mutationId, 'visit', visitId);
     }
+    await touchCompanySync(env, companyId, now);
     return json({ ok: true, id: visitId, visitDate, visitTime, reason, promiseDate }, 201);
   }
 
-  // POST /api/app/payments
+  // POST /api/app/payments — Atomic SQL balance update, overpayment & approval guards, full audit
   if (path === '/api/app/payments' && method === 'POST') {
     const body = await readJson(request);
     const loanId = cleanText(body.loanId, 64);
     const amount = roundMoney(body.amount);
     const methodPay = PAYMENT_METHODS.has(body.method) ? body.method : null;
     const paidDate = isValidDateStr(body.paidDate) ? body.paidDate : today;
-    const paidTime = /^\d{2}:\d{2}$/.test(String(body.paidTime || '')) ? String(body.paidTime) : getPeruTimeStr();
+    const rawTime = String(body.paidTime || '').trim();
+    const paidTime = isValidTimeStr(rawTime) ? rawTime : getPeruTimeStr();
     const note = cleanText(body.note, 200);
     const mutationId = cleanText(body.mutationId, 80) || null;
 
@@ -1119,9 +1202,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
     if (!client) return forbidden('No tienes permisos para cobrar a este cliente.');
 
     if (mutationId) {
-      const dup = await env.DB.prepare(
-        'SELECT id, amount FROM payments WHERE company_id = ? AND mutation_id = ?'
-      )
+      const dup = await env.DB.prepare('SELECT id, amount FROM payments WHERE company_id = ? AND mutation_id = ?')
         .bind(companyId, mutationId)
         .first();
       if (dup) {
@@ -1135,13 +1216,20 @@ export async function handleAppRoutes(path, method, request, env, session) {
       }
     }
 
+    if (loan.approval_status && loan.approval_status !== 'approved') {
+      return forbidden('Este préstamo aún espera aprobación del administrador y no puede recibir cobros.');
+    }
     if (loan.status !== 'activo') {
       return badRequest('Este préstamo ya no se encuentra activo.');
     }
 
-    const payId = await resolveSafeId(env, 'payments', body.id, 'pay');
-    const newPaid = roundMoney(Number(loan.paid_amount) + amount);
-    const newStatus = newPaid >= Number(loan.total) - 0.01 ? 'pagado' : 'activo';
+    const remaining = Math.max(0, roundMoney(Number(loan.total) - Number(loan.paid_amount)));
+    if (amount > remaining + 0.05) {
+      return badRequest(`El cobro (S/ ${amount.toFixed(2)}) excede el saldo pendiente (S/ ${remaining.toFixed(2)}).`);
+    }
+
+    // Snap final rounding gap (e.g., 24 * 4.79 = 114.96 vs 115.00) safely
+    const payId = makeId('pay');
 
     try {
       await env.DB.batch([
@@ -1163,8 +1251,20 @@ export async function handleAppRoutes(path, method, request, env, session) {
           now
         ),
         env.DB.prepare(
-          `UPDATE loans SET paid_amount = ?, status = ?, updated_at = ? WHERE id = ? AND company_id = ?`
-        ).bind(newPaid, newStatus, now, loanId, companyId),
+          `UPDATE loans
+           SET paid_amount = (
+                 SELECT ROUND(COALESCE(SUM(amount), 0), 2)
+                 FROM payments WHERE loan_id = ? AND company_id = ?
+               ),
+               status = CASE
+                 WHEN status = 'refinanciado' THEN 'refinanciado'
+                 WHEN (SELECT ROUND(COALESCE(SUM(amount), 0), 2) FROM payments WHERE loan_id = ? AND company_id = ?) >= total - 0.05
+                 THEN 'pagado'
+                 ELSE 'activo'
+               END,
+               updated_at = ?
+           WHERE id = ? AND company_id = ?`
+        ).bind(loanId, companyId, loanId, companyId, now, loanId, companyId),
       ]);
     } catch (err) {
       if (mutationId && String(err?.message || '').toLowerCase().includes('unique')) {
@@ -1187,12 +1287,25 @@ export async function handleAppRoutes(path, method, request, env, session) {
       throw err;
     }
 
+    const updatedLoan = await env.DB.prepare('SELECT paid_amount, status FROM loans WHERE id = ? AND company_id = ?')
+      .bind(loanId, companyId)
+      .first();
+
+    await touchCompanySync(env, companyId, now);
+    await logAudit(
+      env,
+      companyId,
+      session.user_id,
+      'REGISTRAR_PAGO',
+      `${client.first_name} ${client.last_name}: S/${amount.toFixed(2)} (${methodPay}) · Préstamo ${loanId}`
+    );
+
     return json(
       {
         ok: true,
         id: payId,
-        paidAmount: newPaid,
-        loanStatus: newStatus,
+        paidAmount: roundMoney(updatedLoan?.paid_amount ?? Number(loan.paid_amount) + amount),
+        loanStatus: updatedLoan?.status || 'activo',
         paidDate,
         paidTime,
       },
@@ -1200,10 +1313,10 @@ export async function handleAppRoutes(path, method, request, env, session) {
     );
   }
 
-  // PATCH / DELETE /api/app/payments/:id
+  // PATCH / DELETE /api/app/payments/:id — Atomic batch + locks paidDate for collectors + blocks refinanciado mutations
   const payMatch = path.match(/^\/api\/app\/payments\/([^/]+)$/);
   if (payMatch && method === 'PATCH') {
-    const payId = payMatch[1];
+    const payId = decodePathParam(payMatch[1]);
     const p = await env.DB.prepare('SELECT * FROM payments WHERE id = ? AND company_id = ?')
       .bind(payId, companyId)
       .first();
@@ -1213,77 +1326,104 @@ export async function handleAppRoutes(path, method, request, env, session) {
       return forbidden('Solo el administrador o el cobrador el mismo día puede editar este pago.');
     }
 
+    const loan = await env.DB.prepare('SELECT id, total, status FROM loans WHERE id = ? AND company_id = ?')
+      .bind(p.loan_id, companyId)
+      .first();
+    if (loan?.status === 'refinanciado') {
+      return forbidden('No se pueden editar pagos de un préstamo ya refinanciado.');
+    }
+
     const body = await readJson(request);
     const newAmt = body.amount !== undefined ? roundMoney(body.amount) : Number(p.amount);
     if (!isPositiveAmount(newAmt)) return badRequest('El monto debe ser mayor a 0.');
-    const newDate = isValidDateStr(body.paidDate) ? body.paidDate : p.paid_date;
+
+    // Collectors CANNOT backdate or alter paid_date (prevents hiding today's cash)
+    const newDate = session.role === 'admin' && isValidDateStr(body.paidDate) ? body.paidDate : p.paid_date;
     const newMethod = body.method && PAYMENT_METHODS.has(body.method) ? body.method : p.method;
     const newNote = body.note !== undefined ? cleanText(body.note, 200) : p.note;
 
-    await env.DB.prepare(
-      `UPDATE payments SET amount = ?, paid_date = ?, method = ?, note = ? WHERE id = ? AND company_id = ?`
-    )
-      .bind(newAmt, newDate, newMethod, newNote, payId, companyId)
-      .run();
-
-    const [sumRow, loan] = await Promise.all([
-      env.DB.prepare(`SELECT COALESCE(SUM(amount), 0) AS s FROM payments WHERE loan_id = ? AND company_id = ?`)
-        .bind(p.loan_id, companyId)
-        .first(),
-      env.DB.prepare('SELECT total, status FROM loans WHERE id = ? AND company_id = ?')
-        .bind(p.loan_id, companyId)
-        .first(),
+    await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE payments SET amount = ?, paid_date = ?, method = ?, note = ? WHERE id = ? AND company_id = ?`
+      ).bind(newAmt, newDate, newMethod, newNote, payId, companyId),
+      env.DB.prepare(
+        `UPDATE loans
+         SET paid_amount = (
+               SELECT ROUND(COALESCE(SUM(amount), 0), 2)
+               FROM payments WHERE loan_id = ? AND company_id = ?
+             ),
+             status = CASE
+               WHEN status = 'refinanciado' THEN 'refinanciado'
+               WHEN (SELECT ROUND(COALESCE(SUM(amount), 0), 2) FROM payments WHERE loan_id = ? AND company_id = ?) >= total - 0.05
+               THEN 'pagado'
+               ELSE 'activo'
+             END,
+             updated_at = ?
+         WHERE id = ? AND company_id = ?`
+      ).bind(p.loan_id, companyId, p.loan_id, companyId, now, p.loan_id, companyId),
     ]);
 
-    const totalPaid = roundMoney(sumRow?.s || 0);
-    const newStatus =
-      loan?.status === 'refinanciado'
-        ? 'refinanciado'
-        : totalPaid >= Number(loan?.total || 0) - 0.01
-          ? 'pagado'
-          : 'activo';
+    const freshLoan = await env.DB.prepare('SELECT paid_amount, status FROM loans WHERE id = ? AND company_id = ?')
+      .bind(p.loan_id, companyId)
+      .first();
+    await touchCompanySync(env, companyId, now);
+    await logAudit(
+      env,
+      companyId,
+      session.user_id,
+      'EDITAR_PAGO',
+      `Pago ${payId}: S/${Number(p.amount).toFixed(2)} -> S/${newAmt.toFixed(2)} (${newMethod})${newDate !== p.paid_date ? ` · Fecha ${p.paid_date}->${newDate}` : ''}`
+    );
 
-    await env.DB.prepare('UPDATE loans SET paid_amount = ?, status = ?, updated_at = ? WHERE id = ? AND company_id = ?')
-      .bind(totalPaid, newStatus, now, p.loan_id, companyId)
-      .run();
-    await logAudit(env, companyId, session.user_id, 'EDITAR_PAGO', `Pago ${payId}: S/${Number(p.amount).toFixed(2)} -> S/${newAmt.toFixed(2)} (${newMethod})`);
-
-    return json({ ok: true, id: payId, paidAmount: totalPaid, loanStatus: newStatus });
+    return json({
+      ok: true,
+      id: payId,
+      paidAmount: roundMoney(freshLoan?.paid_amount || 0),
+      loanStatus: freshLoan?.status || 'activo',
+      paidDate: newDate,
+    });
   }
 
   if (payMatch && method === 'DELETE') {
     if (session.role !== 'admin') return forbidden('Solo el administrador puede anular pagos.');
-    const payId = payMatch[1];
+    const payId = decodePathParam(payMatch[1]);
     const p = await env.DB.prepare('SELECT * FROM payments WHERE id = ? AND company_id = ?')
       .bind(payId, companyId)
       .first();
     if (!p) return notFound('Pago no encontrado.');
 
-    await env.DB.prepare('DELETE FROM payments WHERE id = ? AND company_id = ?').bind(payId, companyId).run();
-    const [sumRow, loan] = await Promise.all([
-      env.DB.prepare(`SELECT COALESCE(SUM(amount), 0) AS s FROM payments WHERE loan_id = ? AND company_id = ?`)
-        .bind(p.loan_id, companyId)
-        .first(),
-      env.DB.prepare('SELECT total, status FROM loans WHERE id = ? AND company_id = ?')
-        .bind(p.loan_id, companyId)
-        .first(),
-    ]);
-    const totalPaid = roundMoney(sumRow?.s || 0);
-    const newStatus =
-      loan?.status === 'refinanciado'
-        ? 'refinanciado'
-        : totalPaid >= Number(loan?.total || 0) - 0.01
-          ? 'pagado'
-          : 'activo';
+    const loan = await env.DB.prepare('SELECT id, total, status FROM loans WHERE id = ? AND company_id = ?')
+      .bind(p.loan_id, companyId)
+      .first();
+    if (loan?.status === 'refinanciado') {
+      return forbidden('No se pueden anular pagos de un préstamo ya refinanciado.');
+    }
 
-    await env.DB.prepare('UPDATE loans SET paid_amount = ?, status = ?, updated_at = ? WHERE id = ? AND company_id = ?')
-      .bind(totalPaid, newStatus, now, p.loan_id, companyId)
-      .run();
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM payments WHERE id = ? AND company_id = ?').bind(payId, companyId),
+      env.DB.prepare(
+        `UPDATE loans
+         SET paid_amount = (
+               SELECT ROUND(COALESCE(SUM(amount), 0), 2)
+               FROM payments WHERE loan_id = ? AND company_id = ?
+             ),
+             status = CASE
+               WHEN status = 'refinanciado' THEN 'refinanciado'
+               WHEN (SELECT ROUND(COALESCE(SUM(amount), 0), 2) FROM payments WHERE loan_id = ? AND company_id = ?) >= total - 0.05
+               THEN 'pagado'
+               ELSE 'activo'
+             END,
+             updated_at = ?
+         WHERE id = ? AND company_id = ?`
+      ).bind(p.loan_id, companyId, p.loan_id, companyId, now, p.loan_id, companyId),
+    ]);
+
+    await touchCompanySync(env, companyId, now);
     await logAudit(env, companyId, session.user_id, 'ANULAR_PAGO', `Pago ${payId} anulado (S/ ${Number(p.amount).toFixed(2)})`);
     return json({ ok: true });
   }
 
-  // POST /api/app/media/upload
+  // POST /api/app/media/upload — Strict allowlist + magic-bytes validation + orphan R2 rollback
   if (path === '/api/app/media/upload' && method === 'POST') {
     let form;
     try {
@@ -1306,11 +1446,14 @@ export async function handleAppRoutes(path, method, request, env, session) {
     if (!client) return forbidden('Cliente no encontrado o fuera de tu ruta.');
 
     const isVideoSlot = fieldName === 'confirmationVideo';
-    const mime = (file.type || '').toLowerCase();
+    const mime = String(file.type || '').toLowerCase().split(';')[0].trim();
     let policyWarning = null;
+
+    if (file.size <= 0) return badRequest('El archivo está vacío.');
+
     if (isVideoSlot) {
-      if (mime && !ALLOWED_VIDEO_TYPES.has(mime) && !mime.startsWith('video/')) {
-        return badRequest('El video de confirmación debe ser un archivo de video válido (MP4/WebM/MOV).');
+      if (!ALLOWED_VIDEO_TYPES.has(mime)) {
+        return badRequest('El video de confirmación debe ser un archivo de video válido (MP4, WebM, MOV o MKV).');
       }
       const videoHeight = Number(form.get('videoHeight') || 0);
       const videoDuration = Number(form.get('videoDuration') || 0);
@@ -1327,20 +1470,23 @@ export async function handleAppRoutes(path, method, request, env, session) {
       }
       if (file.size > maxBytes) {
         const mbCap = Math.round(maxBytes / (1024 * 1024));
-        return badRequest(
-          `El video supera el límite de ${mbCap} MB (${videoDuration > 40 ? 'política >40s / 480p' : 'política ≤40s / 720p'}). Grábalo en menor resolución o duración.`
-        );
+        return badRequest(`El video supera el límite de ${mbCap} MB. Grábalo en menor resolución o duración.`);
       }
       if (transcodeFallback && videoHeight > maxAllowedHeight) {
         policyWarning = `Subido con fallback de navegador (${videoHeight}p; objetivo ${maxAllowedHeight}p).`;
       }
     } else {
-      if (mime && !ALLOWED_IMAGE_TYPES.has(mime) && !mime.startsWith('image/')) {
-        return badRequest('Solo se permiten imágenes válidas (JPG, PNG, WebP).');
+      if (!ALLOWED_IMAGE_TYPES.has(mime)) {
+        return badRequest('Solo se permiten imágenes JPG, PNG, WebP o HEIC (SVG no permitido).');
       }
       if (file.size > 8 * 1024 * 1024) return badRequest('La imagen no puede superar los 8 MB.');
     }
-    if (file.size <= 0) return badRequest('El archivo está vacío.');
+
+    // Verify magic bytes header before storing in R2
+    const headBytes = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+    if (!validateMagicBytes(headBytes, isVideoSlot)) {
+      return badRequest('El contenido binario del archivo no coincide con un formato de imagen/video permitido.');
+    }
 
     const [usageRow, existingSlot] = await Promise.all([
       env.DB.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS total_bytes FROM media_files WHERE company_id = ?')
@@ -1357,13 +1503,23 @@ export async function handleAppRoutes(path, method, request, env, session) {
       return forbidden(`Límite de almacenamiento R2 excedido (${session.storage_limit_mb || 500} MB).`);
     }
 
-    const ext = (file.name || (isVideoSlot ? 'mp4' : 'webp')).split('.').pop().replace(/[^a-zA-Z0-9]/g, '').slice(0, 6) || 'bin';
+    const extMap = {
+      'image/jpeg': 'jpg',
+      'image/png': 'png',
+      'image/webp': 'webp',
+      'image/heic': 'heic',
+      'image/heif': 'heif',
+      'video/mp4': 'mp4',
+      'video/webm': 'webm',
+      'video/quicktime': 'mov',
+      'video/x-matroska': 'mkv',
+    };
+    const ext = extMap[mime] || 'bin';
     const mediaId = makeId('med');
     const r2Key = `companies/${companyId}/clients/${clientId}/${fieldName}_${mediaId}.${ext}`;
-    const contentType = mime || (isVideoSlot ? 'video/mp4' : 'image/jpeg');
 
     await env.MEDIA_BUCKET.put(r2Key, file.stream(), {
-      httpMetadata: { contentType },
+      httpMetadata: { contentType: mime },
       customMetadata: { companyId, clientId, fieldName, uploadedBy: session.user_id },
     });
 
@@ -1375,23 +1531,32 @@ export async function handleAppRoutes(path, method, request, env, session) {
       env.DB.prepare(
         `INSERT INTO media_files (id, company_id, client_id, field_name, r2_key, mime_type, size_bytes, uploaded_by, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).bind(mediaId, companyId, clientId, fieldName, r2Key, contentType, file.size, session.user_id, now)
+      ).bind(mediaId, companyId, clientId, fieldName, r2Key, mime, file.size, session.user_id, now)
     );
-    await env.DB.batch(stmts);
 
-    if (existingSlot?.r2_key) {
-      try {
-        await env.MEDIA_BUCKET.delete(existingSlot.r2_key);
-      } catch {}
+    try {
+      await env.DB.batch(stmts);
+    } catch (err) {
+      // Prevent R2 orphan leak if D1 write fails
+      await env.MEDIA_BUCKET.delete(r2Key).catch(() => {});
+      throw err;
     }
 
-    return json({ ok: true, id: mediaId, fieldName, mimeType: contentType, sizeBytes: file.size, url: `/api/app/media/${mediaId}`, policyWarning }, 201);
+    if (existingSlot?.r2_key) {
+      await env.MEDIA_BUCKET.delete(existingSlot.r2_key).catch(() => {});
+    }
+    await touchCompanySync(env, companyId, now);
+
+    return json(
+      { ok: true, id: mediaId, fieldName, mimeType: mime, sizeBytes: file.size, url: `/api/app/media/${mediaId}`, policyWarning },
+      201
+    );
   }
 
-  // GET / DELETE /api/app/media/:id — Strict company_id + collector assignment check
+  // GET / DELETE /api/app/media/:id — Strict sandbox CSP + proper HTTP 416 Range handling
   const mediaMatch = path.match(/^\/api\/app\/media\/([^/]+)$/);
   if (mediaMatch && method === 'GET') {
-    const mediaId = mediaMatch[1];
+    const mediaId = decodePathParam(mediaMatch[1]);
     const meta = await env.DB.prepare('SELECT * FROM media_files WHERE id = ? AND company_id = ?')
       .bind(mediaId, companyId)
       .first();
@@ -1400,60 +1565,74 @@ export async function handleAppRoutes(path, method, request, env, session) {
     const client = await getAuthorizedClient(env, session, meta.client_id);
     if (!client) return forbidden('No tienes permisos para ver este expediente.');
 
+    const mediaHeaders = {
+      'Content-Type': meta.mime_type,
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'private, max-age=3600',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      ...SECURITY_HEADERS,
+    };
+
     const rangeHeader = request.headers.get('Range');
     if (rangeHeader) {
       const m = rangeHeader.match(/bytes=(\d+)-(\d*)/);
-      if (m) {
-        const start = parseInt(m[1], 10);
-        const total = Number(meta.size_bytes || 0);
-        const end = m[2] ? Math.min(parseInt(m[2], 10), total - 1) : total - 1;
-        if (Number.isFinite(start) && start >= 0 && start <= end) {
-          const length = end - start + 1;
-          const obj = await env.MEDIA_BUCKET.get(meta.r2_key, { range: { offset: start, length } });
-          if (!obj) return notFound('Objeto R2 no encontrado.');
-          return new Response(obj.body, {
-            status: 206,
-            headers: {
-              'Content-Type': meta.mime_type,
-              'Content-Range': `bytes ${start}-${end}/${total}`,
-              'Accept-Ranges': 'bytes',
-              'Content-Length': String(length),
-              'Cache-Control': 'private, max-age=3600',
-              ...SECURITY_HEADERS,
-            },
-          });
-        }
+      const total = Number(meta.size_bytes || 0);
+      if (!m || total <= 0) {
+        return new Response(null, {
+          status: 416,
+          headers: { 'Content-Range': `bytes */${total}`, ...SECURITY_HEADERS },
+        });
       }
+      const start = parseInt(m[1], 10);
+      const end = m[2] ? Math.min(parseInt(m[2], 10), total - 1) : total - 1;
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= total || start > end) {
+        return new Response(null, {
+          status: 416,
+          headers: { 'Content-Range': `bytes */${total}`, ...SECURITY_HEADERS },
+        });
+      }
+      const length = end - start + 1;
+      const obj = await env.MEDIA_BUCKET.get(meta.r2_key, { range: { offset: start, length } });
+      if (!obj) return notFound('Objeto R2 no encontrado.');
+      return new Response(obj.body, {
+        status: 206,
+        headers: {
+          ...mediaHeaders,
+          'Content-Range': `bytes ${start}-${end}/${total}`,
+          'Content-Length': String(length),
+        },
+      });
     }
 
     const obj = await env.MEDIA_BUCKET.get(meta.r2_key);
     if (!obj) return notFound('Objeto R2 no encontrado.');
     return new Response(obj.body, {
       headers: {
-        'Content-Type': meta.mime_type,
-        'Accept-Ranges': 'bytes',
+        ...mediaHeaders,
         'Content-Length': String(obj.size ?? meta.size_bytes),
-        'Cache-Control': 'private, max-age=3600',
-        ...SECURITY_HEADERS,
       },
     });
   }
 
   if (mediaMatch && method === 'DELETE') {
-    const mediaId = mediaMatch[1];
+    const mediaId = decodePathParam(mediaMatch[1]);
     const meta = await env.DB.prepare('SELECT * FROM media_files WHERE id = ? AND company_id = ?')
       .bind(mediaId, companyId)
       .first();
     if (!meta) return notFound('Archivo no encontrado.');
-    const client = await getAuthorizedClient(env, session, meta.client_id);
-    if (!client) return forbidden('No tienes permisos sobre este cliente.');
-    if (session.role !== 'admin' && meta.uploaded_by !== session.user_id) {
-      return forbidden('Solo el administrador o quien subió el archivo puede eliminarlo.');
+
+    // Admins can delete media even for soft-deleted clients to reclaim R2 storage
+    if (session.role !== 'admin') {
+      const client = await getAuthorizedClient(env, session, meta.client_id);
+      if (!client) return forbidden('No tienes permisos sobre este cliente.');
+      if (meta.uploaded_by !== session.user_id) {
+        return forbidden('Solo el administrador o quien subió el archivo puede eliminarlo.');
+      }
     }
+
     await env.DB.prepare('DELETE FROM media_files WHERE id = ? AND company_id = ?').bind(mediaId, companyId).run();
-    try {
-      await env.MEDIA_BUCKET.delete(meta.r2_key);
-    } catch {}
+    await env.MEDIA_BUCKET.delete(meta.r2_key).catch(() => {});
+    await touchCompanySync(env, companyId, now);
     await logAudit(env, companyId, session.user_id, 'ELIMINAR_MEDIA', `${meta.field_name} del cliente ${meta.client_id}`);
     return json({ ok: true });
   }

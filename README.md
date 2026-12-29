@@ -1,31 +1,55 @@
-# Prestafácil SaaS — Microcréditos Diarios y Cobranza en Campo
+# Prestafácil SaaS (`v1.1.0`) — Microcréditos Diarios y Cobranza en Campo
 
-PWA multi-empresa offline-first sobre **Cloudflare Workers + D1 + R2 privado**, diseñada con estándar visual nativo iOS/Android (**60-30-10 OLED**, tarjetas sólidas de alta legibilidad bajo luz solar y **Liquid Glass** exclusivo en barras flotantes y modales).
+PWA multi-empresa offline-first sobre **Cloudflare Workers + D1 + R2 privado**, compilada con **Vite + Tailwind CSS v4** (sin CDNs bloqueantes en producción).
 
-## Arquitectura
-- **Backend (`worker/`)**: API REST modular en Cloudflare Workers:
-  - `worker/index.js`: Enrutador principal, headers de seguridad y fallback a `ASSETS`.
-  - `worker/lib/crypto.js`: PBKDF2-SHA256 (100,000 iteraciones) con comparación en tiempo constante y sesiones opacas de 256 bits almacenadas con SHA-256 en D1.
-  - `worker/routes/auth.js`: Bootstrap de superadmin, login, logout, sesión activa y gestión/verificación de **PIN de 4 dígitos** (PBKDF2 + bloqueo tras 5 intentos fallidos).
-  - `worker/routes/super.js`: CRUD de empresas, suspensión instantánea (revocando sesiones), límites de cobradores y R2, gestión de admins y métricas globales SaaS.
-  - `worker/routes/admin.js`: Resumen ejecutivo, morosidad y alertas, mapa en vivo, **Ficha de Cobrador**, reseteo de PIN, cartera con reasignación individual/masiva, cuadre de caja, gastos, actividad, papelera de recuperación, auditoría paginada, exportación CSV/PDF e **importador seguro de respaldos `.json`** (dry-run + commit idempotente).
-  - `worker/routes/app.js`: Operación de cobrador y admin con aislamiento estricto por `company_id` y por ruta (`assigned_collector_id`), idempotencia por `mutation_id`, actividad propia, papelera controlada y entrega privada de media en R2 con soporte `Range`.
-- **Frontend (`public/`)**: ES Modules sin frameworks pesados, IndexedDB offline-first con cola de mutaciones idempotentes, bloqueo por PIN de 4 dígitos + biometría opcional (WebAuthn), menú de Perfil/Actividad/Papelera/Ajustes, MapLibre GL + OSRM (2D/3D, recenter inteligente, siguiente parada, brújula, Wake Lock, recálculo >45m, guía por voz), dictado por voz (`SpeechRecognition`), compresión de fotos en Canvas antes de subir a R2 y tickets PNG en Canvas con envío unificado por WhatsApp.
+## Arquitectura Modular
 
-## Despliegue GitHub → Cloudflare
-`wrangler.toml` conserva los bindings `DB` (`prestafacil-db`) y `MEDIA_BUCKET` (`prestafacil-media`).
+- **Frontend (`index.html`, `src/`, `public/`)**:
+  - **Vite + Tailwind CSS v4 compilado**: CSS precompilado (`src/styles/tailwind.css`, `app.css`, `roles.css`), `lucide` empaquetado localmente y `maplibre-gl` cargado de forma diferida (`lazy-load`) al abrir vistas de mapa.
+  - **`src/lib/`**: Módulos compartidos (`peru-dates.js` UTC-5 unificado, `utils.js`, `idb.js` con conexión cacheada, `platform-adapter.js`, `cf-bridge.js`, `icons.js`, `maplibre-loader.js`).
+  - **`src/collector/`**: Operación de campo de cobradores, agenda diaria, préstamos, pagos, recibos PNG, mapa GPS + OSRM.
+  - **`src/roles/`**: Autenticación, bloqueo por PIN (4–6 dígitos) + biometría, panel Admin Empresa y panel Superadmin (Cuadre de Caja eliminado).
+  - **`public/`**: Activos PWA estáticos (`manifest.json`, `version.json`, `sw.js` con límite LRU de tiles offline e iconos).
+- **Backend (`worker/`)**:
+  - `worker/index.js`: Enrutador REST, lista blanca CORS, cabeceras de seguridad (`CSP`, `HSTS`, `X-Frame-Options`) en API y assets, y **Cron Trigger horario** para purga de sesiones expiradas e historial GPS.
+  - `worker/routes/auth.js`: Bootstrap atómico con comparación en tiempo constante, bloqueo por fuerza bruta en login, verificación atómica de PIN y sesiones `HttpOnly`.
+  - `worker/routes/super.js`: CRUD multi-empresa con selector de ciudad, consultas agregadas sin subconsultas N+1 y eliminación segura D1->R2 en lote.
+  - `worker/routes/admin.js`: Resumen ejecutivo (solo préstamos aprobados y gastos reales), morosidad, mapa en vivo (CTE `ROW_NUMBER()`), ficha de cobrador, papelera recuperable, exportación CSV protegida contra inyección de fórmulas e importador JSON por lotes.
+  - `worker/routes/app.js`: Operación de cobrador/admin con RBAC estricto, pagos y refinanciaciones atómicas en D1, validación de magic bytes + `CSP: sandbox` en media R2 y recorrido GPS preciso.
+
+## Desarrollo, Pruebas y Despliegue
+
+```bash
+# Instalar dependencias
+npm install
+
+# Desarrollo local (Vite + proxy /api -> wrangler dev en :8787)
+npm run dev
+
+# Compilar frontend para producción (genera ./dist)
+npm run build
+
+# Ejecutar pruebas unitarias y verificación sintáctica del Worker
+npm test
+npm run check:worker
+```
+
+## Base de Datos D1
 
 1. **Instalación nueva en D1**:
    ```bash
    npx wrangler d1 execute prestafacil-db --remote --file=./worker/schema.sql
    ```
-2. **Actualización desde v6 / v6.1 a v6.2 (sin borrar datos — añade PIN + Papelera)**:
+2. **Actualización desde v1.0.0.6+ a v1.1.0** (crea tablas GPS faltantes, columnas de seguridad, índices críticos y elimina `cash_closures`):
    ```bash
-   npx wrangler d1 execute prestafacil-db --remote --file=./worker/migration_v6_2.sql
+   npx wrangler d1 execute prestafacil-db --remote --file=./worker/migration_v1_0_0_7.sql
    ```
-   *(Si vienes de v4/v5, ejecuta primero `./worker/migration_v6.sql` y luego `./worker/migration_v6_2.sql`.)*
-3. **Configurar secreto de bootstrap inicial** (solo para crear el primer superadmin):
+3. **Configurar secreto de bootstrap inicial**:
    ```bash
    npx wrangler secret put BOOTSTRAP_SECRET
    ```
-4. Haz `git push` a tu repositorio conectado a Cloudflare Workers para despliegue automático.
+4. **Compilar y desplegar**:
+   ```bash
+   npm run build
+   npx wrangler deploy
+   ```

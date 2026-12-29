@@ -1,5 +1,5 @@
 {
-  "version": "v1.0.0.12",
+  "version": "v1.1.0",
   "releasedAt": "2026-12-29",
-  "notes": "Corrige duplicación automática de préstamos en mora al pagar la última cuota o liquidar, cierra siempre el modal de confirmación al cerrar sesión, unifica z-index y cierre al tocar fuera/Escape en todas las ventanas flotantes, y garantiza carga inmediata de Resumen Empresa."
+  "notes": "Arquitectura modular con Vite + Tailwind compilado, eliminación completa de Cuadre de Caja, correcciones de seguridad (PIN, XSS, R2, RBAC, pagos atómicos), sincronización y rendimiento optimizado."
 }

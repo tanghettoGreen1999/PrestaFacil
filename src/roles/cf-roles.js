@@ -10,6 +10,7 @@
 import {
   cfRequest,
   getToken,
+  hasActiveSession,
   setSession,
   getStoredUser,
   clearLocalSessionStorage,
@@ -29,7 +30,11 @@ import {
   PERU_CITIES,
   findCityMeta,
   detectNearestPeruCity,
-} from './cf-bridge.js';
+} from '../lib/cf-bridge.js';
+import { esc, money, safeImageSrc, debounce, withSubmitLock, isValidCoord } from '../lib/utils.js';
+import { getPeruDateStr, getPeruDayOfWeek } from '../lib/peru-dates.js';
+import { refreshIcons } from '../lib/icons.js';
+import { loadMapLibre, getPrimaryMapStyleUrl, getUnifiedFallbackRasterStyle } from '../lib/maplibre-loader.js';
 
 const LOGIN_LOCK_KEY = 'pf_login_lock_v1';
 const ADMIN_CACHE_KEY = 'pf_admin_cache_v1';
@@ -48,6 +53,7 @@ let pinSetupState = {
   step: 'new', // 'current' | 'new' | 'confirm'
   usePasswordFallback: false,
   currentSecret: '',
+  currentSecretType: 'pin', // 'pin' | 'password'
   firstPin: '',
   buffer: '',
   submitting: false,
@@ -97,28 +103,12 @@ let supActivityCache = [];
 let supAdminFilterCompanyId = 'todos';
 let supActivityCompanyFilter = 'todos';
 
-function esc(str) {
-  if (str === null || str === undefined) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function money(val) {
-  return 'S/ ' + Number(val || 0).toFixed(2);
-}
-
 function toast(msg, type = 'success') {
   if (hostHooks?.showToast) hostHooks.showToast(msg, type);
 }
 
-function icons() {
-  if (window.lucide && typeof window.lucide.createIcons === 'function') {
-    window.lucide.createIcons();
-  }
+function icons(root = null) {
+  refreshIcons(root);
 }
 
 function unlockBodySafe() {
@@ -128,8 +118,61 @@ function unlockBodySafe() {
 }
 
 function todayPeruYmd() {
-  const d = new Date(Date.now() - 5 * 3600 * 1000);
-  return d.toISOString().slice(0, 10);
+  return getPeruDateStr();
+}
+
+/**
+ * Completely wipes all in-memory tenant caches, timers, and MapLibre instance on logout / 401.
+ * Prevents cross-tenant data leakage on shared devices.
+ */
+export function resetRoleCachesOnLogout() {
+  stopCollectorGpsHeartbeat();
+  stopAdminLivePolling();
+  stopAdminLiveCountdown();
+  if (inactivityTimer) {
+    clearTimeout(inactivityTimer);
+    inactivityTimer = null;
+  }
+  if (adminTabCrossfadeTimer) {
+    clearTimeout(adminTabCrossfadeTimer);
+    adminTabCrossfadeTimer = null;
+  }
+  adminOverviewCache = null;
+  adminCollectorsCache = [];
+  adminActiveKpiDrawer = null;
+  adminCarteraCollectorFilter = 'todos';
+  adminCarteraStatusFilter = 'todos';
+  adminCarteraSearch = '';
+  adminSearchQuery = '';
+  pendingImportJson = null;
+  activeAdminDetailId = null;
+  activeAdminDetailData = null;
+  adminLocationsCache = [];
+  adminHistoryStopsCache = [];
+  adminOwnActivityCache = [];
+  adminActiveRouteClientId = null;
+  adminLiveBoostUntil = 0;
+  supCompaniesCache = [];
+  supAdminsCache = [];
+  supSuperadminsCache = [];
+  supActivityCache = [];
+  clearAdminCollectorMarkers();
+  clearAdminClientMarkers();
+  clearAdminTrailVisuals();
+  if (adminSelfMarker) {
+    try {
+      adminSelfMarker.remove();
+    } catch {}
+    adminSelfMarker = null;
+  }
+  if (adminMapInstance) {
+    try {
+      adminMapInstance.remove();
+    } catch {}
+    adminMapInstance = null;
+  }
+  adminMapCurrentTheme = null;
+  adminMapHasAutoFitted = false;
 }
 
 const ES_DAYS_SHORT = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
@@ -353,326 +396,7 @@ export function initRolesUI(hooks) {
 }
 
 function injectRoleStyles() {
-  if (document.getElementById('cfRolesCustomCss')) return;
-  const st = document.createElement('style');
-  st.id = 'cfRolesCustomCss';
-  st.textContent = `
-    body.role-admin-mode #mainAppHeader,
-    body.role-admin-mode #tab-inicio,
-    body.role-admin-mode #tab-clientes,
-    body.role-admin-mode #tab-prestamos,
-    body.role-admin-mode #tab-mapa,
-    body.role-admin-mode #bottomGlassDock,
-    body.role-admin-mode #fabSpeedDial {
-      display: none !important;
-    }
-    .cf-live-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 9999px;
-      background: #10b981;
-      box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
-      animation: cfLivePulse 1.8s infinite;
-    }
-    @keyframes cfLivePulse {
-      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
-      70% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
-      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
-    }
-    .cf-pin-key {
-      width: 66px;
-      height: 66px;
-      border-radius: 9999px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 23px;
-      font-weight: 700;
-      user-select: none;
-      -webkit-tap-highlight-color: transparent;
-      transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.15s ease;
-      cursor: pointer;
-    }
-    .cf-pin-key:active {
-      transform: scale(0.92);
-    }
-    /* Unified Liquid Glass Floating Dock for Admin Empresa (matches Collector #bottomGlassDock) */
-    #adminEmpresaShell .adm-dock-wrap {
-      position: fixed;
-      left: 0;
-      right: 0;
-      margin-left: auto;
-      margin-right: auto;
-      bottom: max(12px, calc(env(safe-area-inset-bottom) - 10px));
-      width: min(calc(100% - 24px), 54rem);
-      z-index: 35;
-      pointer-events: none;
-    }
-    #adminEmpresaShell .adm-dock-nav {
-      position: relative;
-      height: 58px;
-      display: flex;
-      align-items: center;
-      border-radius: 9999px;
-      padding: 4px;
-      pointer-events: auto;
-      background: var(--lg-nav-bg, rgba(255, 255, 255, 0.80));
-      backdrop-filter: blur(var(--lg-nav-blur, 14px)) saturate(var(--lg-saturate, 190%));
-      -webkit-backdrop-filter: blur(var(--lg-nav-blur, 14px)) saturate(var(--lg-saturate, 190%));
-      border: 1px solid rgba(255, 255, 255, 0.82);
-      box-shadow:
-        inset 0 1.5px 1px rgba(255, 255, 255, 0.94),
-        inset 0 -1px 1px rgba(17, 27, 33, 0.04),
-        0 10px 28px -6px rgba(15, 23, 42, 0.14);
-      overflow: hidden;
-      user-select: none;
-    }
-    html.dark #adminEmpresaShell .adm-dock-nav {
-      background: var(--lg-nav-bg, rgba(18, 18, 22, 0.84));
-      border-color: rgba(255, 255, 255, 0.20);
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.22),
-        0 14px 36px -6px rgba(0, 0, 0, 0.72);
-    }
-    #admNavGlassLens {
-      position: absolute;
-      top: 4px;
-      bottom: 4px;
-      left: 4px;
-      width: calc((100% - 8px) / 5);
-      border-radius: 9999px;
-      z-index: 2;
-      pointer-events: none;
-      background: radial-gradient(
-        ellipse at 50% 25%,
-        rgba(255, 255, 255, 0.45) 0%,
-        rgba(255, 255, 255, 0.08) 65%,
-        rgba(255, 255, 255, 0.24) 100%
-      );
-      border: 1px solid rgba(255, 255, 255, 0.92);
-      box-shadow:
-        inset 0 1.5px 1.5px rgba(255, 255, 255, 0.98),
-        inset 0 -1.5px 2px rgba(16, 185, 129, 0.14),
-        0 4px 14px -2px rgba(15, 23, 42, 0.10);
-      backdrop-filter: blur(2px) saturate(230%) brightness(1.08);
-      -webkit-backdrop-filter: blur(2px) saturate(230%) brightness(1.08);
-      transition: transform calc(0.32s * var(--lg-speed-mult, 1)) cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
-      will-change: transform;
-    }
-    #admNavGlassLens.lens-dragging {
-      transition: none !important;
-      box-shadow:
-        inset 0 2px 3px rgba(255, 255, 255, 0.98),
-        inset 0 -2px 4px rgba(16, 185, 129, 0.25),
-        0 8px 22px -2px rgba(16, 185, 129, 0.28);
-    }
-    #adminEmpresaShell .adm-dock-nav {
-      touch-action: pan-y;
-    }
-    html.dark #admNavGlassLens {
-      background: radial-gradient(
-        ellipse at 50% 25%,
-        rgba(255, 255, 255, 0.24) 0%,
-        rgba(255, 255, 255, 0.04) 65%,
-        rgba(255, 255, 255, 0.14) 100%
-      );
-      border: 1px solid rgba(255, 255, 255, 0.36);
-      box-shadow:
-        inset 0 1.5px 1.5px rgba(255, 255, 255, 0.45),
-        inset 0 -1.5px 2px rgba(52, 211, 153, 0.22),
-        0 6px 18px -2px rgba(0, 0, 0, 0.65);
-    }
-    .adm-nav-btn {
-      position: relative;
-      z-index: 3;
-      background: transparent !important;
-      color: #64748b;
-      transition: color 0.18s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    html.dark .adm-nav-btn {
-      color: #94a3b8;
-    }
-    .adm-nav-btn.adm-active {
-      color: #059669 !important;
-    }
-    html.dark .adm-nav-btn.adm-active {
-      color: #34d399 !important;
-    }
-    .adm-nav-btn svg {
-      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    .adm-nav-btn.adm-active svg {
-      transform: scale(1.14) translateY(-1px);
-    }
-    .adm-nav-btn.adm-hover-loupe svg {
-      transform: scale(1.22) translateY(-2px);
-    }
-    /* Segmented subtabs matching Collector iOS segmented controls */
-    .adm-subseg-wrap {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 4px;
-      padding: 4px;
-      border-radius: 9999px;
-      background: rgba(15, 23, 42, 0.06);
-      border: 1px solid rgba(148, 163, 184, 0.20);
-    }
-    html.dark .adm-subseg-wrap {
-      background: rgba(255, 255, 255, 0.06);
-      border-color: rgba(255, 255, 255, 0.10);
-    }
-    .adm-subseg-btn {
-      padding: 7px 12px;
-      border-radius: 9999px;
-      font-size: 11.5px;
-      font-weight: 700;
-      color: #64748b;
-      transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
-    }
-    html.dark .adm-subseg-btn {
-      color: #94a3b8;
-    }
-    .adm-subseg-btn.active {
-      background: #ffffff;
-      color: #059669;
-      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
-    }
-    html.dark .adm-subseg-btn.active {
-      background: #1c1c20;
-      color: #34d399;
-      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
-    }
-    /* Unified Settings button proportions & visual hierarchy */
-    #activitySettingsView .settings-action-pill {
-      min-height: 36px;
-      padding: 0 14px;
-      border-radius: 9999px;
-      font-size: 11.5px;
-      font-weight: 700;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      white-space: nowrap;
-      transition: opacity 0.15s ease, background-color 0.15s ease;
-    }
-    #activitySettingsView .settings-action-block {
-      min-height: 38px;
-      padding: 0 12px;
-      border-radius: 9999px;
-      font-size: 11.5px;
-      font-weight: 700;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      transition: transform 0.16s ease, opacity 0.16s ease;
-    }
-    #activitySettingsView .settings-action-block:active {
-      transform: scale(0.97);
-    }
-    #activitySettingsView .settings-list-nav-btn {
-      width: 100%;
-      min-height: 44px;
-      padding: 9px 14px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      text-align: left;
-      transition: background-color 0.16s ease;
-    }
-    #activitySettingsView .settings-list-nav-btn:active {
-      background: rgba(148, 163, 184, 0.12);
-    }
-    #adminEmpresaShell.adm-fs-active .pf-top-edge-blur,
-    #adminEmpresaShell.adm-fs-active .pf-bottom-edge-blur,
-    #adminEmpresaShell.adm-fs-active #admGlassHeader {
-      display: none !important;
-    }
-    /* Fixed top map + floating Liquid Glass overlay panel when expanded (matching Collector GPS photo-1!) */
-    @keyframes admSheetSpring {
-      0% { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.97); }
-      100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
-    }
-    #admPanel-mapa #admLiveMapCardWrap {
-      transition: border-radius 0.32s cubic-bezier(0.22, 1, 0.36, 1), height 0.34s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    #admPanel-mapa.adm-map-fullscreen {
-      position: fixed !important;
-      inset: 0 !important;
-      z-index: 20 !important;
-      background: #000 !important;
-      padding: 0 !important;
-      margin: 0 !important;
-      height: 100dvh !important;
-    }
-    #admPanel-mapa.adm-map-fullscreen #admLiveMapCardWrap {
-      position: fixed !important;
-      inset: 0 !important;
-      height: 100dvh !important;
-      min-height: 100dvh !important;
-      border-radius: 0 !important;
-      border: 0 !important;
-      z-index: 20 !important;
-    }
-    #admPanel-mapa.adm-map-fullscreen #admLiveMapCardWrap .adm-map-top-bar {
-      top: calc(env(safe-area-inset-top) + 12px) !important;
-    }
-    #admPanel-mapa.adm-map-fullscreen #admLiveMapCardWrap .adm-map-bottom-bar {
-      bottom: auto !important;
-      top: calc(env(safe-area-inset-top) + 58px) !important;
-    }
-    #admPanel-mapa.adm-map-fullscreen #admMapBelowArea {
-      position: fixed !important;
-      left: 10px !important;
-      right: 10px !important;
-      bottom: calc(78px + env(safe-area-inset-bottom)) !important;
-      max-width: 54rem;
-      margin: 0 auto !important;
-      max-height: 29vh !important;
-      z-index: 22 !important;
-      padding: 10px 11px !important;
-      border-radius: 24px !important;
-      background: rgba(255, 255, 255, 0.80) !important;
-      backdrop-filter: blur(18px) saturate(190%) !important;
-      -webkit-backdrop-filter: blur(18px) saturate(190%) !important;
-      border: 1px solid rgba(255, 255, 255, 0.85) !important;
-      box-shadow: 0 14px 36px -6px rgba(15, 23, 42, 0.24) !important;
-      animation: admSheetSpring 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
-      transition: max-height 0.32s cubic-bezier(0.22, 1, 0.36, 1), padding 0.26s ease;
-    }
-    html.dark #admPanel-mapa.adm-map-fullscreen #admMapBelowArea {
-      background: rgba(14, 16, 22, 0.82) !important;
-      border-color: rgba(255, 255, 255, 0.16) !important;
-      box-shadow: 0 18px 42px -8px rgba(0, 0, 0, 0.78) !important;
-    }
-    #admPanel-mapa #admMapResultsList {
-      max-height: 122px;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-    }
-    #admPanel-mapa.adm-map-fullscreen #admMapBelowArea.adm-sheet-collapsed {
-      max-height: 48px !important;
-      overflow: hidden !important;
-    }
-    #admPanel-mapa.adm-map-fullscreen #admMapBelowArea.adm-sheet-collapsed #admMapLiveControls,
-    #admPanel-mapa.adm-map-fullscreen #admMapBelowArea.adm-sheet-collapsed #admMapHistoryForm,
-    #admPanel-mapa.adm-map-fullscreen #admMapBelowArea.adm-sheet-collapsed #admMapResultsList {
-      display: none !important;
-    }
-    #admPanel-mapa:not(.adm-map-fullscreen) #btnAdmToggleSheetCollapse {
-      display: none !important;
-    }
-    .adm-client-pin-dot {
-      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
-    }
-    .adm-client-pin-dot:hover,
-    .adm-client-pin-dot:active {
-      transform: scale(1.26);
-    }
-  `;
-  document.head.appendChild(st);
+  /* Styles compiled statically into src/styles/roles.css */
 }
 
 function injectSecuritySettingsCard() {
@@ -1567,9 +1291,15 @@ function injectOverlaysHtml() {
                   class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
               </div>
               <div class="space-y-1">
-                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Contraseña inicial (mín. 6)</label>
-                <input id="supAdmPass" type="password" required minlength="6" placeholder="••••••••"
+                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Contraseña inicial (mín. 8)</label>
+                <input id="supAdmPass" type="password" required minlength="8" placeholder="••••••••"
                   class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs outline-none dark:text-white" />
+              </div>
+              <div class="space-y-1 sm:col-span-2">
+                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Ciudad principal (mapa offline inicial)</label>
+                <select id="supCmpCity" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold outline-none dark:text-white">
+                  ${PERU_CITIES.map((c) => `<option value="${esc(c.name)}" ${c.name === 'Lima' ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+                </select>
               </div>
               <div class="space-y-1">
                 <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center justify-between">
@@ -1881,11 +1611,10 @@ export async function confirmLogoutFlow() {
       : '¿Deseas cerrar sesión en este dispositivo? Se limpiarán tus credenciales y datos locales.';
 
   const doLogout = async () => {
-    stopCollectorGpsHeartbeat();
-    stopAdminLivePolling();
     try {
       await cfRequest('/api/auth/logout', { method: 'POST', skipAuthRedirect: true, timeoutMs: 4000 });
     } catch {}
+    resetRoleCachesOnLogout();
     clearLocalSessionStorage();
     if (hostHooks?.wipeLocalDataOnLogout) {
       await hostHooks.wipeLocalDataOnLogout();
@@ -1895,7 +1624,6 @@ export async function confirmLogoutFlow() {
       cm.classList.add('hidden');
       cm.classList.remove('modal-closing');
     }
-    clearAdminCollectorMarkers();
     showAuthOverlay('');
     toast('Sesión cerrada de forma segura.', 'info');
   };
@@ -2066,6 +1794,7 @@ function openPinSetupModal(mode = 'set') {
     step: user.hasPin ? 'current' : 'new',
     usePasswordFallback: false,
     currentSecret: '',
+    currentSecretType: 'pin',
     firstPin: '',
     buffer: '',
     submitting: false,
@@ -2090,7 +1819,7 @@ async function handlePinSetupStepAdvance() {
     pinSetupState.submitting = true;
     renderPinSetupUI('Desactivando PIN...');
     try {
-      await cfRequest('/api/auth/pin/disable', { method: 'POST', body: { currentPin: code } });
+      await cfRequest('/api/auth/pin/disable', { method: 'POST', body: { currentPin: code }, skipAuthRedirect: true });
       const me = await cfRequest('/api/auth/me');
       setSession(getToken(), me.user);
       closePinSetupOverlay();
@@ -2109,6 +1838,7 @@ async function handlePinSetupStepAdvance() {
 
   if (pinSetupState.step === 'current') {
     pinSetupState.currentSecret = code;
+    pinSetupState.currentSecretType = 'pin';
     pinSetupState.buffer = '';
     pinSetupState.step = 'new';
     renderPinSetupUI('');
@@ -2138,10 +1868,10 @@ async function handlePinSetupStepAdvance() {
     try {
       const body = { pin: code };
       if (getStoredUser()?.hasPin) {
-        if (/^\d{4,6}$/.test(pinSetupState.currentSecret)) body.currentPin = pinSetupState.currentSecret;
-        else body.password = pinSetupState.currentSecret;
+        if (pinSetupState.currentSecretType === 'password') body.password = pinSetupState.currentSecret;
+        else body.currentPin = pinSetupState.currentSecret;
       }
-      await cfRequest('/api/auth/pin/set', { method: 'POST', body });
+      await cfRequest('/api/auth/pin/set', { method: 'POST', body, skipAuthRedirect: true });
       const me = await cfRequest('/api/auth/me');
       setSession(getToken(), me.user);
       closePinSetupOverlay();
@@ -2704,7 +2434,7 @@ function renderAdminOverviewFromCacheUnsafe() {
   }
   const k = ov.kpis || {};
   const todayStr = ov.today || ov.date || todayPeruYmd();
-  const isSunday = new Date().getDay() === 0;
+  const isSunday = getPeruDayOfWeek() === 0;
   const collectedToday = Number(k.collected_today || 0);
   const lentToday = Number(k.lent_today ?? k.disbursed_today ?? 0);
   const netCashToday =
@@ -3215,51 +2945,6 @@ function openAdminKpiFloatingModal(key, ev = null) {
   }
 }
 
-function openAdminQuickClosureSheet() {
-  if (!adminCollectorsCache.length) return toast('No hay cobradores para cuadrar.', 'info');
-  openCfEditSheet(
-    'Registrar Cuadre de Caja',
-    `
-      <form id="sheetClosureForm" class="space-y-3">
-        <div class="space-y-1">
-          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Cobrador</label>
-          <select id="shClosCol" required class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white">
-            ${adminCollectorsCache.map((c) => `<option value="${esc(c.id)}">${esc(c.full_name)} — Hoy ${money(c.collected_today)}</option>`).join('')}
-          </select>
-        </div>
-        <div class="space-y-1">
-          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Monto entregado (S/)</label>
-          <input id="shClosAmt" type="number" step="0.50" min="0" required value="${Number(adminCollectorsCache[0]?.collected_today || 0).toFixed(2)}"
-            class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-sm font-black dark:text-white" />
-        </div>
-        <button type="submit" class="w-full py-3 rounded-full bg-emerald-600 text-white font-bold text-xs">Guardar Cuadre</button>
-      </form>
-    `,
-    (body, close) => {
-      const sel = body.querySelector('#shClosCol');
-      const amt = body.querySelector('#shClosAmt');
-      sel.addEventListener('change', () => {
-        const c = adminCollectorsCache.find((x) => x.id === sel.value);
-        if (c) amt.value = Number(c.collected_today || 0).toFixed(2);
-      });
-      body.querySelector('#sheetClosureForm').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        try {
-          const res = await cfRequest('/api/admin/closures', {
-            method: 'POST',
-            body: { collectorId: sel.value, deliveredAmount: Number(amt.value || 0) },
-          });
-          toast(`Cuadre guardado (Diferencia: ${money(res.diff)}).`);
-          close();
-          loadAdminOverviewData();
-        } catch (err) {
-          toast(err.message, 'error');
-        }
-      });
-    }
-  );
-}
-
 async function exportAdminPaymentsCsv() {
   try {
     const csv = await cfRequest('/api/admin/export/payments.csv');
@@ -3458,8 +3143,17 @@ function syncCarteraStatusChipsUI() {
   });
 }
 
-function getClientStatusForAdmin(client, loans) {
-  const clientLoans = loans.filter((l) => l.clientId === client.id);
+function buildLoansByClientMap(loans) {
+  const map = new Map();
+  for (const l of loans || []) {
+    if (!map.has(l.clientId)) map.set(l.clientId, []);
+    map.get(l.clientId).push(l);
+  }
+  return map;
+}
+
+function getClientStatusForAdmin(client, loansOrMap) {
+  const clientLoans = loansOrMap instanceof Map ? loansOrMap.get(client.id) || [] : (loansOrMap || []).filter((l) => l.clientId === client.id);
   const activeLoans = clientLoans.filter((l) => l.status === 'activo');
   if (!activeLoans.length) {
     const lastLoan = clientLoans[0] || null;
@@ -3512,10 +3206,11 @@ function getClientStatusForAdmin(client, loans) {
 }
 
 function renderClientAvatarHtml(client) {
-  const photoUrl = client?.photos?.photoProfile || '';
+  const rawPhoto = client?.photos?.photoProfile || '';
+  const photoUrl = rawPhoto ? safeImageSrc(rawPhoto) : '';
   const name = client?.name || `${client?.firstName || ''} ${client?.lastName || ''}`.trim() || 'C';
-  if (photoUrl) {
-    return `<img src="${esc(photoUrl)}" alt="${esc(name)}" loading="lazy"
+  if (rawPhoto && photoUrl && !photoUrl.startsWith('data:image/svg')) {
+    return `<img src="${photoUrl}" alt="${esc(name)}" loading="lazy"
       onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
       class="w-10 h-10 rounded-full object-cover border border-slate-200 dark:border-white/15 shrink-0 bg-slate-200 dark:bg-slate-800" />
       <div style="display:none" class="w-10 h-10 rounded-full bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 font-black text-xs items-center justify-center shrink-0">${esc(getInitials(name))}</div>`;
@@ -3528,13 +3223,13 @@ function renderAdminCarteraList() {
   if (!listEl) return;
   const data = hostHooks?.getAppData ? hostHooks.getAppData() : { clients: [], loans: [] };
   const clients = data.clients || [];
-  const loans = data.loans || [];
+  const loansByClient = buildLoansByClientMap(data.loans || []);
   const colMap = new Map(adminCollectorsCache.map((c) => [c.id, c]));
   const q = adminCarteraSearch.trim().toLowerCase();
 
-  // Compute collector+search base first so status chips display accurate live counts!
+  // O(N+M) pre-indexed lookup
   const base = clients
-    .map((c) => ({ client: c, fin: getClientStatusForAdmin(c, loans) }))
+    .map((c) => ({ client: c, fin: getClientStatusForAdmin(c, loansByClient) }))
     .filter(({ client }) => {
       if (adminCarteraCollectorFilter === 'unassigned') {
         if (client.assignedCollectorId) return false;
@@ -3743,9 +3438,7 @@ window.filterCarteraByCollector = function (collectorId) {
 
 function getAdminMapStyleUrl() {
   const isDark = document.documentElement.classList.contains('dark');
-  return isDark
-    ? 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'
-    : 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json';
+  return navigator.onLine ? getPrimaryMapStyleUrl(isDark) : getUnifiedFallbackRasterStyle(isDark);
 }
 
 function applyAdminMapThemeStyle() {
@@ -3828,12 +3521,6 @@ function clearAdminClientRoute() {
   }
 }
 
-function getClientDailyQuotaForAdmin(clientId, loans) {
-  return (loans || [])
-    .filter((l) => l.clientId === clientId && l.status === 'activo')
-    .reduce((sum, l) => sum + Number(l.dailyQuota || l.daily_quota || 0), 0);
-}
-
 function drawAdminClientMarkers() {
   clearAdminClientMarkers();
   const shouldShowClients = adminMapLayerMode === 'both' || adminMapLayerMode === 'clients';
@@ -3841,14 +3528,14 @@ function drawAdminClientMarkers() {
   if (!shouldShowClients || !adminMapInstance || !window.maplibregl) return [];
   const maplibregl = window.maplibregl;
   const data = hostHooks?.getAppData ? hostHooks.getAppData() : { clients: [], loans: [] };
-  const clients = (data.clients || []).filter((c) => isValidMapCoord(c.lat, c.lng));
-  const loans = data.loans || [];
+  const clients = (data.clients || []).filter((c) => isValidCoord(c.lat, c.lng));
+  const loansByClient = buildLoansByClientMap(data.loans || []);
   const colNameById = new Map(adminCollectorsCache.map((col) => [col.id, col.full_name || col.username]));
   const drawnCoords = [];
 
   for (const c of clients) {
-    const fin = getClientStatusForAdmin(c, loans);
-    const dailyQuota = getClientDailyQuotaForAdmin(c.id, loans);
+    const fin = getClientStatusForAdmin(c, loansByClient);
+    const dailyQuota = fin.dailyQuota;
     const isRouteTarget = adminActiveRouteClientId === c.id;
     const color = fin.status === 'mora' ? '#e11d48' : fin.status === 'al_dia' ? '#10b981' : '#64748b';
     const ring = isRouteTarget ? '0 0 0 4px rgba(56,189,248,0.45), 0 3px 10px rgba(0,0,0,0.45)' : '0 2px 6px rgba(0,0,0,0.38)';
@@ -4215,16 +3902,17 @@ async function requestAdminLiveBoost(customDurationSec = null) {
 
 let adminPendingTrailDraw = null;
 
-function initOrResizeAdminMap() {
+async function initOrResizeAdminMap() {
   const container = document.getElementById('adminLiveMapCanvas');
-  const maplibregl = window.maplibregl;
-  if (!container || !maplibregl) return;
+  if (!container) return;
+  const maplibregl = window.maplibregl || (await loadMapLibre().catch(() => null));
+  if (!maplibregl) return;
 
   const user = getStoredUser();
   const cityMeta = findCityMeta(storage.getPreferredMapCity(user));
-  const firstColLoc = adminLocationsCache.find((l) => isValidMapCoord(l.lat, l.lng));
+  const firstColLoc = adminLocationsCache.find((l) => isValidCoord(l.lat, l.lng));
   const data = hostHooks?.getAppData ? hostHooks.getAppData() : { clients: [] };
-  const firstClient = (data.clients || []).find((c) => isValidMapCoord(c.lat, c.lng));
+  const firstClient = (data.clients || []).find((c) => isValidCoord(c.lat, c.lng));
   const initLng =
     (firstColLoc ? Number(firstColLoc.lng) : null) ??
     (firstClient ? Number(firstClient.lng) : null) ??
@@ -4239,12 +3927,24 @@ function initOrResizeAdminMap() {
   if (!adminMapInstance) {
     adminMapCurrentTheme = document.documentElement.classList.contains('dark');
     adminMapHasAutoFitted = false;
+    const initialStyle = navigator.onLine
+      ? getPrimaryMapStyleUrl(adminMapCurrentTheme)
+      : getUnifiedFallbackRasterStyle(adminMapCurrentTheme);
+    let fallbackApplied = !navigator.onLine;
     adminMapInstance = new maplibregl.Map({
       container,
-      style: getAdminMapStyleUrl(),
+      style: initialStyle,
       center: [initLng, initLat],
       zoom: 13,
       attributionControl: false,
+    });
+    adminMapInstance.on('error', () => {
+      if (!fallbackApplied && adminMapInstance) {
+        fallbackApplied = true;
+        try {
+          adminMapInstance.setStyle(getUnifiedFallbackRasterStyle(document.documentElement.classList.contains('dark')));
+        } catch {}
+      }
     });
     adminMapInstance.on('load', () => {
       try {
@@ -5212,15 +4912,8 @@ function renderCollectorDetailBody(animateTab = true) {
         </div>
       </div>
 
-      <!-- Operational Forms -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <form id="colClosureForm" class="bg-slate-50 dark:bg-white/5 p-3 rounded-2xl border border-slate-200/80 dark:border-white/10 space-y-2">
-          <p class="font-bold text-slate-800 dark:text-slate-100">Cuadrar Caja de Hoy</p>
-          <input id="colClosureDelivered" type="number" step="0.50" min="0" value="${Number(t.collected_today || 0).toFixed(2)}" required
-            class="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/15 text-xs font-bold dark:text-white" />
-          <button type="submit" class="w-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold py-2 rounded-full text-[11px]">Registrar Cuadre</button>
-        </form>
-
+      <!-- Route Transfer Form (Cuadre de Caja eliminado) -->
+      <div class="grid grid-cols-1 gap-2.5">
         <form id="colReassignForm" class="bg-slate-50 dark:bg-white/5 p-3 rounded-2xl border border-slate-200/80 dark:border-white/10 space-y-2">
           <p class="font-bold text-slate-800 dark:text-slate-100">Transferir Toda su Ruta</p>
           <select id="colReassignTarget" class="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/15 text-xs dark:text-white">
@@ -5355,31 +5048,22 @@ function renderCollectorDetailBody(animateTab = true) {
     );
   });
 
-  document.getElementById('colClosureForm')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const deliveredAmount = Number(document.getElementById('colClosureDelivered').value || 0);
-    try {
-      const res = await cfRequest('/api/admin/closures', { method: 'POST', body: { collectorId: c.id, deliveredAmount } });
-      toast(`Cuadre guardado (Diferencia: ${money(res.diff)}).`);
-      loadAdminOverviewData();
-    } catch (err) {
-      toast(err.message, 'error');
-    }
-  });
-
   document.getElementById('colReassignForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const toCollectorId = document.getElementById('colReassignTarget').value;
     if (!toCollectorId) return toast('Selecciona un cobrador destino.', 'error');
-    try {
-      const res = await cfRequest('/api/admin/reassign', { method: 'POST', body: { fromCollectorId: c.id, toCollectorId } });
-      toast(`Ruta transferida (${res.updated || res.reassigned || 0} clientes).`);
-      await openAdminCollectorDetail(c.id, activeAdminDetailTab);
-      if (hostHooks?.syncFromCloud) await hostHooks.syncFromCloud(false);
-      renderAdminCarteraList();
-    } catch (err) {
-      toast(err.message, 'error');
-    }
+    const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
+    await withSubmitLock(submitBtn, async () => {
+      try {
+        const res = await cfRequest('/api/admin/reassign', { method: 'POST', body: { fromCollectorId: c.id, toCollectorId } });
+        toast(`Ruta transferida (${res.updated || res.reassigned || 0} clientes).`);
+        await openAdminCollectorDetail(c.id, activeAdminDetailTab);
+        if (hostHooks?.syncFromCloud) await hostHooks.syncFromCloud(false);
+        renderAdminCarteraList();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
   });
   icons();
 }
@@ -5831,6 +5515,16 @@ function renderGroupedRoleActivityList(container, items, emptyText, enableCollec
               </div>
               <p class="text-[11.5px] font-medium text-slate-600 dark:text-slate-300 leading-snug break-words">${esc(cleanDetail)}</p>
               ${cleanMeta ? `<p class="text-[10px] text-slate-400 truncate">${esc(cleanMeta)}</p>` : ''}
+              ${
+                item._trashId
+                  ? `<div class="pt-1.5">
+                      <button type="button" data-admin-trash-restore="${esc(item._trashId)}" data-admin-trash-type="${esc(item._trashType || 'client')}"
+                        class="px-3 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10.5px] active:scale-95 transition">
+                        Restaurar
+                      </button>
+                    </div>`
+                  : ''
+              }
             </div>
           </div>`;
       })
@@ -5843,6 +5537,22 @@ function renderGroupedRoleActivityList(container, items, emptyText, enableCollec
   }
 
   container.innerHTML = html;
+  container.querySelectorAll('[data-admin-trash-restore]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const entityId = btn.dataset.adminTrashRestore;
+      const entityType = btn.dataset.adminTrashType || 'client';
+      await withSubmitLock(btn, async () => {
+        try {
+          await cfRequest('/api/admin/trash/restore', { method: 'POST', body: { entityType, entityId } });
+          toast(entityType === 'loan' ? 'Préstamo restaurado.' : 'Cliente restaurado.');
+          if (hostHooks?.syncFromCloud) await hostHooks.syncFromCloud(false);
+          window.renderAdminActivityInUnifiedDrawer?.('papelera', '');
+        } catch (err) {
+          toast(err.message || 'No se pudo restaurar.', 'error');
+        }
+      });
+    });
+  });
   container.querySelectorAll('[data-act-group-toggle]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const gid = btn.dataset.actGroupToggle;
@@ -5854,7 +5564,7 @@ function renderGroupedRoleActivityList(container, items, emptyText, enableCollec
       if (chev) chev.style.transform = willOpen ? 'rotate(180deg)' : 'rotate(0deg)';
     });
   });
-  icons();
+  icons(container);
 }
 
 window.renderAdminActivityInUnifiedDrawer = function (filter = 'todo', query = '') {
@@ -5866,16 +5576,20 @@ window.renderAdminActivityInUnifiedDrawer = function (filter = 'todo', query = '
   setActivityBottomChipLabels(['Todo', 'Equipo', 'Exportar', 'Papelera']);
 
   const q = String(query || '').trim().toLowerCase();
-  const isHiddenAct = (act) => /^(LOGIN|CUADRE_CAJA|CIERRE_CAJA|GASTO_OPERATIVO|ELIMINAR_GASTO)$/i.test(String(act || '').trim());
+  const isHiddenAct = (act) => /^(LOGIN|LOGOUT|CUADRE_CAJA|CIERRE_CAJA)$/i.test(String(act || '').trim());
   const ownItems = (adminOwnActivityCache || []).filter((a) => !isHiddenAct(a.action));
   const data = hostHooks?.getAppData ? hostHooks.getAppData() : { trash: [] };
   const trashItems = (data.trash || []).map((t) => ({
     badge: 'PAPELERA',
     category: 'papelera',
-    detail: `Cliente archivado: ${t.client?.name || 'Cliente'} (DNI ${t.client?.dni || '—'})`,
+    detail:
+      t.type === 'loan'
+        ? `Préstamo archivado: ${t.loan?.clientName || 'Cliente'} (${money(t.loan?.principal || 0)})`
+        : `Cliente archivado: ${t.client?.name || 'Cliente'} (DNI ${t.client?.dni || '—'})`,
     meta: 'Recuperable desde Papelera de Empresa',
     created_at: t.deletedAt || Date.now(),
     _trashId: t.id,
+    _trashType: t.type === 'loan' ? 'loan' : 'client',
   }));
 
   const equipoItems = ownItems.filter((a) => a.category === 'equipo' || a.category === 'cartera' || a.category === 'empresa');
@@ -6192,16 +5906,32 @@ function renderSuperCompaniesList() {
     : '<p class="text-center text-xs text-slate-400 py-4">No hay empresas registradas.</p>';
 
   listEl.querySelectorAll('[data-sup-toggle]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      try {
-        await cfRequest(`/api/super/companies/${encodeURIComponent(btn.dataset.supToggle)}`, {
-          method: 'PATCH',
-          body: { status: btn.dataset.supNext },
+    btn.addEventListener('click', () => {
+      const cmpId = btn.dataset.supToggle;
+      const nextStatus = btn.dataset.supNext;
+      const cmp = supCompaniesCache.find((c) => c.id === cmpId);
+      const actionFn = async () => {
+        await withSubmitLock(btn, async () => {
+          try {
+            await cfRequest(`/api/super/companies/${encodeURIComponent(cmpId)}`, {
+              method: 'PATCH',
+              body: { status: nextStatus },
+            });
+            toast('Estado de empresa actualizado.');
+            refreshSuperadminData();
+          } catch (err) {
+            toast(err.message, 'error');
+          }
         });
-        toast('Estado de empresa actualizado.');
-        refreshSuperadminData();
-      } catch (err) {
-        toast(err.message, 'error');
+      };
+      if (nextStatus === 'suspended' && typeof window.askConfirmAction === 'function') {
+        window.askConfirmAction(
+          `¿Suspender la empresa "${cmp?.name || 'seleccionada'}"? Se revocarán todas las sesiones activas de sus administradores y cobradores de inmediato.`,
+          actionFn,
+          2
+        );
+      } else {
+        actionFn();
       }
     });
   });
@@ -6300,6 +6030,12 @@ window.openEditCompanySheet = function (companyId) {
           </div>
         </div>
         <div class="space-y-1">
+          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Ciudad principal</label>
+          <select id="edCmpCity" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white">
+            ${PERU_CITIES.map((c) => `<option value="${esc(c.name)}" ${(cmp.city || 'Lima') === c.name ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="space-y-1">
           <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Estado de la empresa</label>
           <select id="edCmpStatus" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white">
             <option value="active" ${cmp.status === 'active' ? 'selected' : ''}>Activa</option>
@@ -6342,22 +6078,30 @@ window.openEditCompanySheet = function (companyId) {
       });
       body.querySelector('#editCompanyForm').addEventListener('submit', async (e) => {
         e.preventDefault();
-        try {
-          await cfRequest(`/api/super/companies/${encodeURIComponent(cmp.id)}`, {
-            method: 'PATCH',
-            body: {
-              name: body.querySelector('#edCmpName').value.trim(),
-              maxCollectors: Number(body.querySelector('#edCmpMaxCol').value || 10),
-              storageLimitMb: Number(body.querySelector('#edCmpMaxMb').value || 500),
-              status: body.querySelector('#edCmpStatus').value,
-            },
-          });
-          toast('Empresa actualizada correctamente.');
-          close();
-          refreshSuperadminData();
-        } catch (err) {
-          toast(err.message || 'Error actualizando empresa.', 'error');
-        }
+        const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
+        await withSubmitLock(submitBtn, async () => {
+          try {
+            const selectedCity = body.querySelector('#edCmpCity')?.value || cmp.city || 'Lima';
+            const cityMeta = findCityMeta(selectedCity);
+            await cfRequest(`/api/super/companies/${encodeURIComponent(cmp.id)}`, {
+              method: 'PATCH',
+              body: {
+                name: body.querySelector('#edCmpName').value.trim(),
+                city: cityMeta.name,
+                cityLat: cityMeta.lat,
+                cityLng: cityMeta.lng,
+                maxCollectors: Number(body.querySelector('#edCmpMaxCol').value || 10),
+                storageLimitMb: Number(body.querySelector('#edCmpMaxMb').value || 500),
+                status: body.querySelector('#edCmpStatus').value,
+              },
+            });
+            toast('Empresa actualizada correctamente.');
+            close();
+            refreshSuperadminData();
+          } catch (err) {
+            toast(err.message || 'Error actualizando empresa.', 'error');
+          }
+        });
       });
     }
   );
@@ -6747,7 +6491,7 @@ function bindOverlayEvents() {
 
     if (pinSetupState.mode === 'disable') {
       try {
-        await cfRequest('/api/auth/pin/disable', { method: 'POST', body: { password: pw } });
+        await cfRequest('/api/auth/pin/disable', { method: 'POST', body: { password: pw }, skipAuthRedirect: true });
         const me = await cfRequest('/api/auth/me');
         setSession(getToken(), me.user);
         closePinSetupOverlay();
@@ -6761,6 +6505,7 @@ function bindOverlayEvents() {
     }
 
     pinSetupState.currentSecret = pw;
+    pinSetupState.currentSecretType = 'password';
     pinSetupState.usePasswordFallback = false;
     pinSetupState.step = 'new';
     pinSetupState.buffer = '';
@@ -6952,10 +6697,13 @@ function bindOverlayEvents() {
     if (typeof window.openNewClientModal === 'function') window.openNewClientModal();
   });
 
-  document.getElementById('admCarteraSearchInput')?.addEventListener('input', (e) => {
-    adminCarteraSearch = e.target.value || '';
+  const debouncedCarteraSearch = debounce(() => {
     if (adminCarteraSubtab === 'calendario') renderAdminCarteraCalendar();
     else renderAdminCarteraList();
+  }, 180);
+  document.getElementById('admCarteraSearchInput')?.addEventListener('input', (e) => {
+    adminCarteraSearch = e.target.value || '';
+    debouncedCarteraSearch();
   });
 
   document.getElementById('admCarteraCollectorSelect')?.addEventListener('change', (e) => {
@@ -6988,9 +6736,15 @@ function bindOverlayEvents() {
     }
   });
   document.getElementById('btnAdmMapManualRefresh')?.addEventListener('click', () => refreshAdminLiveMap(true));
+  const debouncedMapSearch = debounce(() => renderAdminMapDynamicResults(), 180);
   document.getElementById('admMapSearchInput')?.addEventListener('input', (e) => {
     adminMapSearchQuery = e.target.value || '';
-    renderAdminMapDynamicResults();
+    debouncedMapSearch();
+  });
+
+  // Sync Admin Map style live whenever dark/light theme toggles
+  window.addEventListener('pf:themechange', () => {
+    syncAdminThemeIcon();
   });
 
   document.getElementById('btnAdmRequestLiveBoost')?.addEventListener('click', () => {
@@ -7080,8 +6834,6 @@ function bindOverlayEvents() {
   });
   document.getElementById('btnSupQuickPin')?.addEventListener('click', () => openPinSetupModal('set'));
   document.getElementById('btnSupQuickLogout')?.addEventListener('click', () => confirmLogoutFlow());
-  document.getElementById('btnSupPin')?.addEventListener('click', () => openPinSetupModal('set'));
-  document.getElementById('btnSupLogout')?.addEventListener('click', () => confirmLogoutFlow());
 
   document.querySelectorAll('.sup-tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => switchSuperadminTab(btn.dataset.supTab));
@@ -7107,10 +6859,15 @@ function bindOverlayEvents() {
       const adminUsername = cleanAtUsername(document.getElementById('supAdmUser').value);
       const adminPassword = document.getElementById('supAdmPass').value;
 
+      const cityVal = document.getElementById('supCmpCity')?.value || 'Lima';
+      const cityMeta = findCityMeta(cityVal);
       await cfRequest('/api/super/companies', {
         method: 'POST',
         body: {
           name: document.getElementById('supCmpName').value.trim(),
+          city: cityMeta.name,
+          cityLat: cityMeta.lat,
+          cityLng: cityMeta.lng,
           adminFullName,
           adminPhone,
           adminUsername,
@@ -7191,4 +6948,5 @@ function bindOverlayEvents() {
   window.refreshAdminEmpresaViews = refreshAdminEmpresaViews;
   window.renderAdminOverviewFromCache = renderAdminOverviewFromCache;
   window.renderAdminCarteraList = renderAdminCarteraList;
+  window.resetRoleCachesOnLogout = resetRoleCachesOnLogout;
 }

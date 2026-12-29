@@ -1,4424 +1,7 @@
-<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Prestafácil" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="theme-color" content="#000000" />
-  <link rel="manifest" href="./manifest.json" />
-  <link rel="apple-touch-icon" href="./icon-192.png" />
-  <link rel="apple-touch-icon" sizes="180x180" href="./icon-192.png" />
-  <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
-  <link rel="apple-touch-icon" sizes="512x512" href="./icon-512.png" />
-  <link rel="apple-touch-icon-precomposed" href="./icon-192.png" />
-  <link rel="icon" type="image/png" href="./icon-192.png" />
-  <title>Prestafácil — Gestión de Préstamos Diarios y Rutas</title>
-  <script>
-    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').then(reg => reg.update()).catch(() => {});
-      });
-    }
-  </script>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    if (window.tailwind) {
-      window.tailwind.config = {
-        darkMode: 'class'
-      };
-    }
-  </script>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" />
-  <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
-  <script src="https://unpkg.com/lucide@latest"></script>
-  <style>
-    /* =========================================================
-       PRESTAFÁCIL — LIQUID GLASS DESIGN SYSTEM (PURE CRYSTAL)
-       ========================================================= */
-    :root {
-      --lg-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
-      --lg-card-rgb: 255, 255, 255;
-      --lg-modal-rgb: 255, 255, 255;
-      --lg-alpha: 0.27;
-      --lg-alpha-strong: 0.26;
-      --lg-alpha-modal: 0.54;
-      --lg-header-alpha: 0.28;
-      --lg-glass-bg: rgba(var(--lg-card-rgb), var(--lg-alpha));
-      --lg-glass-bg-strong: rgba(var(--lg-card-rgb), var(--lg-alpha-strong));
-      --lg-glass-border: rgba(255, 255, 255, 0.76);
-      --lg-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -1px 0 rgba(17, 27, 33, 0.05);
-      --lg-glass-shadow: 0 8px 28px -6px rgba(17, 27, 33, 0.10), 0 1px 4px rgba(17, 27, 33, 0.05);
-      --lg-blur: 9px;
-      --lg-nav-blur: 8px;
-      --lg-modal-blur: 16px;
-      --lg-saturate: 201%;
-      --lg-speed-mult: 1.25;
-      --lg-spring: cubic-bezier(0.22, 1, 0.36, 1);
-      --lg-elastic: cubic-bezier(0.32, 1.48, 0.58, 1);
-      --lg-retract: cubic-bezier(0.4, 0, 0.2, 1);
-    }
-
-    html.dark {
-      --lg-card-rgb: 24, 24, 27;
-      --lg-modal-rgb: 18, 18, 21;
-      --lg-glass-bg: rgba(var(--lg-card-rgb), var(--lg-alpha));
-      --lg-glass-bg-strong: rgba(var(--lg-card-rgb), var(--lg-alpha-strong));
-      --lg-glass-border: rgba(255, 255, 255, 0.22);
-      --lg-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
-      --lg-glass-shadow: 0 16px 40px -10px rgba(0, 0, 0, 0.85), 0 2px 8px rgba(0, 0, 0, 0.55);
-    }
-
-    * { -webkit-tap-highlight-color: transparent; }
-
-    html {
-      min-height: 100%;
-      background-color: #ffffff;
-      touch-action: manipulation;
-      -webkit-text-size-adjust: 100%;
-    }
-
-    html.dark {
-      background-color: #000000;
-    }
-
-    body {
-      font-family: var(--lg-font);
-      -webkit-font-smoothing: antialiased;
-      font-variant-numeric: tabular-nums;
-      min-height: 100dvh;
-      background-color: transparent !important;
-      padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important;
-      overflow-x: hidden;
-      touch-action: manipulation;
-    }
-
-    /* Evitar auto-zoom de iOS Safari al enfocar inputs/selects/textareas (<16px) */
-    @media (max-width: 820px) {
-      input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
-      select,
-      textarea {
-        font-size: 16px !important;
-      }
-    }
-
-    body::before {
-      content: "";
-      position: fixed;
-      inset: 0;
-      z-index: -1;
-      pointer-events: none;
-      background-color: #ffffff;
-      background-image:
-        radial-gradient(circle at 90% 4%, rgba(37, 211, 102, 0.10) 0px, transparent 42%),
-        radial-gradient(circle at 10% 92%, rgba(29, 171, 97, 0.07) 0px, transparent 45%),
-        linear-gradient(180deg, #ffffff 0%, #f5f7fa 100%);
-    }
-
-    html.dark body::before {
-      background-color: #000000;
-      background-image: radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.04) 0px, transparent 55%);
-    }
-
-    html.dark .dark\:bg-slate-950 { background-color: #000000 !important; }
-    html.dark .dark\:bg-slate-900 { background-color: #141416 !important; }
-    html.dark .dark\:bg-slate-800 { background-color: #1c1c1e !important; }
-    html.dark .dark\:bg-slate-800\/80 { background-color: rgba(28, 28, 30, 0.78) !important; }
-    html.dark .dark\:bg-slate-800\/70 { background-color: rgba(28, 28, 30, 0.68) !important; }
-    html.dark .dark\:border-slate-800 { border-color: rgba(255, 255, 255, 0.14) !important; }
-    html.dark .dark\:border-slate-700 { border-color: rgba(255, 255, 255, 0.16) !important; }
-    html.dark .bg-slate-900 { background-color: #141416 !important; }
-    html.dark .bg-slate-800 { background-color: #1c1c1e !important; }
-    html.dark .bg-slate-800\/90 { background-color: rgba(34, 34, 36, 0.85) !important; }
-    html.dark .border-slate-800 { border-color: rgba(255, 255, 255, 0.14) !important; }
-    html.dark .border-slate-700 { border-color: rgba(255, 255, 255, 0.16) !important; }
-
-    .glass-panel,
-    main section > div.bg-white,
-    main section > div > div.bg-white,
-    #calendarSelectedDayDetail {
-      background: rgba(var(--lg-card-rgb), 0.84) !important;
-      border: 1px solid var(--lg-glass-border) !important;
-      box-shadow: var(--lg-glass-highlight), var(--lg-glass-shadow) !important;
-      border-radius: 24px !important;
-      transition:
-        transform calc(0.28s * var(--lg-speed-mult)) var(--lg-spring),
-        box-shadow calc(0.28s * var(--lg-speed-mult)) ease,
-        background calc(0.28s * var(--lg-speed-mult)) ease;
-    }
-
-    #todayCollectionList > div,
-    #clientsListContainer > div,
-    #allLoansListContainer > div,
-    #routeSequenceList > div {
-      background: rgba(var(--lg-card-rgb), 0.90) !important;
-      border: 1px solid var(--lg-glass-border) !important;
-      box-shadow: 0 4px 16px -4px rgba(17, 27, 33, 0.08) !important;
-      border-radius: 22px !important;
-      content-visibility: auto;
-      contain-intrinsic-size: 78px;
-    }
-
-    html.dark #todayCollectionList > div,
-    html.dark #clientsListContainer > div,
-    html.dark #allLoansListContainer > div,
-    html.dark #routeSequenceList > div {
-      background: rgba(24, 24, 27, 0.88) !important;
-      box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.65) !important;
-    }
-
-    .today-expand-btn {
-      width: 38px !important;
-      height: 38px !important;
-      min-width: 38px !important;
-    }
-
-    .loans-seg-wrap {
-      position: relative !important;
-      display: grid !important;
-      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-      padding: 4px !important;
-      border-radius: 9999px !important;
-      background: var(--lg-nav-bg, rgba(15, 23, 42, 0.06)) !important;
-      border: 1px solid rgba(255, 255, 255, 0.78) !important;
-      overflow: hidden !important;
-    }
-    html.dark .loans-seg-wrap {
-      border-color: rgba(255, 255, 255, 0.22) !important;
-    }
-    #loansSegLens {
-      position: absolute;
-      top: 4px;
-      bottom: 4px;
-      left: 4px;
-      width: calc((100% - 8px) / 2);
-      border-radius: 9999px;
-      z-index: 1;
-      pointer-events: none;
-      background: radial-gradient(ellipse at 50% 25%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.14) 65%, rgba(255, 255, 255, 0.32) 100%);
-      border: 1px solid rgba(255, 255, 255, 0.92);
-      box-shadow: inset 0 1.5px 1.5px rgba(255, 255, 255, 0.98), 0 4px 12px -2px rgba(15, 23, 42, 0.12);
-      transition: transform calc(0.38s * var(--lg-speed-mult)) var(--lg-elastic);
-    }
-    html.dark #loansSegLens {
-      background: radial-gradient(ellipse at 50% 25%, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.06) 65%, rgba(255, 255, 255, 0.16) 100%);
-      border-color: rgba(255, 255, 255, 0.36);
-    }
-    .loans-seg-btn {
-      position: relative;
-      z-index: 2;
-      padding: 7px 10px !important;
-      font-size: 12px !important;
-      font-weight: 700 !important;
-      border-radius: 9999px !important;
-      background: transparent !important;
-      box-shadow: none !important;
-      backdrop-filter: none !important;
-      -webkit-backdrop-filter: none !important;
-    }
-
-    .kpi-card {
-      transition:
-        transform calc(0.26s * var(--lg-speed-mult)) var(--lg-spring),
-        box-shadow calc(0.26s * var(--lg-speed-mult)) ease,
-        background calc(0.26s * var(--lg-speed-mult)) ease,
-        filter calc(0.20s * var(--lg-speed-mult)) ease !important;
-    }
-    .kpi-card:active {
-      transform: scale(1.03) !important;
-      filter: brightness(1.08);
-    }
-
-    #menuActivityHistoryContainer > div,
-    #cajaHistoryList > div {
-      background: rgba(15, 23, 42, 0.035) !important;
-      border: none !important;
-      border-radius: 14px !important;
-      backdrop-filter: none !important;
-      -webkit-backdrop-filter: none !important;
-      box-shadow: none !important;
-    }
-
-    html.dark #menuActivityHistoryContainer > div,
-    html.dark #cajaHistoryList > div {
-      background: rgba(255, 255, 255, 0.05) !important;
-    }
-
-    header {
-      position: relative !important;
-      padding-top: calc(12px + env(safe-area-inset-top)) !important;
-      background: transparent !important;
-      backdrop-filter: none !important;
-      -webkit-backdrop-filter: none !important;
-      border-bottom: none !important;
-      box-shadow: none !important;
-    }
-
-    #topLeftMenuBtn {
-      position: fixed !important;
-      top: calc(12px + env(safe-area-inset-top)) !important;
-      left: max(12px, calc((100vw - 56rem) / 2 + 12px)) !important;
-      width: 40px !important;
-      height: 40px !important;
-      z-index: 45 !important;
-      display: flex !important;
-      align-items: center !important;
-      justify-content: center !important;
-      border-radius: 9999px !important;
-      background: var(--lg-nav-bg, rgba(255, 255, 255, 0.14)) !important;
-      backdrop-filter: blur(var(--lg-nav-blur, 8px)) saturate(var(--lg-saturate)) !important;
-      -webkit-backdrop-filter: blur(var(--lg-nav-blur, 8px)) saturate(var(--lg-saturate)) !important;
-      border: 1px solid rgba(255, 255, 255, 0.78) !important;
-      box-shadow:
-        inset 0 1.5px 1px rgba(255, 255, 255, 0.92),
-        0 8px 24px -6px rgba(17, 27, 33, 0.12),
-        0 2px 6px rgba(17, 27, 33, 0.05) !important;
-      transition: transform calc(0.24s * var(--lg-speed-mult)) var(--lg-elastic), filter calc(0.2s * var(--lg-speed-mult)) ease !important;
-    }
-
-    #topLeftMenuBtn:active {
-      transform: scale(1.12) !important;
-      filter: brightness(1.12);
-    }
-
-    #topRightGlassPill {
-      position: fixed !important;
-      top: calc(12px + env(safe-area-inset-top)) !important;
-      right: max(12px, calc((100vw - 56rem) / 2 + 12px)) !important;
-      height: 40px !important;
-      z-index: 45 !important;
-      display: flex !important;
-      align-items: center !important;
-      gap: 6px !important;
-      padding: 4px 6px 4px 5px !important;
-      border-radius: 9999px !important;
-      background: var(--lg-nav-bg, rgba(255, 255, 255, 0.14)) !important;
-      backdrop-filter: blur(var(--lg-nav-blur, 8px)) saturate(var(--lg-saturate)) !important;
-      -webkit-backdrop-filter: blur(var(--lg-nav-blur, 8px)) saturate(var(--lg-saturate)) !important;
-      border: 1px solid rgba(255, 255, 255, 0.78) !important;
-      box-shadow:
-        inset 0 1.5px 1px rgba(255, 255, 255, 0.92),
-        0 8px 24px -6px rgba(17, 27, 33, 0.12),
-        0 2px 6px rgba(17, 27, 33, 0.05) !important;
-    }
-
-    html.dark #topLeftMenuBtn,
-    html.dark #topRightGlassPill {
-      border-color: rgba(255, 255, 255, 0.26) !important;
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.28),
-        inset 0 -1px 0 rgba(255, 255, 255, 0.06),
-        0 12px 30px -6px rgba(0, 0, 0, 0.72) !important;
-    }
-
-    #bottomGlassDock.hidden,
-    #fabSpeedDial.hidden,
-    #topLeftMenuBtn.hidden,
-    #topRightGlassPill.hidden,
-    #tab-nube.hidden {
-      display: none !important;
-    }
-
-    #bottomGlassDock {
-      position: fixed !important;
-      left: 0 !important;
-      right: 0 !important;
-      margin-left: auto !important;
-      margin-right: auto !important;
-      bottom: max(12px, calc(env(safe-area-inset-bottom) - 10px)) !important;
-      width: min(calc(100% - 24px), 54rem) !important;
-      z-index: 46 !important;
-      display: flex !important;
-      align-items: center !important;
-      pointer-events: none;
-    }
-
-    #bottomGlassDock > * {
-      pointer-events: auto;
-    }
-
-    #bottomGlassDock nav {
-      position: relative !important;
-      flex: 1 1 auto !important;
-      min-width: 0 !important;
-      height: 58px !important;
-      display: flex !important;
-      align-items: center !important;
-      border-radius: 9999px !important;
-      padding: 4px !important;
-      background: var(--lg-nav-bg, var(--lg-glass-bg-strong)) !important;
-      backdrop-filter: blur(var(--lg-nav-blur, 10px)) saturate(var(--lg-saturate)) !important;
-      -webkit-backdrop-filter: blur(var(--lg-nav-blur, 10px)) saturate(var(--lg-saturate)) !important;
-      border: 1px solid rgba(255, 255, 255, 0.82) !important;
-      box-shadow:
-        inset 0 1.5px 1px rgba(255, 255, 255, 0.94),
-        inset 0 -1px 1px rgba(17, 27, 33, 0.04),
-        0 10px 28px -6px rgba(15, 23, 42, 0.14) !important;
-      touch-action: none;
-      user-select: none;
-      overflow: hidden !important;
-      transform-origin: center center;
-      transition:
-        transform calc(0.26s * var(--lg-speed-mult)) var(--lg-elastic),
-        filter calc(0.20s * var(--lg-speed-mult)) ease,
-        box-shadow calc(0.24s * var(--lg-speed-mult)) ease !important;
-    }
-
-    /* Dock estable sin pálpito (mantiene lente deslizante y animación del icono) */
-    #bottomGlassDock nav.dock-pressing {
-      transform: none !important;
-    }
-
-    #bottomGlassDock nav.dock-pulse-beat {
-      animation: none !important;
-    }
-
-    #bottomGlassDock nav > div.grid {
-      position: relative;
-      z-index: 3;
-      width: 100%;
-      align-items: center;
-    }
-
-    /* Lente óptica con ancho exacto (100% - 8px)/5 para posición 0..4 sin desviaciones */
-    #navGlassLens {
-      position: absolute;
-      top: 4px;
-      bottom: 4px;
-      left: 4px;
-      width: calc((100% - 8px) / 5);
-      border-radius: 9999px;
-      z-index: 2;
-      pointer-events: none;
-      background: radial-gradient(
-        ellipse at 50% 25%,
-        rgba(255, 255, 255, 0.42) 0%,
-        rgba(255, 255, 255, 0.06) 65%,
-        rgba(255, 255, 255, 0.22) 100%
-      );
-      border: 1px solid rgba(255, 255, 255, 0.92);
-      box-shadow:
-        inset 0 1.5px 1.5px rgba(255, 255, 255, 0.98),
-        inset 0 -1.5px 2px rgba(16, 185, 129, 0.14),
-        0 4px 14px -2px rgba(15, 23, 42, 0.10);
-      backdrop-filter: blur(2px) saturate(230%) brightness(1.08) contrast(1.04);
-      -webkit-backdrop-filter: blur(2px) saturate(230%) brightness(1.08) contrast(1.04);
-      transition:
-        transform calc(0.32s * var(--lg-speed-mult)) cubic-bezier(0.22, 1, 0.36, 1),
-        background calc(0.22s * var(--lg-speed-mult)) ease,
-        box-shadow calc(0.22s * var(--lg-speed-mult)) ease;
-      will-change: transform;
-    }
-
-    html.dark #navGlassLens {
-      background: radial-gradient(
-        ellipse at 50% 25%,
-        rgba(255, 255, 255, 0.24) 0%,
-        rgba(255, 255, 255, 0.04) 65%,
-        rgba(255, 255, 255, 0.14) 100%
-      );
-      border: 1px solid rgba(255, 255, 255, 0.36);
-      box-shadow:
-        inset 0 1.5px 1.5px rgba(255, 255, 255, 0.45),
-        inset 0 -1.5px 2px rgba(52, 211, 153, 0.22),
-        0 6px 18px -2px rgba(0, 0, 0, 0.65);
-      backdrop-filter: blur(3px) saturate(230%) brightness(1.16);
-      -webkit-backdrop-filter: blur(3px) saturate(230%) brightness(1.16);
-    }
-
-    #navGlassLens.lens-loupe {
-      transition: transform calc(0.16s * var(--lg-speed-mult)) cubic-bezier(0.22, 1, 0.36, 1), box-shadow calc(0.18s * var(--lg-speed-mult)) ease !important;
-      background: radial-gradient(
-        ellipse at 50% 30%,
-        rgba(255, 255, 255, 0.52) 0%,
-        rgba(255, 255, 255, 0.04) 60%,
-        rgba(255, 255, 255, 0.28) 100%
-      ) !important;
-      box-shadow:
-        inset 0 2px 3px rgba(255, 255, 255, 1),
-        inset 0 -2px 3px rgba(16, 185, 129, 0.26),
-        0 6px 20px -2px rgba(15, 23, 42, 0.18),
-        0 0 0 1px rgba(255, 255, 255, 0.9) !important;
-      backdrop-filter: blur(1px) saturate(260%) brightness(1.16) contrast(1.06) !important;
-      -webkit-backdrop-filter: blur(1px) saturate(260%) brightness(1.16) contrast(1.06) !important;
-    }
-
-    #navGlassLens.lens-dragging {
-      transition: none !important;
-    }
-
-    #navGlassLens.lens-squish {
-      animation: lgLensGelatin calc(0.28s * var(--lg-speed-mult)) cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    @keyframes lgLensGelatin {
-      0% { scale: 1.05 1.02; }
-      55% { scale: 0.99 1.01; }
-      100% { scale: 1 1; }
-    }
-
-    #fabMainBtn {
-      width: 56px !important;
-      height: 56px !important;
-      flex: 0 0 56px !important;
-      border-radius: 9999px !important;
-      display: flex !important;
-      align-items: center !important;
-      justify-content: center !important;
-      background: var(--lg-nav-bg, var(--lg-glass-bg-strong)) !important;
-      backdrop-filter: blur(var(--lg-nav-blur, 8px)) saturate(var(--lg-saturate)) !important;
-      -webkit-backdrop-filter: blur(var(--lg-nav-blur, 8px)) saturate(var(--lg-saturate)) !important;
-      border: 1px solid rgba(255, 255, 255, 0.82) !important;
-      box-shadow:
-        inset 0 1.5px 1px rgba(255, 255, 255, 0.94),
-        inset 0 -1px 1px rgba(17, 27, 33, 0.04),
-        0 10px 28px -6px rgba(15, 23, 42, 0.14) !important;
-      transition:
-        transform calc(0.24s * var(--lg-speed-mult)) var(--lg-elastic),
-        filter calc(0.20s * var(--lg-speed-mult)) ease,
-        box-shadow calc(0.22s * var(--lg-speed-mult)) ease !important;
-    }
-
-    #fabMainBtn:active {
-      transform: scale(1.10) !important;
-      filter: brightness(1.10);
-      box-shadow:
-        inset 0 2px 2px rgba(255, 255, 255, 1),
-        0 14px 34px -4px rgba(16, 185, 129, 0.25) !important;
-    }
-
-    html.dark #bottomGlassDock nav,
-    html.dark #fabMainBtn {
-      border-color: rgba(255, 255, 255, 0.26) !important;
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.30),
-        inset 0 -1px 0 rgba(255, 255, 255, 0.08),
-        0 14px 34px -6px rgba(0, 0, 0, 0.68) !important;
-    }
-
-    nav .nav-btn {
-      position: relative;
-      z-index: 3;
-      background: transparent !important;
-      border-radius: 9999px !important;
-      padding-top: 6px !important;
-      padding-bottom: 6px !important;
-      transition:
-        transform calc(0.26s * var(--lg-speed-mult)) cubic-bezier(0.22, 1, 0.36, 1),
-        color calc(0.20s * var(--lg-speed-mult)) ease !important;
-    }
-
-    nav .nav-btn:active {
-      transform: scale(1.08) !important;
-    }
-
-    nav .nav-btn.nav-active-pill {
-      transform: scale(1.04);
-    }
-
-    /* Mayor contraste y legibilidad en docks y texto sobre cristal */
-    #bottomGlassDock nav .nav-btn,
-    #topRightGlassPill,
-    #activeNavHud {
-      text-shadow: 0 1px 2px rgba(255, 255, 255, 0.35);
-    }
-    html.dark #bottomGlassDock nav .nav-btn,
-    html.dark #topRightGlassPill,
-    html.dark #activeNavHud {
-      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
-    }
-    html.dark #bottomGlassDock nav .nav-btn:not(.nav-active-pill) {
-      color: #cbd5e1 !important;
-    }
-    #bottomGlassDock nav .nav-btn:not(.nav-active-pill) {
-      color: #334155 !important;
-    }
-
-    /* Animación global suave en botones (excluida en filas de Configuración para evitar pálpito) */
-    button,
-    a[role="button"],
-    a[class*="rounded-"],
-    label[class*="cursor-pointer"] {
-      transition:
-        transform calc(0.20s * var(--lg-speed-mult)) cubic-bezier(0.22, 1, 0.36, 1),
-        filter calc(0.18s * var(--lg-speed-mult)) ease,
-        box-shadow calc(0.20s * var(--lg-speed-mult)) ease,
-        background calc(0.20s * var(--lg-speed-mult)) ease !important;
-    }
-
-    button:not(:disabled):not(.settings-row-btn):active,
-    a[class*="rounded-"]:active,
-    label[class*="cursor-pointer"]:active {
-      transform: scale(0.98) !important;
-    }
-
-    #activitySettingsView button:active,
-    #activitySettingsView label[class*="cursor-pointer"]:active {
-      transform: none !important;
-      filter: none !important;
-    }
-
-    /* Lista agrupada estilo iOS para Configuración (sin ventanas individuales que palpiten) */
-    .settings-ios-group {
-      background: rgba(255, 255, 255, 0.88);
-      border: 1px solid rgba(226, 232, 240, 0.9);
-      border-radius: 18px;
-      overflow: hidden;
-    }
-    html.dark .settings-ios-group {
-      background: rgba(20, 20, 24, 0.92);
-      border-color: rgba(255, 255, 255, 0.09);
-    }
-    .settings-ios-row {
-      padding: 13px 15px;
-      border-bottom: 1px solid rgba(226, 232, 240, 0.75);
-      transition: background-color 140ms ease;
-    }
-    html.dark .settings-ios-row {
-      border-bottom-color: rgba(255, 255, 255, 0.08);
-    }
-    .settings-ios-row:last-child {
-      border-bottom: none;
-    }
-    .settings-row-btn:active {
-      background-color: rgba(148, 163, 184, 0.14) !important;
-    }
-    .settings-group-title {
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      color: #64748b;
-      padding: 4px 6px 2px;
-    }
-    html.dark .settings-group-title {
-      color: #94a3b8;
-    }
-
-    .btn-spinner {
-      display: inline-block;
-      width: 14px;
-      height: 14px;
-      border: 2px solid currentColor;
-      border-right-color: transparent;
-      border-radius: 9999px;
-      animation: btnSpin 0.65s linear infinite;
-      flex-shrink: 0;
-    }
-
-    @keyframes btnSpin {
-      to { transform: rotate(360deg); }
-    }
-
-    /* Transición suave crossfade de pestañas y subpestañas (desaparición rápida + aparición fluida) */
-    @keyframes lgTabFadeOut {
-      0% {
-        opacity: 1;
-        transform: scale(1);
-      }
-      100% {
-        opacity: 0;
-        transform: scale(0.986);
-      }
-    }
-
-    @keyframes lgTabSlideIn {
-      0% {
-        opacity: 0;
-        transform: translateY(6px) scale(0.992);
-      }
-      100% {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-      }
-    }
-
-    .lg-tab-exit {
-      animation: lgTabFadeOut calc(0.11s * var(--lg-speed-mult)) ease-out forwards;
-      pointer-events: none;
-    }
-
-    .lg-tab-enter {
-      animation: lgTabSlideIn calc(0.22s * var(--lg-speed-mult)) cubic-bezier(0.22, 1, 0.36, 1) forwards;
-    }
-
-    /* Botón flotante (+) con animación elástica al ampliar/reducir mapa */
-    #fabSpeedDial {
-      position: fixed !important;
-      right: max(12px, calc((100vw - 54rem) / 2)) !important;
-      bottom: max(78px, calc(env(safe-area-inset-bottom) + 56px)) !important;
-      z-index: 47 !important;
-      opacity: 1;
-      transition:
-        opacity calc(0.32s * var(--lg-speed-mult)) var(--lg-spring),
-        transform calc(0.44s * var(--lg-speed-mult)) var(--lg-elastic),
-        bottom calc(0.32s * var(--lg-speed-mult)) var(--lg-spring);
-    }
-    body.map-expanded-mode #fabSpeedDial {
-      opacity: 0 !important;
-      pointer-events: none !important;
-      transform: translateY(28px) scale(0.42) rotate(-90deg) !important;
-      transition:
-        opacity calc(0.24s * var(--lg-speed-mult)) var(--lg-retract),
-        transform calc(0.30s * var(--lg-speed-mult)) var(--lg-retract) !important;
-    }
-
-    /* Toasts Liquid Glass centrados entre el botón ⋯ y la cápsula superior derecha */
-    #toastContainer {
-      position: fixed !important;
-      top: calc(12px + env(safe-area-inset-top)) !important;
-      left: max(60px, calc((100vw - 56rem) / 2 + 60px)) !important;
-      right: max(150px, calc((100vw - 56rem) / 2 + 150px)) !important;
-      z-index: 9999 !important;
-      display: flex !important;
-      flex-direction: column !important;
-      align-items: center !important;
-      gap: 6px !important;
-      pointer-events: none !important;
-      max-width: none !important;
-      width: auto !important;
-    }
-
-    .lg-toast {
-      min-height: 40px;
-      max-width: 100%;
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      padding: 7px 13px;
-      border-radius: 9999px;
-      font-size: 11.5px;
-      font-weight: 700;
-      line-height: 1.25;
-      color: #0f172a;
-      background: var(--lg-nav-bg, var(--lg-glass-bg-strong));
-      backdrop-filter: blur(var(--lg-nav-blur, 10px)) saturate(var(--lg-saturate, 200%));
-      -webkit-backdrop-filter: blur(var(--lg-nav-blur, 10px)) saturate(var(--lg-saturate, 200%));
-      border: 1px solid rgba(255, 255, 255, 0.82);
-      box-shadow:
-        inset 0 1.5px 1px rgba(255, 255, 255, 0.94),
-        inset 0 -1px 1px rgba(17, 27, 33, 0.04),
-        0 10px 28px -6px rgba(15, 23, 42, 0.16);
-      pointer-events: auto;
-      cursor: pointer;
-      transition:
-        border-radius calc(0.28s * var(--lg-speed-mult)) var(--lg-spring),
-        padding calc(0.28s * var(--lg-speed-mult)) var(--lg-spring),
-        transform calc(0.24s * var(--lg-speed-mult)) var(--lg-spring),
-        opacity 0.24s ease;
-      animation: lgToastIn calc(0.32s * var(--lg-speed-mult)) var(--lg-spring) forwards;
-    }
-
-    .lg-toast.toast-expanded {
-      border-radius: 20px;
-      padding: 10px 14px;
-      align-items: flex-start;
-    }
-    .lg-toast.toast-expanded .lg-toast-text {
-      white-space: normal !important;
-      overflow: visible !important;
-      text-overflow: clip !important;
-      word-break: break-word;
-    }
-    .lg-toast.toast-expanded .lg-toast-dot {
-      margin-top: 4px;
-    }
-
-    /* Popup Liquid Glass de alto contraste en el mapa (anula fondo blanco por defecto de MapLibre en todos los roles) */
-    .maplibregl-popup .maplibregl-popup-content,
-    .maplibregl-popup.lg-map-popup .maplibregl-popup-content {
-      background: rgba(255, 255, 255, 0.96) !important;
-      backdrop-filter: blur(18px) saturate(200%) !important;
-      -webkit-backdrop-filter: blur(18px) saturate(200%) !important;
-      border: 1px solid rgba(203, 213, 225, 0.9) !important;
-      border-radius: 20px !important;
-      padding: 12px 13px !important;
-      color: #0f172a !important;
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.95),
-        0 16px 38px -8px rgba(15, 23, 42, 0.28) !important;
-    }
-    html.dark .maplibregl-popup .maplibregl-popup-content,
-    html.dark .maplibregl-popup.lg-map-popup .maplibregl-popup-content {
-      background: rgba(15, 23, 42, 0.96) !important;
-      border-color: rgba(255, 255, 255, 0.20) !important;
-      color: #f8fafc !important;
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.16),
-        0 18px 42px -8px rgba(0, 0, 0, 0.85) !important;
-    }
-    .maplibregl-popup .maplibregl-popup-tip,
-    .maplibregl-popup.lg-map-popup .maplibregl-popup-tip {
-      display: none !important;
-    }
-
-    /* Espacio inferior cómodo en lista de ruta (modo normal) para no tapar la última tarjeta */
-    #tab-mapa:not(.map-is-expanded) #routeSequenceList {
-      padding-bottom: 84px;
-    }
-
-    html.dark .lg-toast {
-      color: #f8fafc;
-      border-color: rgba(255, 255, 255, 0.26);
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.30),
-        inset 0 -1px 0 rgba(255, 255, 255, 0.08),
-        0 14px 34px -6px rgba(0, 0, 0, 0.68);
-    }
-
-    @keyframes lgToastIn {
-      0% { opacity: 0; transform: translateY(-10px) scale(0.92); }
-      100% { opacity: 1; transform: translateY(0) scale(1); }
-    }
-
-    /* Acordeón fluido sin saltos bruscos (CSS Grid 0fr -> 1fr) */
-    .lg-accordion {
-      display: grid;
-      grid-template-rows: 0fr;
-      opacity: 0;
-      transition:
-        grid-template-rows calc(0.36s * var(--lg-speed-mult)) var(--lg-spring),
-        opacity calc(0.26s * var(--lg-speed-mult)) ease,
-        margin-top calc(0.36s * var(--lg-speed-mult)) var(--lg-spring);
-      margin-top: 0;
-    }
-    .lg-accordion.is-open {
-      grid-template-rows: 1fr;
-      opacity: 1;
-      margin-top: 10px;
-    }
-    .lg-accordion-inner {
-      overflow: hidden;
-      min-height: 0;
-    }
-
-    /* Escenario de subventanas en Ficha de Cliente con altura animada fluida */
-    .det-tab-stage {
-      position: relative;
-      min-height: 220px;
-      transition: height calc(0.38s * var(--lg-speed-mult)) var(--lg-spring);
-      will-change: height;
-    }
-    .det-tab-panel {
-      transition:
-        opacity calc(0.28s * var(--lg-speed-mult)) ease,
-        transform calc(0.34s * var(--lg-speed-mult)) var(--lg-spring);
-    }
-    .det-tab-panel.det-panel-enter {
-      animation: detPanelFadeSlide calc(0.32s * var(--lg-speed-mult)) var(--lg-spring) forwards;
-    }
-    @keyframes detPanelFadeSlide {
-      0% {
-        opacity: 0;
-        transform: translateY(8px) scale(0.99);
-      }
-      100% {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-      }
-    }
-
-    /* Indicador visual sutil de prioridad en tarjetas de Agenda */
-    .agenda-priority-mora {
-      border-left: 3.5px solid rgba(244, 63, 94, 0.85) !important;
-    }
-    .agenda-priority-parcial {
-      border-left: 3.5px solid rgba(16, 185, 129, 0.85) !important;
-    }
-
-    #fabBackdrop {
-      transition: opacity calc(0.28s * var(--lg-speed-mult)) var(--lg-spring), backdrop-filter calc(0.28s * var(--lg-speed-mult)) ease;
-    }
-    #fabBackdrop.closing {
-      opacity: 0 !important;
-    }
-
-    #fabMenuItems {
-      transform-origin: bottom right;
-    }
-
-    #fabMenuItems button {
-      background: var(--lg-nav-bg, var(--lg-glass-bg-strong)) !important;
-      backdrop-filter: blur(var(--lg-nav-blur, 10px)) saturate(var(--lg-saturate)) !important;
-      -webkit-backdrop-filter: blur(var(--lg-nav-blur, 10px)) saturate(var(--lg-saturate)) !important;
-      border: 1px solid rgba(255, 255, 255, 0.80) !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.90), 0 10px 26px -6px rgba(15, 23, 42, 0.22) !important;
-      transform-origin: bottom right;
-      animation: iosFabItemUp calc(0.32s * var(--lg-speed-mult)) var(--lg-spring) both;
-    }
-
-    html.dark #fabMenuItems button {
-      border-color: rgba(255, 255, 255, 0.24) !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 12px 28px -6px rgba(0, 0, 0, 0.65) !important;
-    }
-
-    #fabMenuItems button:nth-child(1) { animation-delay: calc(0.09s * var(--lg-speed-mult)); }
-    #fabMenuItems button:nth-child(2) { animation-delay: calc(0.06s * var(--lg-speed-mult)); }
-    #fabMenuItems button:nth-child(3) { animation-delay: calc(0.03s * var(--lg-speed-mult)); }
-    #fabMenuItems button:nth-child(4) { animation-delay: 0s; }
-
-    /* Selector segmentado 2 opciones en Emulador de Crédito */
-    .emu-seg-wrap {
-      position: relative !important;
-      display: grid !important;
-      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-      gap: 0 !important;
-      padding: 4px !important;
-      border-radius: 9999px !important;
-      background: var(--lg-nav-bg, rgba(15, 23, 42, 0.06)) !important;
-      backdrop-filter: blur(var(--lg-nav-blur, 8px)) saturate(var(--lg-saturate)) !important;
-      -webkit-backdrop-filter: blur(var(--lg-nav-blur, 8px)) saturate(var(--lg-saturate)) !important;
-      border: 1px solid rgba(255, 255, 255, 0.78) !important;
-      box-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.92), 0 6px 18px -6px rgba(15, 23, 42, 0.12) !important;
-      overflow: hidden !important;
-    }
-    html.dark .emu-seg-wrap {
-      border-color: rgba(255, 255, 255, 0.24) !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 8px 22px -6px rgba(0, 0, 0, 0.60) !important;
-    }
-    #emuSegLens {
-      position: absolute;
-      top: 4px;
-      bottom: 4px;
-      left: 4px;
-      width: calc((100% - 8px) / 2);
-      border-radius: 9999px;
-      z-index: 1;
-      pointer-events: none;
-      background: radial-gradient(ellipse at 50% 25%, rgba(255, 255, 255, 0.48) 0%, rgba(255, 255, 255, 0.10) 65%, rgba(255, 255, 255, 0.28) 100%);
-      border: 1px solid rgba(255, 255, 255, 0.92);
-      box-shadow: inset 0 1.5px 1.5px rgba(255, 255, 255, 0.98), 0 4px 12px -2px rgba(15, 23, 42, 0.12);
-      transition: transform calc(0.40s * var(--lg-speed-mult)) var(--lg-elastic);
-    }
-    html.dark #emuSegLens {
-      background: radial-gradient(ellipse at 50% 25%, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.06) 65%, rgba(255, 255, 255, 0.16) 100%);
-      border-color: rgba(255, 255, 255, 0.36);
-    }
-    #modalEmulateLoan .emu-seg-btn {
-      position: relative;
-      z-index: 2;
-      border-radius: 9999px !important;
-      padding: 7px 8px !important;
-      font-size: 11.5px !important;
-      font-weight: 700 !important;
-      color: #334155 !important;
-      background: transparent !important;
-      border: none !important;
-      box-shadow: none !important;
-      backdrop-filter: none !important;
-      -webkit-backdrop-filter: none !important;
-    }
-    html.dark #modalEmulateLoan .emu-seg-btn { color: #cbd5e1 !important; }
-    #modalEmulateLoan .emu-seg-btn.active { color: #065f46 !important; font-weight: 800 !important; }
-    html.dark #modalEmulateLoan .emu-seg-btn.active { color: #6ee7b7 !important; font-weight: 800 !important; }
-
-    #fabMenuItems.fab-closing button {
-      animation: iosFabItemDown calc(0.22s * var(--lg-speed-mult)) var(--lg-retract) forwards !important;
-    }
-
-    @keyframes iosFabItemUp {
-      0% {
-        opacity: 0;
-        transform: translateY(20px) scale(0.78);
-      }
-      70% {
-        opacity: 1;
-        transform: translateY(-2px) scale(1.02);
-      }
-      100% {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-      }
-    }
-
-    @keyframes iosFabItemDown {
-      0% {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-      }
-      100% {
-        opacity: 0;
-        transform: translateY(16px) scale(0.78);
-      }
-    }
-
-    /* Vista Actividad (#tab-nube) — Menú lateral suave de izquierda a derecha (encima de Empresa y Superadmin) */
-    #tab-nube {
-      position: fixed !important;
-      inset: 0 !important;
-      z-index: 92 !important;
-      display: flex;
-      flex-direction: column;
-      background-color: rgba(248, 250, 252, 0.94);
-      backdrop-filter: blur(24px) saturate(190%);
-      -webkit-backdrop-filter: blur(24px) saturate(190%);
-      will-change: transform;
-    }
-
-    html.dark #tab-nube {
-      background-color: rgba(0, 0, 0, 0.94);
-    }
-
-    #tab-nube.activity-opening {
-      animation: lgActivitySlideIn calc(0.34s * var(--lg-speed-mult)) cubic-bezier(0.22, 1, 0.36, 1) forwards;
-    }
-
-    #tab-nube.activity-closing {
-      animation: lgActivitySlideOut calc(0.26s * var(--lg-speed-mult)) cubic-bezier(0.4, 0, 0.2, 1) forwards;
-    }
-
-    @keyframes lgActivitySlideIn {
-      0% {
-        transform: translateX(-100%);
-      }
-      100% {
-        transform: translateX(0);
-      }
-    }
-
-    @keyframes lgActivitySlideOut {
-      0% {
-        transform: translateX(0);
-      }
-      100% {
-        transform: translateX(-100%);
-      }
-    }
-
-    /* Cabecera de mes flotante en Actividad */
-    #activityStickyMonthBar {
-      position: sticky;
-      top: 0;
-      z-index: 10;
-      padding: 6px 14px;
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      color: #059669;
-      background: rgba(248, 250, 252, 0.92);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      border-bottom: 1px solid rgba(226, 232, 240, 0.7);
-      transition: opacity 160ms ease;
-    }
-    html.dark #activityStickyMonthBar {
-      color: #34d399;
-      background: rgba(0, 0, 0, 0.90);
-      border-bottom-color: rgba(255, 255, 255, 0.08);
-    }
-
-    .gemini-circle-btn {
-      width: 40px !important;
-      height: 40px !important;
-      border-radius: 9999px !important;
-      display: inline-flex !important;
-      align-items: center !important;
-      justify-content: center !important;
-      background: rgba(255, 255, 255, 0.24) !important;
-      backdrop-filter: blur(10px) saturate(180%) !important;
-      -webkit-backdrop-filter: blur(10px) saturate(180%) !important;
-      border: 1px solid rgba(255, 255, 255, 0.80) !important;
-      color: #0f172a !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 12px rgba(15, 23, 42, 0.08) !important;
-    }
-
-    html.dark .gemini-circle-btn {
-      background: rgba(255, 255, 255, 0.10) !important;
-      border-color: rgba(255, 255, 255, 0.22) !important;
-      color: #f8fafc !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), 0 6px 16px rgba(0, 0, 0, 0.45) !important;
-    }
-
-    #todaySearchInput,
-    #clientSearchInput,
-    #quickCollectSearch {
-      border-radius: 9999px !important;
-      background: var(--lg-glass-bg) !important;
-      backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-saturate)) !important;
-      -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-saturate)) !important;
-      border: 1px solid var(--lg-glass-border) !important;
-      box-shadow: var(--lg-glass-highlight) !important;
-    }
-
-    /* Botones generales en cápsula Liquid Glass ultra transparente */
-    main button:not(.kpi-card):not([onclick^="toggleActivitySection"]):not([onclick^="openLoanStatusModal"]):not([onclick^="selectCajaMethodFilter"]):not([onclick^="selectCalendarDay"]):not([onclick^="shiftCalendarMonth"]):not([onclick^="toggleLoanRowInTab"]):not([onclick^="switchTab"]):not(.route-mini-btn):not(.route-icon-btn):not(.today-expand-btn),
-    main a[class*="rounded-lg"],
-    main a[class*="rounded-xl"],
-    main label[class*="cursor-pointer"][class*="rounded-xl"],
-    [id^="modal"] button:not([onclick^="openQuotaCellModal"]):not([onclick^="closeModal"]):not([onclick="closeKpiDetail()"]):not(.ios-contact-action):not(.det-seg-btn),
-    [id^="modal"] a[class*="rounded-xl"],
-    [id^="modal"] a[class*="rounded-lg"] {
-      border-radius: 9999px !important;
-      backdrop-filter: blur(10px) saturate(180%) !important;
-      -webkit-backdrop-filter: blur(10px) saturate(180%) !important;
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.45),
-        inset 0 -1px 0 rgba(0, 0, 0, 0.08),
-        0 4px 14px -4px rgba(0, 0, 0, 0.14) !important;
-    }
-
-    /* ==================== BOTONES DE CONTACTO iOS EN FICHA DEL CLIENTE ==================== */
-    #modalClientDetail .ios-contact-action {
-      border-radius: 18px !important;
-      padding: 10px 4px !important;
-      display: flex !important;
-      flex-direction: column !important;
-      align-items: center !important;
-      justify-content: center !important;
-      gap: 5px !important;
-      background: rgba(255, 255, 255, 0.25) !important;
-      backdrop-filter: blur(12px) saturate(180%) !important;
-      -webkit-backdrop-filter: blur(12px) saturate(180%) !important;
-      border: 1px solid rgba(255, 255, 255, 0.78) !important;
-      color: #0f172a !important;
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.92),
-        0 3px 10px rgba(15, 23, 42, 0.06) !important;
-    }
-
-    html.dark #modalClientDetail .ios-contact-action {
-      background: rgba(255, 255, 255, 0.08) !important;
-      border-color: rgba(255, 255, 255, 0.18) !important;
-      color: #f8fafc !important;
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.22),
-        0 4px 14px rgba(0, 0, 0, 0.40) !important;
-    }
-
-    /* ==================== SELECTOR SEGMENTADO LIQUID GLASS CON LENTE ÓPTICA ==================== */
-    .det-seg-wrap {
-      position: relative !important;
-      display: grid !important;
-      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-      gap: 0 !important;
-      padding: 4px !important;
-      border-radius: 9999px !important;
-      background: var(--lg-nav-bg, rgba(15, 23, 42, 0.06)) !important;
-      backdrop-filter: blur(var(--lg-nav-blur, 8px)) saturate(var(--lg-saturate)) !important;
-      -webkit-backdrop-filter: blur(var(--lg-nav-blur, 8px)) saturate(var(--lg-saturate)) !important;
-      border: 1px solid rgba(255, 255, 255, 0.78) !important;
-      box-shadow:
-        inset 0 1.5px 1px rgba(255, 255, 255, 0.92),
-        0 6px 18px -6px rgba(15, 23, 42, 0.12) !important;
-      overflow: hidden !important;
-      touch-action: none;
-      user-select: none;
-    }
-
-    html.dark .det-seg-wrap {
-      border-color: rgba(255, 255, 255, 0.24) !important;
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.26),
-        0 8px 22px -6px rgba(0, 0, 0, 0.60) !important;
-    }
-
-    #detSegLens {
-      position: absolute;
-      top: 4px;
-      bottom: 4px;
-      left: 4px;
-      width: calc((100% - 8px) / 3);
-      border-radius: 9999px;
-      z-index: 1;
-      pointer-events: none;
-      background: radial-gradient(
-        ellipse at 50% 25%,
-        rgba(255, 255, 255, 0.48) 0%,
-        rgba(255, 255, 255, 0.10) 65%,
-        rgba(255, 255, 255, 0.28) 100%
-      );
-      border: 1px solid rgba(255, 255, 255, 0.92);
-      box-shadow:
-        inset 0 1.5px 1.5px rgba(255, 255, 255, 0.98),
-        inset 0 -1.5px 2px rgba(16, 185, 129, 0.14),
-        0 4px 12px -2px rgba(15, 23, 42, 0.12);
-      backdrop-filter: blur(2px) saturate(230%) brightness(1.08);
-      -webkit-backdrop-filter: blur(2px) saturate(230%) brightness(1.08);
-      transition:
-        transform calc(0.42s * var(--lg-speed-mult)) var(--lg-elastic),
-        background calc(0.22s * var(--lg-speed-mult)) ease,
-        box-shadow calc(0.22s * var(--lg-speed-mult)) ease;
-      will-change: transform;
-    }
-
-    html.dark #detSegLens {
-      background: radial-gradient(
-        ellipse at 50% 25%,
-        rgba(255, 255, 255, 0.26) 0%,
-        rgba(255, 255, 255, 0.06) 65%,
-        rgba(255, 255, 255, 0.16) 100%
-      );
-      border-color: rgba(255, 255, 255, 0.36);
-      box-shadow:
-        inset 0 1.5px 1.5px rgba(255, 255, 255, 0.45),
-        inset 0 -1.5px 2px rgba(52, 211, 153, 0.22),
-        0 6px 16px -2px rgba(0, 0, 0, 0.60);
-    }
-
-    #detSegLens.lens-loupe {
-      transition: transform calc(0.18s * var(--lg-speed-mult)) var(--lg-elastic) !important;
-    }
-    #detSegLens.lens-dragging {
-      transition: none !important;
-    }
-    #detSegLens.lens-squish {
-      animation: lgLensGelatin calc(0.42s * var(--lg-speed-mult)) var(--lg-spring);
-    }
-
-    #modalClientDetail .det-seg-btn {
-      position: relative;
-      z-index: 2;
-      border-radius: 9999px !important;
-      padding: 7px 6px !important;
-      font-size: 11px !important;
-      font-weight: 600 !important;
-      color: #334155 !important;
-      background: transparent !important;
-      border: 1px solid transparent !important;
-      box-shadow: none !important;
-      backdrop-filter: none !important;
-      -webkit-backdrop-filter: none !important;
-      display: inline-flex !important;
-      align-items: center !important;
-      justify-content: center !important;
-      gap: 4px !important;
-    }
-
-    html.dark #modalClientDetail .det-seg-btn {
-      color: #cbd5e1 !important;
-    }
-
-    #modalClientDetail .det-seg-btn.active {
-      color: #065f46 !important;
-      font-weight: 800 !important;
-    }
-
-    html.dark #modalClientDetail .det-seg-btn.active {
-      color: #6ee7b7 !important;
-      font-weight: 800 !important;
-    }
-
-    main button.bg-emerald-600,
-    [id^="modal"] button.bg-emerald-600,
-    [id^="modal"] a.bg-emerald-600 {
-      background: linear-gradient(180deg, rgba(16, 185, 129, 0.90) 0%, rgba(5, 150, 105, 0.94) 100%) !important;
-      border: 1px solid rgba(110, 231, 183, 0.50) !important;
-      color: #ffffff !important;
-    }
-
-    main button.bg-rose-600,
-    [id^="modal"] button.bg-rose-600 {
-      background: linear-gradient(180deg, rgba(244, 63, 94, 0.88) 0%, rgba(225, 29, 72, 0.92) 100%) !important;
-      border: 1px solid rgba(253, 164, 175, 0.45) !important;
-      color: #ffffff !important;
-    }
-
-    .btn-glass-neutral,
-    main button.bg-blue-600,
-    main button.bg-indigo-600,
-    main button.bg-amber-500,
-    main button.bg-amber-600,
-    main button.bg-slate-900,
-    [id^="modal"] button.bg-blue-600,
-    [id^="modal"] a.bg-blue-600,
-    [id^="modal"] button.bg-indigo-600,
-    [id^="modal"] button.bg-amber-500,
-    [id^="modal"] button.bg-amber-600,
-    [id^="modal"] button.bg-slate-900,
-    [id^="modal"] button.bg-slate-700 {
-      background: var(--lg-nav-bg, rgba(255, 255, 255, 0.14)) !important;
-      color: #0f172a !important;
-      border: 1px solid rgba(255, 255, 255, 0.78) !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 3px 10px rgba(15, 23, 42, 0.05) !important;
-    }
-
-    html.dark .btn-glass-neutral,
-    html.dark main button.bg-blue-600,
-    html.dark main button.bg-indigo-600,
-    html.dark main button.bg-amber-500,
-    html.dark main button.bg-amber-600,
-    html.dark main button.bg-slate-900,
-    html.dark [id^="modal"] button.bg-blue-600,
-    html.dark [id^="modal"] a.bg-blue-600,
-    html.dark [id^="modal"] button.bg-indigo-600,
-    html.dark [id^="modal"] button.bg-amber-500,
-    html.dark [id^="modal"] button.bg-amber-600,
-    html.dark [id^="modal"] button.bg-slate-900,
-    html.dark [id^="modal"] button.bg-slate-700 {
-      background: var(--lg-nav-bg, rgba(255, 255, 255, 0.06)) !important;
-      color: #f1f5f9 !important;
-      border: 1px solid rgba(255, 255, 255, 0.20) !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), 0 4px 12px rgba(0, 0, 0, 0.35) !important;
-    }
-
-    .wa-chip-row {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      overflow-x: auto;
-      padding: 2px 1px 4px 1px;
-      -webkit-overflow-scrolling: touch;
-    }
-
-    .wa-chip {
-      display: inline-flex !important;
-      align-items: center !important;
-      gap: 5px !important;
-      white-space: nowrap !important;
-      padding: 6px 13px !important;
-      border-radius: 9999px !important;
-      font-size: 12px !important;
-      font-weight: 600 !important;
-      line-height: 1.1 !important;
-      flex-shrink: 0 !important;
-      background: var(--lg-glass-bg) !important;
-      color: #475569 !important;
-      border: 1px solid rgba(255, 255, 255, 0.72) !important;
-      backdrop-filter: blur(10px) saturate(180%) !important;
-      -webkit-backdrop-filter: blur(10px) saturate(180%) !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.90), 0 2px 6px rgba(17, 27, 33, 0.05) !important;
-    }
-
-    .wa-chip.active {
-      background: rgba(37, 211, 102, 0.20) !important;
-      color: #065f46 !important;
-      border-color: rgba(16, 185, 129, 0.55) !important;
-      font-weight: 700 !important;
-    }
-
-    html.dark .wa-chip {
-      background: rgba(28, 28, 30, 0.45) !important;
-      color: #cbd5e1 !important;
-      border-color: rgba(255, 255, 255, 0.16) !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 4px 12px rgba(0, 0, 0, 0.35) !important;
-    }
-
-    html.dark .wa-chip.active {
-      background: rgba(16, 185, 129, 0.24) !important;
-      color: #6ee7b7 !important;
-      border-color: rgba(52, 211, 153, 0.48) !important;
-    }
-
-    .wa-chip-danger.active {
-      background: rgba(244, 63, 94, 0.20) !important;
-      color: #be123c !important;
-      border-color: rgba(244, 63, 94, 0.50) !important;
-    }
-
-    html.dark .wa-chip-danger.active {
-      background: rgba(244, 63, 94, 0.24) !important;
-      color: #fda4af !important;
-      border-color: rgba(251, 113, 133, 0.48) !important;
-    }
-
-    .wa-chip-count {
-      font-size: 11px;
-      font-weight: 700;
-      opacity: 0.85;
-    }
-
-    #tab-prestamos button[onclick^="shiftCalendarMonth"] {
-      border-radius: 9999px !important;
-      width: 28px;
-      height: 28px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    /* Modales flotantes coordinados desde la posición del dedo (solo contenedores overlay .fixed) */
-    .fixed[id^="modal"] {
-      align-items: center !important;
-      justify-content: center !important;
-      padding: 16px !important;
-      background: rgba(15, 23, 42, 0.20) !important;
-      backdrop-filter: blur(10px) saturate(160%) !important;
-      -webkit-backdrop-filter: blur(10px) saturate(160%) !important;
-      animation: iosBackdropIn calc(0.28s * var(--lg-speed-mult)) var(--lg-spring) forwards;
-    }
-
-    html.dark .fixed[id^="modal"] {
-      background: rgba(0, 0, 0, 0.52) !important;
-    }
-
-    .fixed[id^="modal"].modal-closing {
-      animation: iosBackdropOut calc(0.24s * var(--lg-speed-mult)) var(--lg-retract) forwards !important;
-      pointer-events: none;
-    }
-
-    /* Bloqueo real de scroll del fondo en iOS mientras un modal está abierto */
-    body.lg-modal-open {
-      position: fixed !important;
-      left: 0 !important;
-      right: 0 !important;
-      width: 100% !important;
-      overflow: hidden !important;
-      overscroll-behavior: none !important;
-    }
-
-    /* Fondo (backdrop) SIEMPRE al 100% de la pantalla para que nunca se corte con el teclado */
-    .fixed[id^="modal"] {
-      height: 100vh !important;
-      height: 100dvh !important;
-      overscroll-behavior: contain;
-    }
-
-    #modalClientDetail,
-    #modalEmulateLoan,
-    #modalNewLoan,
-    #modalClientForm {
-      align-items: flex-start !important;
-      padding-top: calc(var(--vvt, 0px) + 12px + env(safe-area-inset-top)) !important;
-      padding-bottom: 12px !important;
-    }
-
-    html.kb-open #modalClientDetail,
-    html.kb-open #modalEmulateLoan,
-    html.kb-open #modalNewLoan,
-    html.kb-open #modalClientForm {
-      padding-top: calc(var(--vvt, 0px) + 8px + env(safe-area-inset-top)) !important;
-    }
-
-    .fixed[id^="modal"] > div {
-      background: var(--lg-modal-bg, rgba(var(--lg-modal-rgb), var(--lg-alpha-modal))) !important;
-      backdrop-filter: blur(var(--lg-modal-blur, 16px)) saturate(var(--lg-saturate)) !important;
-      -webkit-backdrop-filter: blur(var(--lg-modal-blur, 16px)) saturate(var(--lg-saturate)) !important;
-      border: 1px solid rgba(255, 255, 255, 0.82) !important;
-      border-radius: 30px !important;
-      max-height: calc(var(--vvh, 100dvh) - 20px - env(safe-area-inset-top)) !important;
-      box-shadow:
-        inset 0 1.5px 1px rgba(255, 255, 255, 0.94),
-        inset 0 -1px 1px rgba(17, 27, 33, 0.05),
-        0 24px 60px -12px rgba(15, 23, 42, 0.24) !important;
-      transform-origin: var(--modal-origin-x, 50%) var(--modal-origin-y, 50%);
-      animation: iosMorphFromTouch calc(0.36s * var(--lg-speed-mult)) var(--lg-spring) forwards !important;
-      will-change: transform, opacity;
-    }
-
-    .fixed[id^="modal"].modal-closing > div {
-      transform-origin: var(--modal-origin-x, 50%) var(--modal-origin-y, 50%);
-      animation: iosMorphToTouch calc(0.24s * var(--lg-speed-mult)) var(--lg-retract) forwards !important;
-    }
-
-    html.dark .fixed[id^="modal"] > div {
-      background: var(--lg-modal-bg, rgba(var(--lg-modal-rgb), var(--lg-alpha-modal))) !important;
-      border: 1px solid rgba(255, 255, 255, 0.24) !important;
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.28),
-        inset 0 -1px 0 rgba(255, 255, 255, 0.06),
-        0 28px 68px -12px rgba(0, 0, 0, 0.78) !important;
-    }
-
-    @keyframes iosMorphFromTouch {
-      0% {
-        opacity: 0;
-        transform: scale(0.18);
-      }
-      72% {
-        opacity: 1;
-        transform: scale(1.012);
-      }
-      100% {
-        opacity: 1;
-        transform: scale(1);
-      }
-    }
-
-    @keyframes iosMorphToTouch {
-      0% {
-        opacity: 1;
-        transform: scale(1);
-      }
-      100% {
-        opacity: 0;
-        transform: scale(0.18);
-      }
-    }
-
-    .modal-close-btn {
-      width: 36px !important;
-      height: 36px !important;
-      min-width: 36px !important;
-      min-height: 36px !important;
-      padding: 0 !important;
-      border-radius: 9999px !important;
-      display: inline-flex !important;
-      align-items: center !important;
-      justify-content: center !important;
-      flex-shrink: 0 !important;
-      background: rgba(255, 255, 255, 0.35) !important;
-      backdrop-filter: blur(12px) saturate(180%) !important;
-      -webkit-backdrop-filter: blur(12px) saturate(180%) !important;
-      border: 1px solid rgba(255, 255, 255, 0.85) !important;
-      color: #0f172a !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 3px 10px rgba(15, 23, 42, 0.08) !important;
-    }
-
-    html.dark .modal-close-btn {
-      background: rgba(255, 255, 255, 0.12) !important;
-      border-color: rgba(255, 255, 255, 0.24) !important;
-      color: #f8fafc !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 12px rgba(0, 0, 0, 0.45) !important;
-    }
-
-    #modalUniversalSearch,
-    #modalQuickCollect {
-      align-items: stretch !important;
-      justify-content: flex-start !important;
-      padding: 0 !important;
-      inset: 0 !important;
-      height: 100vh !important;
-      height: 100dvh !important;
-      background: rgba(255, 255, 255, 0.96) !important;
-      backdrop-filter: blur(26px) saturate(190%) !important;
-      -webkit-backdrop-filter: blur(26px) saturate(190%) !important;
-    }
-
-    html.dark #modalUniversalSearch,
-    html.dark #modalQuickCollect {
-      background: rgba(0, 0, 0, 0.96) !important;
-    }
-
-    #modalUniversalSearch > div,
-    #modalQuickCollect > div {
-      position: fixed !important;
-      left: 0 !important;
-      right: 0 !important;
-      top: var(--vvt, 0px) !important;
-      height: var(--vvh, 100dvh) !important;
-      max-height: none !important;
-      width: 100% !important;
-      max-width: 42rem !important;
-      margin: 0 auto !important;
-      padding: 0 !important;
-      background: transparent !important;
-      backdrop-filter: none !important;
-      -webkit-backdrop-filter: none !important;
-      border: none !important;
-      border-radius: 0 !important;
-      box-shadow: none !important;
-      transform-origin: var(--modal-origin-x, 88%) var(--modal-origin-y, 92%);
-      animation: iosMorphFromTouch calc(0.32s * var(--lg-speed-mult)) var(--lg-spring) forwards !important;
-    }
-
-    #modalUniversalSearch.modal-closing > div,
-    #modalQuickCollect.modal-closing > div {
-      transform-origin: var(--modal-origin-x, 88%) var(--modal-origin-y, 92%);
-      animation: iosMorphToTouch calc(0.22s * var(--lg-speed-mult)) var(--lg-retract) forwards !important;
-    }
-
-    .lg-kb-bar-dock {
-      padding-top: 6px;
-      padding-bottom: max(10px, env(safe-area-inset-bottom));
-      transition: padding-bottom 0.14s ease;
-    }
-
-    html.kb-open .lg-kb-bar-dock {
-      padding-top: 4px !important;
-      padding-bottom: 5px !important;
-    }
-
-    .lg-search-bar-pill {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      height: 46px;
-      padding: 0 8px 0 14px;
-      border-radius: 9999px;
-      background: var(--lg-nav-bg, rgba(255, 255, 255, 0.78));
-      backdrop-filter: blur(18px) saturate(210%);
-      -webkit-backdrop-filter: blur(18px) saturate(210%);
-      border: 1px solid rgba(255, 255, 255, 0.85);
-      box-shadow:
-        inset 0 1.5px 1px rgba(255, 255, 255, 0.95),
-        0 8px 24px -6px rgba(15, 23, 42, 0.16);
-    }
-
-    html.dark .lg-search-bar-pill {
-      background: rgba(28, 28, 32, 0.82);
-      border-color: rgba(255, 255, 255, 0.24);
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.24),
-        0 10px 28px -6px rgba(0, 0, 0, 0.72);
-    }
-
-    #modalUniversalSearch #universalSearchInput,
-    #modalQuickCollect #quickCollectSearch {
-      background: transparent !important;
-      border: none !important;
-      box-shadow: none !important;
-      backdrop-filter: none !important;
-      -webkit-backdrop-filter: none !important;
-      color: #0f172a !important;
-      padding: 0 !important;
-    }
-
-    html.dark #modalUniversalSearch #universalSearchInput,
-    html.dark #modalQuickCollect #quickCollectSearch {
-      color: #ffffff !important;
-    }
-
-    .voice-mic-btn.voice-listening {
-      color: #ef4444 !important;
-      background: rgba(239, 68, 68, 0.16) !important;
-      animation: gpsPulse 1.2s infinite;
-    }
-
-    /* Dropdown Liquid Glass de búsqueda de clientes dentro de Emular Crédito */
-    .emu-search-dropdown {
-      max-height: 150px;
-      overflow-y: auto;
-      border-radius: 18px;
-      background: var(--lg-modal-bg, rgba(255, 255, 255, 0.90));
-      backdrop-filter: blur(16px) saturate(200%);
-      -webkit-backdrop-filter: blur(16px) saturate(200%);
-      border: 1px solid rgba(255, 255, 255, 0.82);
-      box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.18);
-    }
-    html.dark .emu-search-dropdown {
-      background: rgba(24, 24, 28, 0.92);
-      border-color: rgba(255, 255, 255, 0.20);
-      box-shadow: 0 14px 32px -6px rgba(0, 0, 0, 0.75);
-    }
-
-    #dockSearchBtn.search-launching {
-      animation: iosDockSearchPop calc(0.34s * var(--lg-speed-mult)) var(--lg-spring);
-    }
-
-    @keyframes iosBackdropIn {
-      from { opacity: 0; }
-      to { opacity: 1; }
-    }
-
-    @keyframes iosBackdropOut {
-      from { opacity: 1; }
-      to { opacity: 0; }
-    }
-
-    @keyframes iosDockSearchPop {
-      0% { transform: scale(1); }
-      35% { transform: scale(1.16); filter: brightness(1.18); }
-      100% { transform: scale(1); }
-    }
-
-    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-    select,
-    textarea {
-      border-radius: 14px;
-    }
-
-    input[type="range"].lg-slider {
-      -webkit-appearance: none;
-      appearance: none;
-      width: 100%;
-      height: 8px;
-      border-radius: 9999px;
-      background: linear-gradient(90deg, rgba(16, 185, 129, 0.25), rgba(56, 189, 248, 0.55));
-      outline: none;
-    }
-    input[type="range"].lg-slider::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      appearance: none;
-      width: 24px;
-      height: 24px;
-      border-radius: 9999px;
-      background: #ffffff;
-      border: 1.5px solid rgba(15, 23, 42, 0.12);
-      box-shadow: 0 3px 10px rgba(15, 23, 42, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-      cursor: pointer;
-    }
-
-    .no-scrollbar::-webkit-scrollbar { display: none; }
-    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-
-    /* ==================== MAPA EXPANDIBLE INMERSIVO Y PINES CON NOMBRE ==================== */
-    #tab-mapa {
-      transform: none !important;
-      animation: none !important;
-    }
-
-    /* En pestaña GPS normal: bloquear scroll externo de página (solo 1 scrollbar interno en la lista) y extender detrás del dock flotante */
-    body.tab-mapa-active {
-      overflow: hidden !important;
-      height: 100dvh !important;
-      padding-bottom: 0 !important;
-    }
-
-    #tab-mapa:not(.hidden):not(.map-is-expanded) {
-      display: flex !important;
-      flex-direction: column !important;
-      height: calc(100dvh - 68px - env(safe-area-inset-top)) !important;
-      overflow: hidden !important;
-      gap: 10px !important;
-    }
-
-    #tab-mapa:not(.map-is-expanded) #mapCardContainer {
-      position: relative !important;
-      flex-shrink: 0 !important;
-      z-index: 28 !important;
-      padding: 6px !important;
-      border-radius: 26px !important;
-      transition: all calc(0.36s * var(--lg-speed-mult)) cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    #tab-mapa:not(.map-is-expanded) #routeSequenceCard {
-      display: flex !important;
-      flex-direction: column !important;
-      flex: 1 1 0% !important;
-      min-height: 0 !important;
-      overflow: hidden !important;
-    }
-
-    #tab-mapa:not(.map-is-expanded) #routeSequenceListWrap {
-      flex: 1 1 0% !important;
-      min-height: 0 !important;
-      display: flex !important;
-      flex-direction: column !important;
-    }
-
-    #tab-mapa:not(.map-is-expanded) #routeSequenceListWrap > .lg-accordion-inner {
-      flex: 1 1 0% !important;
-      min-height: 0 !important;
-      overflow-y: auto !important;
-      -webkit-overflow-scrolling: touch !important;
-      overscroll-behavior: contain !important;
-      padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important;
-    }
-
-    #map {
-      height: 235px;
-      width: 100%;
-      border-radius: 20px;
-      z-index: 10;
-      transition: height calc(0.36s * var(--lg-speed-mult)) cubic-bezier(0.22, 1, 0.36, 1), border-radius calc(0.36s * var(--lg-speed-mult)) cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    /* Estado Ampliado: ocupa toda la pestaña de borde a borde sin tapar los docks */
-    #tab-mapa.map-is-expanded #mapCardContainer {
-      position: fixed !important;
-      inset: 0 !important;
-      width: 100vw !important;
-      height: 100dvh !important;
-      z-index: 32 !important;
-      margin: 0 !important;
-      padding: 0 !important;
-      border-radius: 0 !important;
-      border: none !important;
-      background: transparent !important;
-      backdrop-filter: none !important;
-      -webkit-backdrop-filter: none !important;
-      box-shadow: none !important;
-    }
-
-    #tab-mapa.map-is-expanded #map {
-      height: 100dvh !important;
-      width: 100vw !important;
-      border-radius: 0 !important;
-    }
-
-    /* Hoja flotante de clientes encima del mapa ampliado */
-    #tab-mapa.map-is-expanded #routeSequenceCard {
-      position: fixed !important;
-      left: 12px !important;
-      right: 12px !important;
-      bottom: calc(78px + max(0px, env(safe-area-inset-bottom) - 10px)) !important;
-      z-index: 36 !important;
-      max-width: 48rem;
-      margin: 0 auto !important;
-      background: var(--lg-glass-bg-strong) !important;
-      backdrop-filter: blur(14px) saturate(200%) !important;
-      -webkit-backdrop-filter: blur(14px) saturate(200%) !important;
-      border: 1px solid rgba(255, 255, 255, 0.80) !important;
-      border-radius: 24px !important;
-      padding: 10px 12px !important;
-      box-shadow: 0 14px 36px -6px rgba(15, 23, 42, 0.22) !important;
-      transition: all calc(0.36s * var(--lg-speed-mult)) var(--lg-spring);
-    }
-
-    html.dark #tab-mapa.map-is-expanded #routeSequenceCard {
-      border-color: rgba(255, 255, 255, 0.24) !important;
-      box-shadow: 0 16px 40px -6px rgba(0, 0, 0, 0.75) !important;
-    }
-
-    #tab-mapa.map-is-expanded #routeSequenceList {
-      max-height: 136px;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-      padding-right: 2px;
-    }
-
-    #routeSequenceListWrap {
-      display: grid;
-      grid-template-rows: 1fr;
-      opacity: 1;
-      transition:
-        grid-template-rows calc(0.36s * var(--lg-speed-mult)) var(--lg-spring),
-        opacity calc(0.26s * var(--lg-speed-mult)) ease,
-        margin-top calc(0.36s * var(--lg-speed-mult)) var(--lg-spring);
-    }
-    #routeSequenceListWrap.sheet-collapsed {
-      grid-template-rows: 0fr;
-      opacity: 0;
-      margin-top: 0 !important;
-    }
-    #routeSequenceListWrap > .lg-accordion-inner {
-      overflow: hidden;
-      min-height: 0;
-    }
-
-    /* Botones flotantes Liquid Glass DENTRO del mapa:
-       - Mi Ubicación: arriba a la derecha (en normal y expandido)
-       - Expandir / Reducir mapa: abajo a la derecha del mapa */
-    #mapExpandToggleBtn,
-    #mapExpandedGpsBtn {
-      position: absolute;
-      right: 10px;
-      z-index: 25;
-      width: 38px !important;
-      height: 38px !important;
-      border-radius: 9999px !important;
-      display: flex !important;
-      align-items: center !important;
-      justify-content: center !important;
-      background: var(--lg-nav-bg, rgba(255, 255, 255, 0.22)) !important;
-      backdrop-filter: blur(var(--lg-nav-blur, 10px)) saturate(var(--lg-saturate, 190%)) !important;
-      -webkit-backdrop-filter: blur(var(--lg-nav-blur, 10px)) saturate(var(--lg-saturate, 190%)) !important;
-      border: 1px solid rgba(255, 255, 255, 0.80) !important;
-      color: #0f172a !important;
-      box-shadow:
-        inset 0 1.5px 1px rgba(255, 255, 255, 0.92),
-        0 8px 22px -6px rgba(15, 23, 42, 0.18) !important;
-    }
-
-    /* Mi ubicación siempre visible dentro del mapa arriba a la derecha */
-    #mapExpandedGpsBtn {
-      top: 10px !important;
-      right: 10px !important;
-      color: #0284c7 !important;
-    }
-
-    /* Expandir mapa abajo a la derecha en modo normal */
-    #mapExpandToggleBtn {
-      top: auto !important;
-      bottom: 10px !important;
-      right: 10px !important;
-    }
-
-    html.dark #mapExpandToggleBtn,
-    html.dark #mapExpandedGpsBtn {
-      background: var(--lg-nav-bg, rgba(24, 24, 27, 0.34)) !important;
-      border-color: rgba(255, 255, 255, 0.26) !important;
-      color: #ffffff !important;
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.28),
-        inset 0 -1px 0 rgba(255, 255, 255, 0.06),
-        0 10px 26px -6px rgba(0, 0, 0, 0.65) !important;
-    }
-
-    html.dark #mapExpandedGpsBtn {
-      color: #38bdf8 !important;
-    }
-
-    /* En modo mapa expandido: Mi ubicación arriba a la derecha, Reducir mapa en esquina superior derecha bajo cápsula */
-    #tab-mapa.map-is-expanded #mapExpandedGpsBtn {
-      top: calc(106px + env(safe-area-inset-top)) !important;
-      right: 12px !important;
-    }
-
-    #tab-mapa.map-is-expanded #mapExpandToggleBtn {
-      top: calc(60px + env(safe-area-inset-top)) !important;
-      bottom: auto !important;
-      right: 12px !important;
-    }
-
-    /* Botón Mapa offline solo fuera del mapa expandido */
-    #tab-mapa.map-is-expanded #btnOfflineMapDownload {
-      display: none !important;
-    }
-
-    /* Animación suave spring para popups de trabajadores y clientes en el mapa */
-    @keyframes mapPopupSpring {
-      0% { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.92); }
-      100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
-    }
-    .maplibregl-popup-content {
-      animation: mapPopupSpring 0.28s cubic-bezier(0.22, 1, 0.36, 1) both !important;
-      transform-origin: bottom center;
-    }
-
-    /* Píldora Liquid Glass de parada activa en el mapa */
-    #activeNavHud {
-      position: absolute;
-      top: 10px;
-      left: 10px;
-      right: 54px;
-      z-index: 24;
-      background: var(--lg-nav-bg, rgba(255, 255, 255, 0.22)) !important;
-      backdrop-filter: blur(var(--lg-nav-blur, 12px)) saturate(var(--lg-saturate, 200%)) !important;
-      -webkit-backdrop-filter: blur(var(--lg-nav-blur, 12px)) saturate(var(--lg-saturate, 200%)) !important;
-      border: 1px solid rgba(255, 255, 255, 0.82) !important;
-      border-radius: 22px;
-      padding: 7px 9px 7px 11px;
-      box-shadow:
-        inset 0 1.5px 1px rgba(255, 255, 255, 0.92),
-        0 10px 26px -6px rgba(15, 23, 42, 0.16) !important;
-    }
-
-    html.dark #activeNavHud {
-      background: var(--lg-nav-bg, rgba(24, 24, 27, 0.28)) !important;
-      border-color: rgba(255, 255, 255, 0.26) !important;
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.28),
-        inset 0 -1px 0 rgba(255, 255, 255, 0.06),
-        0 12px 30px -6px rgba(0, 0, 0, 0.68) !important;
-    }
-
-    #tab-mapa.map-is-expanded #activeNavHud {
-      top: calc(60px + env(safe-area-inset-top)) !important;
-      left: 12px !important;
-      right: 56px !important;
-    }
-
-    /* Pin con número + Primer Nombre y Primer Apellido */
-    .named-pin-wrap {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      background: rgba(255, 255, 255, 0.88);
-      backdrop-filter: blur(8px) saturate(180%);
-      -webkit-backdrop-filter: blur(8px) saturate(180%);
-      border: 1.5px solid #ffffff;
-      border-radius: 9999px;
-      padding: 2px 8px 2px 2px;
-      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.26);
-      white-space: nowrap;
-      cursor: pointer;
-    }
-
-    html.dark .named-pin-wrap {
-      background: rgba(20, 20, 24, 0.88);
-      border-color: rgba(255, 255, 255, 0.35);
-      color: #ffffff;
-    }
-
-    .named-pin-num {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 22px;
-      height: 22px;
-      border-radius: 9999px;
-      background: #e11d48;
-      color: #ffffff;
-      font-weight: 800;
-      font-size: 11px;
-      flex-shrink: 0;
-    }
-
-    .named-pin-wrap.is-next .named-pin-num {
-      background: #10b981;
-    }
-
-    .named-pin-label {
-      font-size: 11px;
-      font-weight: 800;
-      color: #0f172a;
-      line-height: 1;
-      letter-spacing: -0.01em;
-    }
-
-    html.dark .named-pin-label {
-      color: #f8fafc;
-    }
-
-    /* Flecha direccional con brújula estilo Google Maps */
-    .user-gps-arrow-wrap {
-      position: relative;
-      width: 44px;
-      height: 44px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      pointer-events: none;
-    }
-    .user-gps-cone {
-      position: absolute;
-      top: -16px;
-      left: 50%;
-      width: 42px;
-      height: 42px;
-      transform: translateX(-50%);
-      background: radial-gradient(circle at 50% 100%, rgba(37, 99, 235, 0.42) 0%, rgba(37, 99, 235, 0.0) 72%);
-      clip-path: polygon(50% 100%, 8% 0%, 92% 0%);
-      pointer-events: none;
-    }
-    .user-gps-puck {
-      position: relative;
-      z-index: 2;
-      width: 30px;
-      height: 30px;
-      border-radius: 9999px;
-      background: #ffffff;
-      border: 2px solid rgba(37, 99, 235, 0.25);
-      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.28);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .user-gps-puck svg {
-      width: 17px;
-      height: 17px;
-      fill: #2563eb;
-      transform: translateY(-1px);
-    }
-
-    /* Botones flotantes adicionales en mapa expandido (Voz y Vista 2D/3D) */
-    #mapVoiceToggleBtn,
-    #mapOverviewToggleBtn {
-      position: absolute;
-      right: 12px;
-      z-index: 25;
-      width: 38px !important;
-      height: 38px !important;
-      border-radius: 9999px !important;
-      display: none !important;
-      align-items: center !important;
-      justify-content: center !important;
-      background: var(--lg-nav-bg, rgba(255, 255, 255, 0.18)) !important;
-      backdrop-filter: blur(var(--lg-nav-blur, 10px)) saturate(var(--lg-saturate, 190%)) !important;
-      -webkit-backdrop-filter: blur(var(--lg-nav-blur, 10px)) saturate(var(--lg-saturate, 190%)) !important;
-      border: 1px solid rgba(255, 255, 255, 0.80) !important;
-      color: #0f172a !important;
-      box-shadow:
-        inset 0 1.5px 1px rgba(255, 255, 255, 0.92),
-        0 8px 22px -6px rgba(15, 23, 42, 0.18) !important;
-    }
-    #mapOverviewToggleBtn {
-      top: calc(152px + env(safe-area-inset-top)) !important;
-    }
-    #mapVoiceToggleBtn {
-      top: calc(198px + env(safe-area-inset-top)) !important;
-    }
-    #tab-mapa.map-is-expanded #mapOverviewToggleBtn,
-    #tab-mapa.map-is-expanded #mapVoiceToggleBtn {
-      display: flex !important;
-    }
-    html.dark #mapVoiceToggleBtn,
-    html.dark #mapOverviewToggleBtn {
-      background: var(--lg-nav-bg, rgba(24, 24, 27, 0.28)) !important;
-      border-color: rgba(255, 255, 255, 0.26) !important;
-      color: #f8fafc !important;
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.28),
-        inset 0 -1px 0 rgba(255, 255, 255, 0.06),
-        0 10px 26px -6px rgba(0, 0, 0, 0.65) !important;
-    }
-
-    /* Píldora inteligente "Centrar" cuando el conductor arrastra el mapa */
-    #mapRecenterPill {
-      position: fixed;
-      left: 14px;
-      bottom: calc(272px + max(0px, env(safe-area-inset-bottom) - 10px));
-      z-index: 37;
-      padding: 8px 14px !important;
-      border-radius: 9999px !important;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      font-weight: 800;
-      color: #0f766e !important;
-      background: var(--lg-nav-bg, rgba(255, 255, 255, 0.85)) !important;
-      backdrop-filter: blur(14px) saturate(200%) !important;
-      -webkit-backdrop-filter: blur(14px) saturate(200%) !important;
-      border: 1px solid rgba(255, 255, 255, 0.90) !important;
-      box-shadow: 0 10px 26px -4px rgba(15, 23, 42, 0.22) !important;
-    }
-    html.dark #mapRecenterPill {
-      color: #5eead4 !important;
-      background: var(--lg-nav-bg, rgba(24, 24, 27, 0.78)) !important;
-      border-color: rgba(255, 255, 255, 0.26) !important;
-    }
-    #mapRecenterPill.hidden {
-      display: none !important;
-    }
-
-    /* Botones circulares de icono en la lista de ruta (Opción A) */
-    .route-icon-btn {
-      width: 32px !important;
-      height: 32px !important;
-      min-width: 32px !important;
-      padding: 0 !important;
-      border-radius: 9999px !important;
-      display: inline-flex !important;
-      align-items: center !important;
-      justify-content: center !important;
-      flex-shrink: 0 !important;
-      backdrop-filter: blur(10px) saturate(180%) !important;
-      -webkit-backdrop-filter: blur(10px) saturate(180%) !important;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 2px 8px rgba(15, 23, 42, 0.08) !important;
-    }
-
-    /* Tooltip flotante Liquid Glass al mantener apretado un icono */
-    #iconLongPressTooltip {
-      position: fixed;
-      z-index: 99999;
-      pointer-events: none;
-      max-width: 230px;
-      padding: 6px 12px;
-      border-radius: 9999px;
-      font-size: 11px;
-      font-weight: 700;
-      text-align: center;
-      color: #0f172a;
-      background: rgba(255, 255, 255, 0.86);
-      backdrop-filter: blur(16px) saturate(210%);
-      -webkit-backdrop-filter: blur(16px) saturate(210%);
-      border: 1px solid rgba(255, 255, 255, 0.95);
-      box-shadow: 0 12px 28px -4px rgba(15, 23, 42, 0.25);
-      transform: translate(-50%, -100%) scale(0.92);
-      opacity: 0;
-      transition: opacity 0.16s ease, transform 0.18s var(--lg-spring);
-    }
-    html.dark #iconLongPressTooltip {
-      color: #f8fafc;
-      background: rgba(24, 24, 27, 0.88);
-      border-color: rgba(255, 255, 255, 0.26);
-      box-shadow: 0 14px 32px -4px rgba(0, 0, 0, 0.75);
-    }
-    #iconLongPressTooltip.visible {
-      opacity: 1;
-      transform: translate(-50%, -100%) scale(1);
-    }
-    @keyframes gpsPulse {
-      0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.55); }
-      70% { box-shadow: 0 0 0 14px rgba(37, 99, 235, 0); }
-      100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
-    }
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(4px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-    .animate-fade-in { animation: fadeIn calc(0.24s * var(--lg-speed-mult)) var(--lg-spring) forwards; }
-
-    /* ==================== UNIFIED WHATSAPP iOS 26 LIQUID GLASS HEADER + TOP/BOTTOM EDGE BLUR ==================== */
-    .pf-top-edge-blur {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      /* v1.0.0.11: altura -40% (74→44px), difuminado fuerte y translúcido menos intrusivo */
-      height: calc(env(safe-area-inset-top) + 44px);
-      pointer-events: none;
-      z-index: 34;
-      background: linear-gradient(to bottom, rgba(244, 246, 249, 0.36) 0%, rgba(244, 246, 249, 0.14) 55%, rgba(244, 246, 249, 0) 100%);
-      backdrop-filter: blur(18px) saturate(180%);
-      -webkit-backdrop-filter: blur(18px) saturate(180%);
-      mask-image: linear-gradient(to bottom, black 34%, transparent 100%);
-      -webkit-mask-image: linear-gradient(to bottom, black 34%, transparent 100%);
-      transition: opacity 0.25s ease;
-    }
-    html.dark .pf-top-edge-blur {
-      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.40) 0%, rgba(0, 0, 0, 0.14) 55%, rgba(0, 0, 0, 0) 100%);
-    }
-    .pf-bottom-edge-blur {
-      position: fixed;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      /* v1.0.0.11: altura -40% (84→50px), difuminado fuerte y translúcido menos intrusivo */
-      height: calc(env(safe-area-inset-bottom) + 50px);
-      pointer-events: none;
-      z-index: 25;
-      background: linear-gradient(to top, rgba(244, 246, 249, 0.38) 0%, rgba(244, 246, 249, 0.14) 55%, rgba(244, 246, 249, 0) 100%);
-      backdrop-filter: blur(18px) saturate(180%);
-      -webkit-backdrop-filter: blur(18px) saturate(180%);
-      mask-image: linear-gradient(to top, black 34%, transparent 100%);
-      -webkit-mask-image: linear-gradient(to top, black 34%, transparent 100%);
-      transition: opacity 0.25s ease;
-    }
-    html.dark .pf-bottom-edge-blur {
-      background: linear-gradient(to top, rgba(0, 0, 0, 0.42) 0%, rgba(0, 0, 0, 0.16) 55%, rgba(0, 0, 0, 0) 100%);
-    }
-    body.tab-mapa-active .pf-top-edge-blur,
-    body.tab-mapa-active .pf-bottom-edge-blur {
-      opacity: 0;
-    }
-
-    .pf-glass-pill,
-    .pf-glass-pill-icon,
-    .pf-glass-brand-capsule {
-      background: rgba(255, 255, 255, 0.76);
-      backdrop-filter: blur(22px) saturate(195%);
-      -webkit-backdrop-filter: blur(22px) saturate(195%);
-      border: 1px solid rgba(255, 255, 255, 0.84);
-      box-shadow:
-        inset 0 1.5px 1px rgba(255, 255, 255, 0.92),
-        0 8px 24px -6px rgba(15, 23, 42, 0.14),
-        0 2px 6px rgba(15, 23, 42, 0.06);
-      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.22s ease, opacity 0.22s ease;
-      /* v1.0.0.10: las cabeceras Empresa/Superadmin son pointer-events:none; las cápsulas deben recibir toques */
-      pointer-events: auto !important;
-    }
-    html.dark .pf-glass-pill,
-    html.dark .pf-glass-pill-icon,
-    html.dark .pf-glass-brand-capsule {
-      background: rgba(28, 30, 36, 0.72);
-      border-color: rgba(255, 255, 255, 0.22);
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.26),
-        inset 0 -1px 0 rgba(255, 255, 255, 0.05),
-        0 10px 28px -6px rgba(0, 0, 0, 0.72);
-    }
-    .pf-glass-pill-icon {
-      width: 40px;
-      height: 40px;
-      border-radius: 9999px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-    .pf-glass-pill-icon:active,
-    .pf-glass-pill:active {
-      transform: scale(0.94);
-    }
-    .pf-glass-brand-capsule {
-      height: 40px;
-      border-radius: 9999px;
-      padding: 0 12px 0 5px;
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      max-width: 100%;
-    }
-    .pf-glass-header-bar.is-scrolled .pf-glass-brand-capsule {
-      transform: scale(0.975);
-    }
-    .pf-glass-pill {
-      height: 40px;
-      border-radius: 9999px;
-      padding: 0 12px;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      flex-shrink: 0;
-    }
-    /* Cobrador fixed brand capsule centered-left between Activity & Sync pills (always visible like WhatsApp iOS 26!) */
-    #mainAppHeader {
-      position: fixed !important;
-      top: 0 !important;
-      left: 0 !important;
-      right: 0 !important;
-      z-index: 42 !important;
-      pointer-events: none !important;
-      padding-top: calc(6px + env(safe-area-inset-top)) !important;
-      padding-bottom: 2px !important;
-    }
-    #mainAppHeader .pf-glass-brand-capsule,
-    #mainAppHeader #offlineBanner,
-    #mainAppHeader button {
-      pointer-events: auto;
-    }
-    body.tab-mapa-active #mainAppHeader {
-      opacity: 0;
-      pointer-events: none !important;
-    }
-    #mainAppMain {
-      padding-top: calc(54px + env(safe-area-inset-top)) !important;
-    }
-
-    /* Smooth sliding lens for Ficha de Cobrador subtabs (matching Client Detail det-seg-wrap!) */
-    .col-seg-wrap {
-      position: relative;
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      padding: 3px;
-      border-radius: 9999px;
-      background: rgba(15, 23, 42, 0.06);
-    }
-    html.dark .col-seg-wrap {
-      background: rgba(255, 255, 255, 0.08);
-    }
-    .col-seg-lens {
-      position: absolute;
-      top: 3px;
-      bottom: 3px;
-      left: 3px;
-      width: calc((100% - 6px) / 3);
-      border-radius: 9999px;
-      background: #ffffff;
-      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
-      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-      pointer-events: none;
-    }
-    html.dark .col-seg-lens {
-      background: #27272a;
-      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
-    }
-    .col-seg-btn {
-      position: relative;
-      z-index: 1;
-      padding: 6px 8px;
-      border-radius: 9999px;
-      font-size: 11px;
-      font-weight: 700;
-      color: #64748b;
-      transition: color 0.2s ease;
-    }
-    html.dark .col-seg-btn {
-      color: #94a3b8;
-    }
-    .col-seg-btn.active {
-      color: #0f172a;
-    }
-    html.dark .col-seg-btn.active {
-      color: #ffffff;
-    }
-    @keyframes colPanelEnter {
-      from { opacity: 0; transform: translateY(6px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-    .col-panel-anim {
-      animation: colPanelEnter 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
-    }
-  </style>
-  <script>
-    if (localStorage.getItem('prestafacil_theme') === 'dark') {
-      document.documentElement.classList.add('dark');
-    }
-  </script>
-</head>
-<body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 pb-24 select-none transition-colors duration-200">
-
-  <!-- DIFUMINADO PROGRESIVO SUPERIOR E INFERIOR (ESTILO iOS 26 / WHATSAPP) -->
-  <div id="cobradorTopEdgeBlur" class="pf-top-edge-blur" aria-hidden="true"></div>
-  <div id="cobradorBottomEdgeBlur" class="pf-bottom-edge-blur" aria-hidden="true"></div>
-
-  <!-- TOASTS -->
-  <div id="toastContainer"></div>
-  <div id="iconLongPressTooltip" aria-hidden="true"></div>
-
-  <!-- BOTÓN FLOTANTE SUPERIOR IZQUIERDO: ACTIVIDAD -->
-  <button type="button" id="topLeftMenuBtn" onclick="toggleActivityView()" title="Actividad y Configuración"
-    class="text-slate-800 dark:text-white">
-    <i id="topLeftMenuIcon" data-lucide="activity" class="w-5 h-5"></i>
-  </button>
-
-  <!-- CÁPSULA FLOTANTE SUPERIOR DERECHA: SINCRONIZACIÓN -->
-  <div id="topRightGlassPill">
-    <button type="button" onclick="openSyncHistoryModal()" id="cloudStatusBtn"
-      class="px-2.5 py-1 rounded-full text-[11px] font-semibold text-rose-600 dark:text-rose-300 flex items-center gap-1.5 transition">
-      <span id="cloudDot" class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
-      <span id="cloudText">Local</span>
-    </button>
-  </div>
-
-  <!-- CABECERA FLOTANTE LIQUID GLASS UNIFICADA (SIEMPRE VISIBLE COMO WHATSAPP) -->
-  <header id="mainAppHeader" class="pf-glass-header-bar px-3">
-    <div class="max-w-4xl mx-auto min-h-[40px] flex items-center justify-between gap-2 pl-[48px] pr-[106px]">
-      <div class="pf-glass-brand-capsule min-w-0">
-        <img src="./icon-192.png" alt="Prestafácil" class="w-7 h-7 rounded-full object-cover shadow-xs shrink-0" />
-        <div class="min-w-0 leading-none">
-          <h1 class="font-extrabold text-[14px] leading-tight tracking-tight text-slate-900 dark:text-white truncate">
-            Presta<span class="text-[#a3e635]">fácil</span>
-          </h1>
-          <p class="text-[9.5px] font-semibold text-slate-500 dark:text-slate-400 capitalize truncate mt-0.5" id="headerDateLabel">Hoy</p>
-        </div>
-      </div>
-
-      <div class="flex items-center gap-1.5 shrink-0">
-        <button type="button" id="adminHeaderHubBtn" onclick="openAdminHub('resumen')"
-          class="hidden flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition">
-          <i data-lucide="building-2" class="w-3.5 h-3.5"></i>
-          <span>Empresa</span>
-        </button>
-        <button type="button" onclick="switchTab('prestamos')"
-          class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 dark:bg-white/10 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-white/15 hover:border-emerald-500 transition">
-          <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
-          <span id="headerLoansCounter">0 Préstamos</span>
-        </button>
-      </div>
-    </div>
-
-    <div id="offlineBanner" class="hidden max-w-4xl mx-auto mt-2 bg-rose-600 text-white text-xs px-3 py-1.5 rounded-xl shadow-md flex items-center justify-between">
-      <span class="flex items-center gap-1.5 font-medium">
-        <i data-lucide="wifi-off" class="w-3.5 h-3.5"></i> Sin conexión a internet — Guardado seguro en dispositivo (se sincronizará al volver la señal)
-      </span>
-    </div>
-  </header>
-
-  <!-- CONTENEDOR PRINCIPAL -->
-  <main id="mainAppMain" class="max-w-4xl mx-auto px-3.5">
-
-    <!-- ==================== PESTAÑA 1: INICIO ==================== -->
-    <section id="tab-inicio" class="space-y-4 lg-tab-enter">
-
-      <!-- META DE COBRANZA DIARIA -->
-      <div class="glass-panel p-3.5 rounded-2xl space-y-2">
-        <div class="flex items-center justify-between text-xs">
-          <span class="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-            <i data-lucide="target" class="w-4 h-4 text-emerald-500"></i> Meta de Cobranza Hoy
-          </span>
-          <span class="font-black text-emerald-600 dark:text-emerald-400" id="dailyGoalPercentLabel">0%</span>
-        </div>
-        <div class="w-full h-2.5 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
-          <div id="dailyGoalProgressBar" class="h-full rounded-full bg-gradient-to-r from-emerald-500 to-lime-400 transition-all duration-500" style="width: 0%;"></div>
-        </div>
-        <div class="flex justify-between text-[11px] text-slate-500 dark:text-slate-400">
-          <span>Cobrado: <b class="text-slate-800 dark:text-white" id="dailyGoalCollectedSub">S/ 0.00</b></span>
-          <span>Meta día: <b class="text-slate-800 dark:text-white" id="dailyGoalTargetSub">S/ 0.00</b></span>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-2 gap-3">
-        <button type="button" onclick="toggleKpiDetail('cobrado')" id="card-cobrado"
-          class="kpi-card text-left bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-transparent dark:border-slate-800 shadow-sm">
-          <div class="flex items-center justify-between mb-2">
-            <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Cobrado Hoy</span>
-            <span class="flex items-center gap-1">
-              <span class="p-1 rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"><i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i></span>
-              <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-300 dark:text-slate-600"></i>
-            </span>
-          </div>
-          <p class="text-xl font-black tracking-tight text-slate-900 dark:text-white" id="kpiCobradoHoy">S/ 0.00</p>
-        </button>
-
-        <button type="button" onclick="toggleKpiDetail('porCobrar')" id="card-porCobrar"
-          class="kpi-card text-left bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-transparent dark:border-slate-800 shadow-sm">
-          <div class="flex items-center justify-between mb-2">
-            <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Por Cobrar</span>
-            <span class="flex items-center gap-1">
-              <span class="p-1 rounded-full bg-amber-500/12 text-amber-600 dark:text-amber-400"><i data-lucide="clock" class="w-3.5 h-3.5"></i></span>
-              <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-300 dark:text-slate-600"></i>
-            </span>
-          </div>
-          <p class="text-xl font-black tracking-tight text-slate-900 dark:text-white" id="kpiPorCobrarHoy">S/ 0.00</p>
-        </button>
-
-        <button type="button" onclick="toggleKpiDetail('calle')" id="card-calle"
-          class="kpi-card text-left bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-transparent dark:border-slate-800 shadow-sm">
-          <div class="flex items-center justify-between mb-2">
-            <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Saldo en Calle</span>
-            <span class="flex items-center gap-1">
-              <span class="p-1 rounded-full bg-sky-500/12 text-sky-600 dark:text-sky-400"><i data-lucide="wallet" class="w-3.5 h-3.5"></i></span>
-              <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-300 dark:text-slate-600"></i>
-            </span>
-          </div>
-          <p class="text-xl font-black tracking-tight text-slate-900 dark:text-white" id="kpiSaldoCalle">S/ 0.00</p>
-        </button>
-
-        <button type="button" onclick="toggleKpiDetail('mora')" id="card-mora"
-          class="kpi-card text-left bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-transparent dark:border-slate-800 shadow-sm">
-          <div class="flex items-center justify-between mb-2">
-            <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">En Mora</span>
-            <span class="flex items-center gap-1">
-              <span class="p-1 rounded-full bg-rose-500/12 text-rose-600 dark:text-rose-400"><i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i></span>
-              <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-300 dark:text-slate-600"></i>
-            </span>
-          </div>
-          <p class="text-xl font-black tracking-tight text-slate-900 dark:text-white" id="kpiEnMora">0</p>
-        </button>
-      </div>
-
-      <!-- CIERRE DE CAJA DIARIO CON HISTORIAL POR DÍAS, SEMANA Y MES -->
-      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 shadow-sm space-y-3">
-        <div class="flex items-center justify-between gap-2">
-          <h2 class="font-bold text-xs text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-            <i data-lucide="calculator" class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400"></i> Cierre de Caja
-          </h2>
-          <div class="flex items-center gap-1.5">
-            <span class="text-[11px] font-medium text-slate-400" id="cajaCountBadge">0 cobros</span>
-            <button type="button" onclick="shareDailyCajaWhatsApp()" title="Enviar resumen por WhatsApp"
-              class="btn-glass-neutral text-[10px] font-bold px-2.5 py-1 flex items-center gap-1 text-emerald-700 dark:text-emerald-300">
-              <i data-lucide="share-2" class="w-3 h-3"></i> <span>Enviar</span>
-            </button>
-            <button type="button" onclick="openCajaHistoryModal()" id="cajaToggleHistBtn"
-              class="btn-glass-neutral text-[10px] font-bold px-2.5 py-1 flex items-center gap-1">
-              <span>Historial</span> <i data-lucide="arrow-up-right" class="w-3 h-3"></i>
-            </button>
-          </div>
-        </div>
-        <div class="grid grid-cols-3 divide-x divide-slate-200/70 dark:divide-white/10 text-center bg-slate-900/[0.03] dark:bg-white/[0.04] rounded-2xl py-2.5">
-          <button type="button" onclick="selectCajaMethodFilter('Efectivo')" id="cajaCard-Efectivo"
-            class="px-2 transition">
-            <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1">
-              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span> Efectivo
-            </p>
-            <p class="text-sm font-black text-slate-900 dark:text-white mt-0.5" id="cajaEfectivo">S/ 0.00</p>
-          </button>
-          <button type="button" onclick="selectCajaMethodFilter('Yape')" id="cajaCard-Yape"
-            class="px-2 transition">
-            <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1">
-              <span class="w-1.5 h-1.5 rounded-full bg-purple-500 inline-block"></span> Yape
-            </p>
-            <p class="text-sm font-black text-slate-900 dark:text-white mt-0.5" id="cajaYape">S/ 0.00</p>
-          </button>
-          <button type="button" onclick="selectCajaMethodFilter('Plin')" id="cajaCard-Plin"
-            class="px-2 transition">
-            <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1">
-              <span class="w-1.5 h-1.5 rounded-full bg-sky-500 inline-block"></span> Plin
-            </p>
-            <p class="text-sm font-black text-slate-900 dark:text-white mt-0.5" id="cajaPlin">S/ 0.00</p>
-          </button>
-        </div>
-
-      </div>
-
-      <!-- AGENDA DE COBROS HOY -->
-      <div class="space-y-2.5">
-        <div class="flex items-center justify-between gap-2">
-          <h2 class="font-bold text-sm text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-            <i data-lucide="list-checks" class="w-4 h-4 text-emerald-600 dark:text-emerald-400"></i> Agenda de Hoy
-          </h2>
-          <div class="flex items-center gap-2">
-            <button type="button" id="agendaRestoreSkippedBtn" onclick="restoreSkippedStopsToday()"
-              class="hidden btn-glass-neutral text-[10px] font-bold px-2.5 py-1">
-              Omitidos (<span id="agendaSkippedCount">0</span>)
-            </button>
-            <span class="text-[11px] text-slate-400 font-medium" id="pendientesCountLabel">0 pendientes</span>
-          </div>
-        </div>
-        <div class="relative">
-          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5"></i>
-          <input type="text" id="todaySearchInput" oninput="renderAll()"
-            placeholder="Buscar cliente en la agenda de hoy..."
-            class="w-full pl-10 pr-10 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs outline-none focus:border-emerald-500 shadow-sm dark:text-slate-100" />
-          <button type="button" id="voiceTodayBtn" onclick="toggleVoiceInput('todaySearchInput', 'voiceTodayBtn', renderAll)" aria-label="Buscar por voz" data-tip="Buscar por voz"
-            class="voice-mic-btn route-mini-btn absolute right-1.5 top-1 w-7 h-7 rounded-full text-slate-500 dark:text-slate-300 flex items-center justify-center transition">
-            <i data-lucide="mic" class="w-3.5 h-3.5"></i>
-          </button>
-        </div>
-        <div class="wa-chip-row no-scrollbar">
-          <button type="button" onclick="setTodayAgendaFilter('pendientes')" id="todayChip-pendientes" class="wa-chip active">
-            <span>Pendientes</span><span id="todayChipCount-pendientes" class="wa-chip-count">0</span>
-          </button>
-          <button type="button" onclick="setTodayAgendaFilter('cercanos')" id="todayChip-cercanos" class="wa-chip">
-            <i data-lucide="navigation" class="w-3 h-3 text-sky-500"></i><span>Cercanos</span>
-          </button>
-          <button type="button" onclick="setTodayAgendaFilter('mora')" id="todayChip-mora" class="wa-chip wa-chip-danger">
-            <span>En mora</span><span id="todayChipCount-mora" class="wa-chip-count">0</span>
-          </button>
-          <button type="button" onclick="setTodayAgendaFilter('cobrados')" id="todayChip-cobrados" class="wa-chip">
-            <span>Cobrados hoy</span><span id="todayChipCount-cobrados" class="wa-chip-count">0</span>
-          </button>
-          <button type="button" onclick="setTodayAgendaFilter('todos')" id="todayChip-todos" class="wa-chip">
-            <span>Todos</span><span id="todayChipCount-todos" class="wa-chip-count">0</span>
-          </button>
-        </div>
-        <div id="todayCollectionList" class="space-y-2.5"></div>
-      </div>
-    </section>
-
-    <!-- ==================== PESTAÑA 2: CLIENTES ==================== -->
-    <section id="tab-clientes" class="hidden space-y-3">
-      <div class="flex items-center justify-between gap-2">
-        <div class="relative flex-1">
-          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
-          <input type="text" id="clientSearchInput" oninput="renderClientsList()"
-            placeholder="Buscar por nombre, apellido, DNI o dirección..."
-            class="w-full pl-10 pr-10 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-sm outline-none focus:border-emerald-500 shadow-sm dark:text-slate-100" />
-          <button type="button" id="voiceClientsBtn" onclick="toggleVoiceInput('clientSearchInput', 'voiceClientsBtn', renderClientsList)" aria-label="Buscar por voz" data-tip="Buscar por voz"
-            class="voice-mic-btn route-mini-btn absolute right-1.5 top-1.5 w-8 h-8 rounded-full text-slate-500 dark:text-slate-300 flex items-center justify-center transition">
-            <i data-lucide="mic" class="w-4 h-4"></i>
-          </button>
-        </div>
-        <button type="button" onclick="openClientFormModal(null)"
-          class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-3.5 py-2.5 rounded-xl shadow-sm flex items-center gap-1.5 shrink-0 transition">
-          <i data-lucide="user-plus" class="w-4 h-4"></i>
-          <span>+ Nuevo</span>
-        </button>
-      </div>
-      <div class="wa-chip-row no-scrollbar">
-        <button type="button" onclick="setClientFilter('todos')" id="clientChip-todos" class="wa-chip active">
-          <span>Todos</span><span id="clientChipCount-todos" class="wa-chip-count">0</span>
-        </button>
-        <button type="button" onclick="setClientFilter('conPrestamo')" id="clientChip-conPrestamo" class="wa-chip">
-          <span>Con préstamo</span><span id="clientChipCount-conPrestamo" class="wa-chip-count">0</span>
-        </button>
-        <button type="button" onclick="setClientFilter('mora')" id="clientChip-mora" class="wa-chip wa-chip-danger">
-          <span>En mora</span><span id="clientChipCount-mora" class="wa-chip-count">0</span>
-        </button>
-        <button type="button" onclick="setClientFilter('puntuales')" id="clientChip-puntuales" class="wa-chip">
-          <span>Puntuales</span><span id="clientChipCount-puntuales" class="wa-chip-count">0</span>
-        </button>
-        <button type="button" onclick="setClientFilter('sinPrestamo')" id="clientChip-sinPrestamo" class="wa-chip">
-          <span>Sin préstamo</span><span id="clientChipCount-sinPrestamo" class="wa-chip-count">0</span>
-        </button>
-      </div>
-      <div id="clientsListContainer" class="space-y-3"></div>
-    </section>
-
-    <!-- ==================== PESTAÑA 3: PRÉSTAMOS Y CALENDARIO ==================== -->
-    <section id="tab-prestamos" class="hidden space-y-3.5">
-      <div class="flex items-center justify-between gap-2">
-        <div>
-          <h2 class="font-bold text-base text-slate-800 dark:text-slate-100 flex items-center gap-2">
-            <i data-lucide="wallet-cards" class="w-4 h-4 text-emerald-600 dark:text-emerald-400"></i> Control de Préstamos
-          </h2>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400">Plazos de 24 días hábiles sin domingos</p>
-        </div>
-        <button type="button" onclick="openNewLoanModal()"
-          class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2.5 rounded-full shadow-sm flex items-center gap-1.5 shrink-0">
-          <i data-lucide="plus" class="w-4 h-4"></i> Nuevo
-        </button>
-      </div>
-
-      <div class="loans-seg-wrap">
-        <div id="loansSegLens"></div>
-        <button type="button" onclick="switchLoansSubView('listado')" id="loansSubBtn-listado" class="loans-seg-btn text-slate-900 dark:text-white">
-          Listado de Créditos
-        </button>
-        <button type="button" onclick="switchLoansSubView('calendario')" id="loansSubBtn-calendario" class="loans-seg-btn text-slate-500 dark:text-slate-400">
-          Calendario Mensual
-        </button>
-      </div>
-
-      <div id="loansSubView-listado" class="space-y-3">
-        <div class="wa-chip-row no-scrollbar">
-          <button type="button" onclick="setLoansFilter('todos')" id="loanFilter-todos" class="wa-chip active">
-            <span>Todos</span><span id="tabLoansTotalCount" class="wa-chip-count">0</span>
-          </button>
-          <button type="button" onclick="setLoansFilter('activo')" id="loanFilter-activo" class="wa-chip">
-            <span>Activos</span><span id="tabLoansActiveCount" class="wa-chip-count">0</span>
-          </button>
-          <button type="button" onclick="setLoansFilter('pagado')" id="loanFilter-pagado" class="wa-chip">
-            <span>Pagados</span><span id="tabLoansPaidCount" class="wa-chip-count">0</span>
-          </button>
-          <button type="button" onclick="setLoansFilter('refinanciado')" id="loanFilter-refinanciado" class="wa-chip">
-            <span>Refinanc.</span><span id="tabLoansRefinCount" class="wa-chip-count">0</span>
-          </button>
-        </div>
-
-        <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100" id="loansListSectionTitle">Listado de Préstamos</h3>
-          </div>
-          <div id="allLoansListContainer" class="space-y-2.5"></div>
-        </div>
-      </div>
-
-      <div id="loansSubView-calendario" class="hidden bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
-        <div class="space-y-2.5">
-          <div class="flex items-start justify-between gap-2">
-            <div class="space-y-0.5">
-              <h3 class="font-extrabold text-[15px] tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-                <span class="w-7 h-7 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-                  <i data-lucide="calendar-days" class="w-4 h-4"></i>
-                </span>
-                <span>Calendario Dinámico de Trabajo</span>
-              </h3>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400 pl-9">Domingos excluidos • Toca un día para ver cobros</p>
-            </div>
-          </div>
-
-          <div class="flex items-center justify-between bg-slate-900/[0.04] dark:bg-white/[0.05] border border-slate-200/70 dark:border-white/10 rounded-full px-2 py-1">
-            <button type="button" onclick="shiftCalendarMonth(-1)" aria-label="Mes anterior"
-              class="w-8 h-8 rounded-full bg-white/80 dark:bg-white/10 text-slate-700 dark:text-slate-100 font-bold text-xs flex items-center justify-center transition">◀</button>
-            <span id="calendarMonthTitle" class="text-xs font-extrabold tracking-wide text-slate-800 dark:text-slate-100 text-center">Mes</span>
-            <button type="button" onclick="shiftCalendarMonth(1)" aria-label="Mes siguiente"
-              class="w-8 h-8 rounded-full bg-white/80 dark:bg-white/10 text-slate-700 dark:text-slate-100 font-bold text-xs flex items-center justify-center transition">▶</button>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-slate-400 uppercase">
-          <span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span class="text-rose-400">Dom</span>
-        </div>
-
-        <div id="workCalendarGrid" class="grid grid-cols-7 gap-1.5"></div>
-
-        <div class="flex flex-wrap items-center justify-between gap-2 text-[10px] font-bold text-slate-500 dark:text-slate-400 pt-1">
-          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span> Pagado</span>
-          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span> Cuota hoy</span>
-          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span> Atraso</span>
-          <span class="text-indigo-600 dark:text-indigo-400">Toca un día para ver detalle</span>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== PESTAÑA 4: MAPA Y RUTA GPS INTERNA ==================== -->
-    <section id="tab-mapa" class="hidden space-y-3.5">
-      <div id="mapCardContainer" class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-        <div class="relative">
-          <!-- Botón Actualizar Mapa (Solo Administrador — consulta collector_locations en tiempo real) -->
-          <button type="button" id="adminFloatingRefreshMapBtn" onclick="refreshAdminCollectorPins(this)"
-            class="hidden absolute top-3 left-3 z-[25] px-3 py-1.5 rounded-full bg-emerald-600/95 hover:bg-emerald-700 text-white text-[11px] font-extrabold shadow-lg backdrop-blur-md flex items-center gap-1.5 transition active:scale-95">
-            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-            <span>Actualizar mapa</span>
-          </button>
-
-          <!-- Botón Mi Ubicación GPS dentro del mapa (arriba a la derecha) -->
-          <button type="button" id="mapExpandedGpsBtn" onclick="centerOnMyGPS()" data-tip="Centrar en mi ubicación GPS">
-            <i data-lucide="locate-fixed" class="w-4 h-4"></i>
-          </button>
-
-          <!-- Botón para Ampliar / Retrotraer el mapa (abajo a la derecha) -->
-          <button type="button" id="mapExpandToggleBtn" onclick="toggleMapExpanded()" data-tip="Ampliar o reducir mapa">
-            <i id="mapExpandIcon" data-lucide="maximize-2" class="w-4 h-4"></i>
-          </button>
-
-          <!-- Botón Vista General 2D / Conducción 3D -->
-          <button type="button" id="mapOverviewToggleBtn" onclick="toggleMapOverviewMode()" data-tip="Alternar vista 2D / 3D">
-            <i id="mapOverviewIcon" data-lucide="compass" class="w-4 h-4"></i>
-          </button>
-
-          <!-- Botón Voz Guía (Activar / Silenciar) -->
-          <button type="button" id="mapVoiceToggleBtn" onclick="toggleNavVoice()" data-tip="Activar o silenciar guía por voz">
-            <i id="mapVoiceIcon" data-lucide="volume-2" class="w-4 h-4"></i>
-          </button>
-
-          <!-- Píldora inteligente Centrar (solo aparece al mover el mapa manualmente) -->
-          <button type="button" id="mapRecenterPill" onclick="centerOnMyGPS()" class="hidden animate-fade-in" data-tip="Volver a seguir mi ubicación">
-            <i data-lucide="navigation-2" class="w-3.5 h-3.5 fill-current"></i>
-            <span>Centrar</span>
-          </button>
-
-          <!-- HUD Liquid Glass de navegación paso a paso -->
-          <div id="activeNavHud" class="hidden animate-fade-in">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2 min-w-0 flex-1">
-                <span id="navHudTurnIconWrap" class="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <i id="navHudTurnIcon" data-lucide="arrow-up" class="w-4 h-4"></i>
-                </span>
-                <div class="min-w-0 flex-1">
-                  <p class="text-[11.5px] font-extrabold text-slate-900 dark:text-white truncate leading-tight" id="navHudManeuver">Calculando ruta...</p>
-                  <p class="text-[10px] font-semibold text-slate-600 dark:text-slate-300 truncate leading-tight mt-0.5">
-                    <span id="navHudClientName">1. —</span>
-                    <span id="navHudDistanceEta" class="font-bold text-emerald-700 dark:text-emerald-400"></span>
-                  </p>
-                </div>
-              </div>
-              <div class="flex items-center gap-1 shrink-0">
-                <button type="button" id="navHudCollectBtn" onclick="collectFromNavHud()" data-tip="Cobrar cuota ahora"
-                  class="px-2.5 py-1.5 bg-emerald-600 text-white font-bold text-[10px] rounded-full">
-                  Cobrar
-                </button>
-                <button type="button" onclick="stopInternalRoute()" data-tip="Detener navegación"
-                  class="w-7 h-7 rounded-full bg-rose-600 text-white flex items-center justify-center">
-                  <i data-lucide="x" class="w-3.5 h-3.5"></i>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div id="map"></div>
-        </div>
-      </div>
-
-      <!-- Lista de clientes (queda flotando encima del mapa cuando está ampliado) -->
-      <div id="routeSequenceCard" class="space-y-2">
-        <div class="space-y-1.5">
-          <div class="flex items-center justify-between gap-2">
-            <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100 flex items-center gap-1.5 min-w-0">
-              <i data-lucide="route" class="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0"></i>
-              <span class="truncate">Secuencia de Visita</span>
-            </h3>
-            <button type="button" id="startRouteMainBtn" onclick="toggleInternalRoute(this)"
-              class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-full shadow-sm flex items-center gap-1.5 shrink-0 transition">
-              <i data-lucide="navigation" class="w-3.5 h-3.5"></i>
-              <span>Iniciar ruta</span>
-            </button>
-          </div>
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <button type="button" id="routeScopeToggleBtn" onclick="toggleRouteScopeMode()" data-tip="Alternar entre pendientes de hoy y todos los activos"
-              class="route-mini-btn px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/25 shrink-0">
-              Hoy
-            </button>
-            <button type="button" id="routeReorderToggleBtn" onclick="toggleRouteReorderMode()" data-tip="Reordenar manualmente las paradas"
-              class="route-mini-btn px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-slate-200/80 dark:bg-white/15 text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 shrink-0">
-              <i data-lucide="arrow-up-down" class="w-3 h-3"></i>
-              <span id="routeReorderToggleLabel">Ordenar</span>
-            </button>
-            <button type="button" id="routeResetNearestBtn" onclick="optimizeRouteGPS()" data-tip="Restablecer orden por cercanía GPS"
-              class="route-mini-btn px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 inline-flex items-center gap-1 shrink-0">
-              <i data-lucide="navigation" class="w-3 h-3"></i>
-              <span>Por cercanía</span>
-            </button>
-            <button type="button" id="adminRefreshMapBtn" onclick="refreshAdminCollectorPins(this)" data-tip="Actualizar ubicación de cobradores en vivo"
-              class="hidden route-mini-btn px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-emerald-600 text-white shadow-xs inline-flex items-center gap-1 shrink-0">
-              <i data-lucide="refresh-cw" class="w-3 h-3"></i>
-              <span>Actualizar mapa</span>
-            </button>
-            <button type="button" id="btnOfflineMapDownload" onclick="openOfflineMapConfirm()" data-tip="Descargar mapa de esta zona para uso sin internet"
-              class="route-mini-btn px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/25 inline-flex items-center gap-1 shrink-0">
-              <i data-lucide="download-cloud" class="w-3 h-3"></i>
-              <span id="offlineMapBtnLabel">Mapa offline</span>
-            </button>
-            <button type="button" id="toggleSheetListBtn" onclick="toggleExpandedSheetList()"
-              class="hidden route-mini-btn px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-slate-200/80 dark:bg-white/15 text-slate-700 dark:text-slate-200 shrink-0">
-              Ocultar
-            </button>
-            <button type="button" id="restoreSkippedBtn" onclick="restoreSkippedStopsToday()"
-              class="hidden route-mini-btn px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25 shrink-0">
-              Restaurar (<span id="skippedCountBadge">0</span>)
-            </button>
-          </div>
-        </div>
-        <div id="routeSequenceListWrap">
-          <div class="lg-accordion-inner">
-            <div id="routeSequenceList" class="space-y-2"></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== VISTA COMPLETA: ACTIVIDAD Y CONFIGURACIÓN ==================== -->
-    <section id="tab-nube" class="hidden">
-
-      <div id="activityMainView" class="flex flex-col h-full w-full max-w-2xl mx-auto">
-        <div class="shrink-0 px-4 pb-2 flex items-center justify-between gap-2" style="padding-top: calc(14px + env(safe-area-inset-top));">
-          <h2 class="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Actividad</h2>
-          <div class="flex items-center gap-2">
-            <button type="button" onclick="toggleActivitySearch()" title="Buscar en actividad" class="gemini-circle-btn">
-              <i data-lucide="search" class="w-[18px] h-[18px]"></i>
-            </button>
-            <button type="button" onclick="closeActivityView()" title="Cerrar" class="gemini-circle-btn">
-              <i data-lucide="x" class="w-[18px] h-[18px]"></i>
-            </button>
-          </div>
-        </div>
-
-        <div id="activitySearchWrap" class="hidden shrink-0 px-4 pb-2 animate-fade-in">
-          <div class="relative">
-            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5"></i>
-            <input type="text" id="activitySearchInput" oninput="renderMenuActivityHistory()"
-              placeholder="Buscar cliente, monto, Yape, fecha..."
-              class="w-full pl-10 pr-16 py-2 bg-slate-100/90 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 rounded-full text-xs outline-none focus:border-emerald-500 text-slate-800 dark:text-white" />
-            <button type="button" id="voiceActivityBtn" onclick="toggleVoiceInput('activitySearchInput', 'voiceActivityBtn', renderMenuActivityHistory)" aria-label="Buscar por voz"
-              class="voice-mic-btn route-mini-btn absolute right-8 top-1 w-7 h-7 rounded-full text-slate-500 dark:text-slate-300 flex items-center justify-center transition">
-              <i data-lucide="mic" class="w-3.5 h-3.5"></i>
-            </button>
-            <button type="button" onclick="document.getElementById('activitySearchInput').value=''; renderMenuActivityHistory();"
-              class="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs font-bold px-1">✕</button>
-          </div>
-        </div>
-
-        <!-- Mes flotante debajo de "Actividad" (cambia dinámicamente al hacer scroll) -->
-        <div id="activityStickyMonthBar" class="hidden shrink-0">Diciembre 2026</div>
-
-        <div id="activityScrollViewport" class="flex-1 overflow-y-auto px-4 py-2">
-          <div id="menuActivityHistoryContainer" class="space-y-2 text-xs"></div>
-        </div>
-
-        <!-- Subpestañas reubicadas abajo, justo arriba de la barra de Configuración -->
-        <div class="shrink-0 px-4 pt-2 pb-2 border-t border-slate-200/70 dark:border-white/10 bg-white/75 dark:bg-black/75 backdrop-blur-md">
-          <div class="wa-chip-row no-scrollbar">
-            <button type="button" onclick="setMenuHistoryFilter('todo')" id="menuHistFilter-todo" class="wa-chip active">
-              <span>Todo</span><span id="actChipCount-todo" class="wa-chip-count">0</span>
-            </button>
-            <button type="button" onclick="setMenuHistoryFilter('pago')" id="menuHistFilter-pago" class="wa-chip">
-              <span>Pagos</span><span id="actChipCount-pago" class="wa-chip-count">0</span>
-            </button>
-            <button type="button" onclick="setMenuHistoryFilter('prestamo')" id="menuHistFilter-prestamo" class="wa-chip">
-              <span>Préstamos</span><span id="actChipCount-prestamo" class="wa-chip-count">0</span>
-            </button>
-            <button type="button" onclick="setMenuHistoryFilter('papelera')" id="menuHistFilter-papelera" class="wa-chip wa-chip-danger">
-              <span>Papelera</span><span id="actChipCount-papelera" class="wa-chip-count">0</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="shrink-0 px-4 pt-2.5 border-t border-slate-200/60 dark:border-white/10 flex items-center justify-between gap-3 bg-white/85 dark:bg-black/85 backdrop-blur-md"
-          style="padding-bottom: max(14px, env(safe-area-inset-bottom));">
-          <div onclick="openActivitySettings()" class="flex items-center gap-2.5 cursor-pointer min-w-0">
-            <img src="./icon-192.png" alt="Prestafácil" class="w-9 h-9 rounded-xl object-cover shrink-0 shadow-xs" />
-            <div class="min-w-0">
-              <p class="text-sm font-bold text-slate-900 dark:text-white leading-tight truncate">
-                Presta<span class="text-[#a3e635]">fácil</span>
-              </p>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate" id="activityFooterSyncLabel">Sincronización activa</p>
-            </div>
-          </div>
-          <button type="button" onclick="openActivitySettings()" title="Configuración y Ajustes"
-            class="btn-glass-neutral px-3.5 py-2 text-xs font-bold flex items-center gap-1.5 shrink-0 transition">
-            <i data-lucide="settings" class="w-4 h-4 text-slate-600 dark:text-slate-200"></i>
-            <span>Configuración</span>
-          </button>
-        </div>
-      </div>
-
-      <div id="activitySettingsView" class="hidden flex flex-col h-full w-full max-w-2xl mx-auto">
-        <div class="shrink-0 px-4 pb-3 flex items-center justify-between gap-2 border-b border-slate-200/60 dark:border-white/10" style="padding-top: calc(14px + env(safe-area-inset-top));">
-          <div class="flex items-center gap-2.5">
-            <button type="button" onclick="closeActivitySettings()" title="Volver a Actividad" class="gemini-circle-btn">
-              <i data-lucide="arrow-left" class="w-[18px] h-[18px]"></i>
-            </button>
-            <div>
-              <h2 class="text-xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">Configuración</h2>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400">Cuenta, apariencia, datos y sistema</p>
-            </div>
-          </div>
-          <button type="button" onclick="closeActivityView()" title="Cerrar" class="gemini-circle-btn">
-            <i data-lucide="x" class="w-[18px] h-[18px]"></i>
-          </button>
-        </div>
-
-        <div class="flex-1 overflow-y-auto px-4 py-4 space-y-4" style="padding-bottom: max(28px, env(safe-area-inset-bottom));">
-
-          <!-- GRUPO 1: APARIENCIA Y FLUIDEZ (LISTA PLANA ESTILO iOS) -->
-          <div class="space-y-1.5">
-            <p class="settings-group-title">Apariencia</p>
-            <div class="settings-ios-group">
-              <div class="settings-ios-row flex items-center justify-between gap-3">
-                <div class="min-w-0">
-                  <p class="font-semibold text-[13px] text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                    <i data-lucide="sun-moon" class="w-4 h-4 text-amber-500 shrink-0"></i> Tema de pantalla
-                  </p>
-                  <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Claro cristal o negro OLED</p>
-                </div>
-                <button type="button" onclick="toggleDarkMode()"
-                  class="settings-row-btn settings-action-pill bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100 shrink-0">
-                  <i id="themeIcon" data-lucide="moon" class="w-3.5 h-3.5 text-amber-500"></i>
-                  <span id="themeLabelText">Oscuro</span>
-                </button>
-              </div>
-
-              <div class="settings-ios-row">
-                <button type="button" onclick="toggleActivitySection('transparencia')" class="settings-row-btn w-full flex items-center justify-between gap-2 text-left rounded-lg">
-                  <div class="min-w-0">
-                    <p class="font-semibold text-[13px] text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                      <i data-lucide="sparkles" class="w-4 h-4 text-sky-500 shrink-0"></i> Transparencia Liquid Glass
-                    </p>
-                  </div>
-                  <div class="flex items-center gap-2 shrink-0">
-                    <span id="glassTransparencyValue" class="text-xs font-bold text-sky-600 dark:text-sky-400">75%</span>
-                    <i id="actChev-transparencia" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
-                  </div>
-                </button>
-                <div id="actBody-transparencia" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-white/10 space-y-3">
-                  <div class="space-y-1.5">
-                    <input type="range" id="glassTransparencySlider" min="0" max="100" step="1" value="75"
-                      oninput="window.setGlassTransparency(this.value, true)"
-                      onchange="window.setGlassTransparency(this.value, true)"
-                      class="lg-slider" />
-                    <div class="flex justify-between text-[10px] font-semibold text-slate-400">
-                      <span>0% Sólido</span><span>50%</span><span>100% Cristal</span>
-                    </div>
-                  </div>
-                  <div class="grid grid-cols-5 gap-1.5">
-                    <button type="button" onclick="window.setGlassTransparency(0, true)" data-glass-preset="0" class="glass-preset-btn py-1.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">0%</button>
-                    <button type="button" onclick="window.setGlassTransparency(25, true)" data-glass-preset="25" class="glass-preset-btn py-1.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">25%</button>
-                    <button type="button" onclick="window.setGlassTransparency(50, true)" data-glass-preset="50" class="glass-preset-btn py-1.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">50%</button>
-                    <button type="button" onclick="window.setGlassTransparency(75, true)" data-glass-preset="75" class="glass-preset-btn py-1.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">75%</button>
-                    <button type="button" onclick="window.setGlassTransparency(100, true)" data-glass-preset="100" class="glass-preset-btn py-1.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">100%</button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="settings-ios-row">
-                <button type="button" onclick="toggleActivitySection('animSpeed')" class="settings-row-btn w-full flex items-center justify-between gap-2 text-left rounded-lg">
-                  <div class="min-w-0">
-                    <p class="font-semibold text-[13px] text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                      <i data-lucide="gauge" class="w-4 h-4 text-indigo-500 shrink-0"></i> Velocidad de Animación
-                    </p>
-                  </div>
-                  <div class="flex items-center gap-2 shrink-0">
-                    <span id="animSpeedLabel" class="text-xs font-bold text-indigo-600 dark:text-indigo-400">Suave</span>
-                    <i id="actChev-animSpeed" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
-                  </div>
-                </button>
-                <div id="actBody-animSpeed" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-white/10 space-y-2.5">
-                  <input type="range" id="animSpeedSlider" min="1" max="6" step="1" value="3"
-                    oninput="window.setAnimationSpeedLevel(this.value, true)"
-                    onchange="window.setAnimationSpeedLevel(this.value, true)"
-                    class="lg-slider" />
-                  <div class="grid grid-cols-6 text-[9px] font-bold text-slate-400 text-center">
-                    <span>1<br/>Muy lenta</span><span>2<br/>Lenta</span><span>3<br/>Suave</span><span>4<br/>Normal</span><span>5<br/>Rápida</span><span>6<br/>Muy rápida</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- GRUPO 2: ALMACENAMIENTO, VIDEOS Y MENSAJES -->
-          <div class="space-y-1.5">
-            <p class="settings-group-title">Datos y Comunicación</p>
-            <div class="settings-ios-group">
-              <div class="settings-ios-row">
-                <button type="button" onclick="toggleActivitySection('storageUsage')" class="settings-row-btn w-full flex items-center justify-between gap-2 text-left rounded-lg">
-                  <p class="font-semibold text-[13px] text-slate-900 dark:text-slate-100 flex items-center gap-2 min-w-0">
-                    <i data-lucide="pie-chart" class="w-4 h-4 text-emerald-500 shrink-0"></i>
-                    <span class="truncate">Almacenamiento (R2 / Local)</span>
-                  </p>
-                  <div class="flex items-center gap-2 shrink-0">
-                    <span id="storageHeaderBadge" class="text-xs font-bold text-emerald-600 dark:text-emerald-400">0 MB</span>
-                    <i id="actChev-storageUsage" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
-                  </div>
-                </button>
-                <div id="actBody-storageUsage" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-white/10 space-y-3.5 text-xs">
-                  <div class="space-y-1.5">
-                    <div class="flex items-center justify-between">
-                      <span class="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                        <span class="w-2 h-2 rounded-full bg-amber-500 inline-block"></span> Nube Cloudflare R2
-                      </span>
-                      <span class="font-extrabold text-slate-900 dark:text-white" id="fbUsageText">0 KB / 500 MB (0%)</span>
-                    </div>
-                    <div class="w-full h-2 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
-                      <div id="fbUsageBar" class="h-full rounded-full bg-emerald-500 transition-all duration-500" style="width: 1%;"></div>
-                    </div>
-                    <div class="flex justify-between text-[10px] text-slate-500 dark:text-slate-400" id="fbBreakdownText">
-                      <span>Expedientes R2: 0 KB • Datos D1: 0 KB</span>
-                      <span id="fbDocsCountText">0 docs</span>
-                    </div>
-                  </div>
-                  <div class="space-y-1.5 pt-2 border-t border-slate-100 dark:border-white/10">
-                    <div class="flex items-center justify-between">
-                      <span class="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                        <span class="w-2 h-2 rounded-full bg-sky-500 inline-block"></span> Memoria Local (IndexedDB + Videos)
-                      </span>
-                      <span class="font-extrabold text-slate-900 dark:text-white" id="localUsageText">Calculando...</span>
-                    </div>
-                    <div class="w-full h-2 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
-                      <div id="localUsageBar" class="h-full rounded-full bg-sky-500 transition-all duration-500" style="width: 1%;"></div>
-                    </div>
-                    <div class="flex justify-between text-[10px] text-slate-500 dark:text-slate-400" id="localBreakdownText">
-                      <span>Base local + fotos + videos</span>
-                      <span id="localQuotaText">Disponible: —</span>
-                    </div>
-                  </div>
-                  <div class="flex justify-end">
-                    <button type="button" onclick="refreshStorageMetrics(true, this)" class="settings-action-pill bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">
-                      <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Actualizar
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="settings-ios-row">
-                <button type="button" onclick="toggleActivitySection('videoManager')" class="settings-row-btn w-full flex items-center justify-between gap-2 text-left rounded-lg">
-                  <div class="min-w-0">
-                    <p class="font-semibold text-[13px] text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                      <i data-lucide="hard-drive" class="w-4 h-4 text-indigo-500 shrink-0"></i> Caché local del dispositivo
-                    </p>
-                    <p class="text-[10.5px] text-slate-500 dark:text-slate-400">Videos y mapas en este celular · Nunca borra la nube</p>
-                  </div>
-                  <i id="actChev-videoManager" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200"></i>
-                </button>
-                <div id="actBody-videoManager" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-white/10 space-y-3">
-                  <div class="rounded-xl bg-emerald-500/10 border border-emerald-500/20 px-3 py-2 text-[11px] text-emerald-700 dark:text-emerald-300 leading-relaxed">
-                    <b>Seguro para tu empresa:</b> Limpiar caché solo libera espacio temporal en este celular. Todos tus clientes, fotos y videos permanecen intactos en la nube (Cloudflare R2).
-                  </div>
-
-                  <div class="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/70 px-3 py-2.5 rounded-xl border border-slate-200/70 dark:border-white/10">
-                    <div class="min-w-0">
-                      <p class="text-xs font-bold text-slate-800 dark:text-slate-100">Mapas offline descargados</p>
-                      <p id="offlineMapCacheCountLabel" class="text-[10.5px] text-slate-500 dark:text-slate-400">Calculando...</p>
-                    </div>
-                    <button type="button" onclick="clearOfflineMapTilesCache()" class="settings-action-pill bg-slate-200/80 dark:bg-white/10 text-slate-800 dark:text-slate-100 shrink-0">
-                      Limpiar mapas
-                    </button>
-                  </div>
-
-                  <div class="flex items-center justify-between gap-2 pt-1">
-                    <label class="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 cursor-pointer">
-                      <input type="checkbox" id="selectAllVideosCheck" onchange="toggleAllVideoSelection(this)" class="w-4 h-4 accent-indigo-600 rounded" /> Videos en caché
-                    </label>
-                    <button type="button" onclick="deleteSelectedVideos()" class="settings-action-pill bg-rose-500/15 text-rose-600 dark:text-rose-300">
-                      Limpiar seleccionados
-                    </button>
-                  </div>
-                  <div id="videoManagerList" class="space-y-2 max-h-60 overflow-y-auto pr-1"></div>
-                </div>
-              </div>
-
-              <div class="settings-ios-row">
-                <button type="button" onclick="toggleActivitySection('waTemplates')" class="settings-row-btn w-full flex items-center justify-between gap-2 text-left rounded-lg">
-                  <p class="font-semibold text-[13px] text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                    <i data-lucide="message-square-text" class="w-4 h-4 text-emerald-500 shrink-0"></i> Mensajes de WhatsApp
-                  </p>
-                  <i id="actChev-waTemplates" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200"></i>
-                </button>
-                <div id="actBody-waTemplates" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-white/10 space-y-3">
-                  <p class="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Variables: <b>{nombre}</b>, <b>{cuota}</b>, <b>{saldo}</b>, <b>{atraso}</b>, <b>{cuotas_mora}</b>
-                  </p>
-                  <div class="space-y-1">
-                    <label class="text-[11px] font-bold text-slate-700 dark:text-slate-200">1. Mapa GPS — "Ya llegué"</label>
-                    <textarea id="waTplArrived" rows="2" oninput="saveWaTemplatesFromUI()" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none dark:text-white"></textarea>
-                  </div>
-                  <div class="space-y-1">
-                    <label class="text-[11px] font-bold text-slate-700 dark:text-slate-200">2. Agenda de Hoy — "Mensaje"</label>
-                    <textarea id="waTplToday" rows="2" oninput="saveWaTemplatesFromUI()" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none dark:text-white"></textarea>
-                  </div>
-                  <div class="space-y-1">
-                    <label class="text-[11px] font-bold text-slate-700 dark:text-slate-200">3. Mora — Recordatorio</label>
-                    <textarea id="waTplOverdue" rows="3" oninput="saveWaTemplatesFromUI()" class="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none dark:text-white"></textarea>
-                  </div>
-                  <div class="flex justify-end">
-                    <button type="button" onclick="resetWaTemplatesDefault()" class="settings-action-pill bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">
-                      <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Restaurar
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div id="settingsBackupRow" class="settings-ios-row">
-                <button type="button" onclick="toggleActivitySection('backup')" class="settings-row-btn w-full flex items-center justify-between gap-2 text-left rounded-lg">
-                  <p class="font-semibold text-[13px] text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                    <i data-lucide="hard-drive-download" class="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0"></i> Respaldos (.json)
-                  </p>
-                  <i id="actChev-backup" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200"></i>
-                </button>
-                <div id="actBody-backup" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-white/10">
-                  <div class="grid grid-cols-2 gap-2">
-                    <button type="button" onclick="exportBackupJSON()" class="settings-action-block bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">
-                      <i data-lucide="download" class="w-3.5 h-3.5"></i> Descargar (.json)
-                    </button>
-                    <label class="settings-action-block bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100 cursor-pointer">
-                      <i data-lucide="upload" class="w-3.5 h-3.5"></i> Importar Respaldo
-                      <input type="file" accept=".json" class="hidden" onchange="importBackupJSON(this)" />
-                    </label>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- GRUPO 3: SISTEMA Y VERSIÓN -->
-          <div class="space-y-1.5">
-            <p class="settings-group-title">Aplicación</p>
-            <div class="settings-ios-group">
-              <div class="settings-ios-row">
-                <button type="button" onclick="toggleActivitySection('appUpdate')" class="settings-row-btn w-full flex items-center justify-between gap-2 text-left rounded-lg">
-                  <p class="font-semibold text-[13px] text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                    <i data-lucide="download-cloud" class="w-4 h-4 text-sky-500 shrink-0"></i> Versión y Actualizaciones
-                  </p>
-                  <div class="flex items-center gap-2 shrink-0">
-                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.12</span>
-                    <i id="actChev-appUpdate" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
-                  </div>
-                </button>
-                <div id="actBody-appUpdate" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-white/10 space-y-3">
-                  <div class="flex items-center justify-between gap-3 bg-slate-50 dark:bg-white/[0.04] rounded-2xl px-3 py-2.5 border border-slate-200/70 dark:border-white/10">
-                    <div class="min-w-0">
-                      <p class="text-xs font-bold text-slate-900 dark:text-white">Actualización automática</p>
-                      <p class="text-[10.5px] text-slate-500 dark:text-slate-400 leading-snug">Comprueba e instala nuevas versiones al abrir la app.</p>
-                    </div>
-                    <label class="relative inline-flex items-center cursor-pointer shrink-0">
-                      <input type="checkbox" id="toggleAutoAppUpdate" checked onchange="toggleAutoAppUpdate(this.checked)" class="sr-only peer" />
-                      <div class="w-10 h-6 bg-slate-300 dark:bg-slate-700 peer-checked:bg-emerald-500 rounded-full transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-4"></div>
-                    </label>
-                  </div>
-                  <p id="appUpdateStatusText" class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Comprueba si hay una versión más reciente disponible en el servidor sin perder tus datos locales.
-                  </p>
-                  <button type="button" id="checkAppUpdateBtn" onclick="checkAppUpdate(this)"
-                    class="settings-action-block w-full bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">
-                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-sky-500"></i>
-                    <span>Buscar actualización</span>
-                  </button>
-                  <button type="button" id="applyAppUpdateBtn" onclick="applyPendingAppUpdate(this)"
-                    class="hidden settings-action-block w-full bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm">
-                    <i data-lucide="download-cloud" class="w-3.5 h-3.5"></i>
-                    <span id="applyAppUpdateLabel">Instalar nueva versión ahora</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div id="actBody-peligro" class="hidden"></div>
-
-        </div>
-      </div>
-
-    </section>
-
-  </main>
-
-  <div id="fabBackdrop" onclick="closeFabMenu()" class="hidden fixed inset-0 z-30 bg-slate-950/35 backdrop-blur-[1px]"></div>
-
-  <div id="fabSpeedDial" class="fixed bottom-20 right-4 z-40 flex flex-col items-end gap-2.5">
-    <div id="fabMenuItems" class="hidden flex flex-col items-end gap-2.5 mb-1">
-      <button type="button" onclick="closeFabMenu(); openEmulateLoanModal()"
-        class="flex items-center gap-2.5 bg-white dark:bg-slate-800 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 pl-3.5 pr-2.5 py-2 rounded-full shadow-lg transition">
-        <span class="text-xs font-bold">Emular Crédito</span>
-        <span class="w-8 h-8 rounded-full bg-sky-600 text-white flex items-center justify-center"><i data-lucide="calculator" class="w-4 h-4"></i></span>
-      </button>
-      <button type="button" onclick="closeFabMenu(); openQuickCollectModal()"
-        class="flex items-center gap-2.5 bg-white dark:bg-slate-800 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 pl-3.5 pr-2.5 py-2 rounded-full shadow-lg transition">
-        <span class="text-xs font-bold">Cobro Rápido</span>
-        <span class="w-8 h-8 rounded-full bg-amber-500 text-white flex items-center justify-center"><i data-lucide="zap" class="w-4 h-4"></i></span>
-      </button>
-      <button type="button" onclick="closeFabMenu(); openClientFormModal(null)"
-        class="flex items-center gap-2.5 bg-white dark:bg-slate-800 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 pl-3.5 pr-2.5 py-2 rounded-full shadow-lg transition">
-        <span class="text-xs font-bold">Nuevo Cliente</span>
-        <span class="w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center"><i data-lucide="user-plus" class="w-4 h-4"></i></span>
-      </button>
-      <button type="button" onclick="closeFabMenu(); openNewLoanModal()"
-        class="flex items-center gap-2.5 bg-white dark:bg-slate-800 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 pl-3.5 pr-2.5 py-2 rounded-full shadow-lg transition">
-        <span class="text-xs font-bold">Nuevo Préstamo</span>
-        <span class="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center"><i data-lucide="wallet-cards" class="w-4 h-4"></i></span>
-      </button>
-    </div>
-
-    <button type="button" id="fabMainBtn" onclick="handleMainFabClick()" title="Acciones Rápidas"
-      class="text-slate-800 dark:text-white">
-      <i id="fabMainIcon" data-lucide="plus" class="w-5 h-5 transition-transform duration-200"></i>
-    </button>
-  </div>
-
-  <!-- DOCK INFERIOR UNIFICADO LIQUID GLASS (4 PESTAÑAS + BUSCADOR INTEGRADO CON PÁLPITO) -->
-  <div id="bottomGlassDock">
-    <nav id="mainGlassNav" class="shadow-lg">
-      <div id="navGlassLens"></div>
-      <div class="grid grid-cols-5">
-        <button type="button" id="nav-inicio" data-tab="inicio" class="nav-btn nav-active-pill flex flex-col items-center py-1 rounded-full text-emerald-600 dark:text-emerald-400 font-bold">
-          <i data-lucide="layout-dashboard" class="w-[17px] h-[17px]"></i>
-          <span class="text-[9px] mt-0.5 leading-none">Inicio</span>
-        </button>
-        <button type="button" id="nav-clientes" data-tab="clientes" class="nav-btn flex flex-col items-center py-1 rounded-full text-slate-500 dark:text-slate-400 font-bold">
-          <i data-lucide="users" class="w-[17px] h-[17px]"></i>
-          <span class="text-[9px] mt-0.5 leading-none">Clientes</span>
-        </button>
-        <button type="button" id="nav-prestamos" data-tab="prestamos" class="nav-btn flex flex-col items-center py-1 rounded-full text-slate-500 dark:text-slate-400 font-bold">
-          <i data-lucide="wallet-cards" class="w-[17px] h-[17px]"></i>
-          <span class="text-[9px] mt-0.5 leading-none">Préstamos</span>
-        </button>
-        <button type="button" id="nav-mapa" data-tab="mapa" class="nav-btn flex flex-col items-center py-1 rounded-full text-slate-500 dark:text-slate-400 font-bold">
-          <i data-lucide="map" class="w-[17px] h-[17px]"></i>
-          <span class="text-[9px] mt-0.5 leading-none">Ruta GPS</span>
-        </button>
-        <button type="button" id="nav-buscar" data-tab="buscar" class="nav-btn flex flex-col items-center py-1 rounded-full text-slate-500 dark:text-slate-400 font-bold">
-          <i data-lucide="search" class="w-[17px] h-[17px]"></i>
-          <span class="text-[9px] mt-0.5 leading-none">Buscar</span>
-        </button>
-      </div>
-    </nav>
-  </div>
-
-  <!-- ==================== MODALES FLOTANTES ==================== -->
-  <div id="modalCajaHistory" onclick="if(event.target===this) closeModal('modalCajaHistory')" class="hidden fixed inset-0 z-[104] bg-slate-900/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="bg-white dark:bg-[#121214] w-full max-w-md rounded-t-3xl sm:rounded-3xl h-[84dvh] sm:h-[80vh] max-h-[88vh] flex flex-col p-4 sm:p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-white/10 space-y-3">
-      <div class="flex items-center justify-between border-b border-slate-100 dark:border-white/10 pb-2.5 shrink-0">
-        <div class="min-w-0">
-          <h3 id="cajaModalHeading" class="font-extrabold text-[15px] text-slate-900 dark:text-white flex items-center gap-2 truncate">
-            <i data-lucide="calculator" class="w-4 h-4 text-emerald-500 shrink-0"></i>
-            <span id="cajaModalHeadingText" class="truncate">Cierre de Caja</span>
-          </h3>
-          <p id="cajaModalSubtitle" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Pagos, préstamos nuevos y renovaciones</p>
-        </div>
-        <button type="button" onclick="closeModal('modalCajaHistory')" aria-label="Cerrar" class="modal-close-btn shrink-0"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-
-      <!-- Filtros de periodo limpios y holgados (sin apretar textos largos) -->
-      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar bg-slate-100/85 dark:bg-white/[0.06] p-1 rounded-2xl shrink-0">
-        <button type="button" onclick="setCajaHistoryPeriod('hoy')" id="cajaPeriod-hoy" class="flex-1 min-w-fit whitespace-nowrap px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-bold text-[11px] shadow-2xs transition">Hoy</button>
-        <button type="button" onclick="setCajaHistoryPeriod('ayer')" id="cajaPeriod-ayer" class="flex-1 min-w-fit whitespace-nowrap px-3 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 font-semibold text-[11px] transition">Ayer</button>
-        <button type="button" onclick="setCajaHistoryPeriod('semana')" id="cajaPeriod-semana" class="flex-1 min-w-fit whitespace-nowrap px-3 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 font-semibold text-[11px] transition">Esta semana</button>
-        <button type="button" onclick="setCajaHistoryPeriod('mes')" id="cajaPeriod-mes" class="flex-1 min-w-fit whitespace-nowrap px-3 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 font-semibold text-[11px] transition">Este mes</button>
-      </div>
-
-      <!-- Navegador por semana (visible en Esta semana — Lun a Sáb sin domingos) -->
-      <div id="cajaWeekNavBar" class="hidden flex items-center justify-between gap-2 bg-slate-100/80 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 rounded-full px-2 py-1 shrink-0">
-        <button type="button" onclick="shiftCajaWeek(-1)" aria-label="Semana anterior"
-          class="w-7 h-7 rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-100 text-xs font-bold flex items-center justify-center">◀</button>
-        <span id="cajaWeekRangeLabel" class="text-[11px] font-bold text-slate-800 dark:text-slate-100 truncate">Esta semana</span>
-        <button type="button" id="cajaWeekNextBtn" onclick="shiftCajaWeek(1)" aria-label="Semana siguiente"
-          class="w-7 h-7 rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-100 text-xs font-bold flex items-center justify-center">▶</button>
-      </div>
-
-      <!-- Resumen jerárquico limpio: Total Cobrado + Pagos / Nuevos / Renovaciones + Caja Neta -->
-      <div id="cajaPeriodSummaryBox" class="bg-slate-50 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 rounded-2xl p-3 space-y-2.5 shrink-0">
-        <div class="flex items-start justify-between gap-2">
-          <div class="min-w-0">
-            <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate" id="cajaPeriodTitle">Cierre de Hoy</p>
-            <p class="text-xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums leading-tight mt-0.5" id="cajaPeriodTotal">S/ 0.00</p>
-          </div>
-          <div class="text-right shrink-0">
-            <p class="text-[10px] font-semibold text-slate-400">Caja neta</p>
-            <p class="text-sm font-black text-slate-900 dark:text-white tabular-nums mt-0.5" id="cajaPeriodNet">S/ 0.00</p>
-          </div>
-        </div>
-        <p class="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 tabular-nums" id="cajaPeriodBreakdown">Ef: S/ 0.00 • Yape: S/ 0.00 • Plin: S/ 0.00</p>
-        <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-200/70 dark:border-white/10 text-center">
-          <div class="bg-white dark:bg-white/[0.04] rounded-xl py-1.5 px-1 border border-slate-200/60 dark:border-white/5">
-            <p class="text-[9.5px] font-semibold text-slate-400">Pagos</p>
-            <p class="text-xs font-black text-emerald-600 dark:text-emerald-400 tabular-nums" id="cajaPeriodPayCount">0</p>
-          </div>
-          <div class="bg-white dark:bg-white/[0.04] rounded-xl py-1.5 px-1 border border-slate-200/60 dark:border-white/5">
-            <p class="text-[9.5px] font-semibold text-slate-400">Nuevos</p>
-            <p class="text-xs font-black text-sky-600 dark:text-sky-400 tabular-nums" id="cajaPeriodNewLoans">0 · S/ 0</p>
-          </div>
-          <div class="bg-white dark:bg-white/[0.04] rounded-xl py-1.5 px-1 border border-slate-200/60 dark:border-white/5">
-            <p class="text-[9.5px] font-semibold text-slate-400">Renovaciones</p>
-            <p class="text-xs font-black text-violet-600 dark:text-violet-400 tabular-nums" id="cajaPeriodRenewals">0 · S/ 0</p>
-          </div>
-        </div>
-        <div id="cajaPeriodInsightsRow" class="hidden"></div>
-        <span id="cajaPeriodDisbursed" class="hidden">S/ 0.00</span>
-      </div>
-
-      <!-- Sub-filtros de movimiento: Todo / Efectivo / Yape / Plin / Préstamos -->
-      <div class="flex items-center gap-1 overflow-x-auto no-scrollbar bg-slate-100/80 dark:bg-white/[0.06] p-1 rounded-2xl text-[10.5px] font-bold shrink-0">
-        <button type="button" onclick="setCajaHistoryMethod('Todos')" id="cajaHistFilter-Todos" class="flex-1 min-w-fit whitespace-nowrap px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs transition">Todo</button>
-        <button type="button" onclick="setCajaHistoryMethod('Efectivo')" id="cajaHistFilter-Efectivo" class="flex-1 min-w-fit whitespace-nowrap px-2.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 transition">Efectivo</button>
-        <button type="button" onclick="setCajaHistoryMethod('Yape')" id="cajaHistFilter-Yape" class="flex-1 min-w-fit whitespace-nowrap px-2.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 transition">Yape</button>
-        <button type="button" onclick="setCajaHistoryMethod('Plin')" id="cajaHistFilter-Plin" class="flex-1 min-w-fit whitespace-nowrap px-2.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 transition">Plin</button>
-        <button type="button" onclick="setCajaHistoryMethod('Prestamos')" id="cajaHistFilter-Prestamos" class="flex-1 min-w-fit whitespace-nowrap px-2.5 py-1.5 rounded-xl text-slate-600 dark:text-slate-300 transition">Préstamos</button>
-      </div>
-
-      <div id="cajaHistoryList" class="space-y-1.5 overflow-y-auto flex-1 min-h-0 pr-0.5 text-xs"></div>
-
-    </div>
-  </div>
-  <div id="modalLoanStatusDetail" onclick="if(event.target===this) closeModal('modalLoanStatusDetail')" class="hidden fixed inset-0 z-[108] bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[82vh] flex flex-col p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
-      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-3 shrink-0">
-        <div>
-          <h3 class="font-bold text-base text-slate-800 dark:text-slate-100" id="loanStatusModalTitle">Préstamos</h3>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400" id="loanStatusModalSubtitle">0 registros</p>
-        </div>
-        <button type="button" onclick="closeModal('modalLoanStatusDetail')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-      <div id="loanStatusModalBody" class="space-y-2 overflow-y-auto flex-1 pr-0.5 text-xs"></div>
-    </div>
-  </div>
-
-  <div id="modalQuotaAction" onclick="if(event.target===this) closeModal('modalQuotaAction')" class="hidden fixed inset-0 z-[112] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
-      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
-        <div>
-          <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100" id="quotaActionTitle">Cuota #1 / 24</h3>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400" id="quotaActionDate">Fecha</p>
-        </div>
-        <button type="button" onclick="closeModal('modalQuotaAction')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-      <div id="quotaActionBody" class="space-y-2.5 text-xs"></div>
-    </div>
-  </div>
-
-  <div id="modalKpiDetail" onclick="if(event.target===this) closeKpiDetail()" class="hidden fixed inset-0 z-[102] bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[82vh] flex flex-col p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
-      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-3 shrink-0">
-        <h3 class="font-bold text-base text-slate-800 dark:text-slate-100" id="kpiDrawerTitle">Detalle</h3>
-        <button type="button" onclick="closeKpiDetail()" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-      <div id="kpiDrawerBody" class="space-y-2 overflow-y-auto flex-1 pr-0.5"></div>
-    </div>
-  </div>
-
-  <div id="modalSyncHistory" onclick="if(event.target===this) closeModal('modalSyncHistory')" class="hidden fixed inset-0 z-[104] bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[80vh] flex flex-col p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
-      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-3 shrink-0">
-        <div>
-          <h3 class="font-bold text-base text-slate-800 dark:text-slate-100 flex items-center gap-2">
-            <i data-lucide="refresh-cw" class="w-4 h-4 text-emerald-500"></i> Estado de Sincronización
-          </h3>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400" id="syncLastTimeLabel">Última actualización: —</p>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <button type="button" onclick="forceSyncNow(this)" id="forceSyncBtn"
-            class="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 shadow-xs transition">
-            <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
-            <span>Forzar Sincronización</span>
-          </button>
-          <button type="button" onclick="closeModal('modalSyncHistory')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
-        </div>
-      </div>
-      <div id="syncStatusSummaryBox" class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs mb-3 shrink-0"></div>
-      <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2 shrink-0">Historial Reciente</p>
-      <div id="syncHistoryList" class="space-y-1.5 overflow-y-auto flex-1 text-xs"></div>
-    </div>
-  </div>
-
-  <div id="modalQuickCollect" onclick="if(event.target===this || event.target===this.firstElementChild) closeModal('modalQuickCollect')" class="hidden fixed inset-0 z-[108] flex flex-col">
-    <div class="flex flex-col h-full w-full">
-      <!-- Cabecera fija superior -->
-      <div class="shrink-0 px-4 pb-2 flex items-center justify-between gap-2" style="padding-top: calc(14px + env(safe-area-inset-top));">
-        <h3 class="font-extrabold text-lg text-slate-900 dark:text-white flex items-center gap-2">
-          <i data-lucide="zap" class="w-5 h-5 text-amber-500"></i> Cobro Rápido
-        </h3>
-        <span id="quickCollectCountBadge" class="text-[11px] font-bold text-slate-500 dark:text-slate-400">0 clientes</span>
-      </div>
-
-      <!-- Lista desplazable de arriba hacia abajo -->
-      <div class="flex-1 overflow-y-auto px-4 pb-2">
-        <div id="quickCollectList" class="space-y-2"></div>
-      </div>
-
-      <!-- Barra Liquid Glass fija justo arriba del teclado -->
-      <div class="lg-kb-bar-dock shrink-0 px-3.5 flex items-center gap-2">
-        <div class="lg-search-bar-pill flex-1 min-w-0">
-          <i data-lucide="search" class="w-4 h-4 text-slate-500 dark:text-slate-300 shrink-0"></i>
-          <input type="search" id="quickCollectSearch" enterkeyhint="search" autocomplete="off"
-            oninput="renderQuickCollectList()"
-            onkeydown="if(event.key==='Enter'){ this.blur(); }"
-            placeholder="Buscar cliente o DNI para cobrar..."
-            class="flex-1 min-w-0 text-sm outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500" />
-          <button type="button" id="quickCollectClearBtn" onclick="clearQuickCollectSearch()" aria-label="Limpiar texto"
-            class="hidden w-6 h-6 rounded-full bg-slate-300/70 dark:bg-white/20 text-slate-700 dark:text-white flex items-center justify-center shrink-0">
-            <i data-lucide="x" class="w-3 h-3"></i>
-          </button>
-          <button type="button" id="voiceQuickCollectBtn" onclick="toggleVoiceInput('quickCollectSearch', 'voiceQuickCollectBtn', renderQuickCollectList)" aria-label="Buscar por voz" data-tip="Buscar por voz"
-            class="voice-mic-btn w-8 h-8 rounded-full text-slate-600 dark:text-slate-200 flex items-center justify-center shrink-0 transition">
-            <i data-lucide="mic" class="w-4 h-4"></i>
-          </button>
-        </div>
-        <button type="button" onclick="closeModal('modalQuickCollect')" aria-label="Cerrar Cobro Rápido"
-          class="gemini-circle-btn shrink-0" style="width:46px !important; height:46px !important;">
-          <i data-lucide="x" class="w-5 h-5"></i>
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <div id="modalUniversalSearch" onclick="if(event.target===this || event.target===this.firstElementChild) closeModal('modalUniversalSearch')" class="hidden fixed inset-0 z-[102] flex flex-col">
-    <div class="flex flex-col h-full w-full">
-      <!-- Resultados desplazables de arriba hacia abajo -->
-      <div class="flex-1 overflow-y-auto px-4 space-y-3" style="padding-top: calc(16px + env(safe-area-inset-top)); padding-bottom: 14px;">
-        <div id="universalSearchHistoryBar" class="hidden space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-extrabold text-slate-800 dark:text-slate-100">Recientes</span>
-            <button type="button" onclick="confirmClearSearchHistory()"
-              class="btn-glass-neutral px-2.5 py-1 text-[10.5px] font-bold flex items-center gap-1">
-              <i data-lucide="trash-2" class="w-3 h-3"></i> Borrar historial
-            </button>
-          </div>
-          <div id="universalSearchHistoryChips" class="wa-chip-row no-scrollbar"></div>
-        </div>
-        <div id="universalSearchResults" class="space-y-2 text-xs"></div>
-      </div>
-
-      <!-- Barra de búsqueda Liquid Glass fija justo arriba del teclado -->
-      <div class="lg-kb-bar-dock shrink-0 px-3.5 flex items-center gap-2">
-        <div class="lg-search-bar-pill flex-1 min-w-0">
-          <i data-lucide="search" class="w-4 h-4 text-slate-500 dark:text-slate-300 shrink-0"></i>
-          <input type="search" id="universalSearchInput" enterkeyhint="search" autocomplete="off"
-            oninput="renderUniversalSearchResults()"
-            onkeydown="if(event.key==='Enter'){ saveSearchHistoryTerm(this.value); this.blur(); }"
-            placeholder="Buscar cliente, DNI, monto, Yape..."
-            class="flex-1 min-w-0 text-sm outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500" />
-          <button type="button" id="univSearchClearBtn" onclick="clearUniversalSearchInput()" aria-label="Limpiar texto"
-            class="hidden w-6 h-6 rounded-full bg-slate-300/70 dark:bg-white/20 text-slate-700 dark:text-white flex items-center justify-center shrink-0">
-            <i data-lucide="x" class="w-3 h-3"></i>
-          </button>
-          <button type="button" id="voiceSearchBtn" onclick="toggleVoiceSearch()" aria-label="Búsqueda por voz" data-tip="Buscar por voz"
-            class="voice-mic-btn w-8 h-8 rounded-full text-slate-600 dark:text-slate-200 flex items-center justify-center shrink-0 transition">
-            <i data-lucide="mic" class="w-4 h-4"></i>
-          </button>
-        </div>
-        <button type="button" onclick="closeModal('modalUniversalSearch')" aria-label="Cerrar buscador"
-          class="gemini-circle-btn shrink-0" style="width:46px !important; height:46px !important;">
-          <i data-lucide="x" class="w-5 h-5"></i>
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <div id="modalClientNote" onclick="if(event.target===this) closeModal('modalClientNote')" class="hidden fixed inset-0 z-[112] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
-      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
-        <div>
-          <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100">Agregar Nota al Cliente</h3>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400" id="clientNoteSubtitle">Cliente</p>
-        </div>
-        <button type="button" onclick="closeModal('modalClientNote')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-      <form onsubmit="saveClientNote(event)" class="space-y-3">
-        <div>
-          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Nota / Observación *</label>
-          <textarea id="clientNoteInput" rows="3" required placeholder="Ej. Paga en las tardes, negocio abierto lunes a sábado..."
-            class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none focus:border-amber-500 dark:text-white"></textarea>
-        </div>
-        <button type="submit" id="saveClientNoteSubmitBtn" class="w-full bg-amber-500 hover:bg-amber-600 text-white font-bold py-2.5 rounded-xl text-xs shadow flex items-center justify-center gap-2">
-          Guardar Nota
-        </button>
-      </form>
-    </div>
-  </div>
-
-  <div id="modalCropPhoto" onclick="if(event.target===this) closeModal('modalCropPhoto')" class="hidden fixed inset-0 z-[116] bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
-      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
-        <div>
-          <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100">Recortar Foto</h3>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400">Ajusta el zoom y encuadre dentro del marco</p>
-        </div>
-        <button type="button" onclick="closeModal('modalCropPhoto')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-
-      <div class="relative w-full h-60 rounded-2xl overflow-hidden bg-slate-950 border border-slate-700 flex items-center justify-center">
-        <canvas id="cropCanvas" width="280" height="220" class="max-w-full max-h-full"></canvas>
-      </div>
-
-      <div class="space-y-2 text-xs">
-        <div>
-          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex justify-between">
-            <span>Zoom</span><span id="cropZoomVal">1.0x</span>
-          </label>
-          <input type="range" id="cropZoomRange" min="1" max="3" step="0.05" value="1" oninput="renderCropPreview()" class="w-full accent-emerald-600" />
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="text-[10px] font-bold text-slate-500">Mover Horizontal</label>
-            <input type="range" id="cropPanX" min="-100" max="100" step="2" value="0" oninput="renderCropPreview()" class="w-full accent-indigo-600" />
-          </div>
-          <div>
-            <label class="text-[10px] font-bold text-slate-500">Mover Vertical</label>
-            <input type="range" id="cropPanY" min="-100" max="100" step="2" value="0" oninput="renderCropPreview()" class="w-full accent-indigo-600" />
-          </div>
-        </div>
-      </div>
-
-      <div class="flex gap-2 pt-1">
-        <button type="button" onclick="applyPhotoCrop()" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs shadow">
-          Guardar Recorte ✓
-        </button>
-        <button type="button" onclick="closeModal('modalCropPhoto')" class="px-4 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl">
-          Cancelar
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <div id="modalCalendarDayDetail" onclick="if(event.target===this) closeModal('modalCalendarDayDetail')" class="hidden fixed inset-0 z-[108] bg-slate-900/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[84vh] flex flex-col p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
-      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-2.5 shrink-0 gap-2">
-        <div class="min-w-0">
-          <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100 truncate" id="calDetailDateTitle">Día</h3>
-          <p class="text-[11px] font-bold text-indigo-600 dark:text-indigo-400" id="calDetailSummary">0 cuotas</p>
-        </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <button type="button" onclick="openCalendarDayHistoryModal()"
-            class="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1">
-            <i data-lucide="history" class="w-3.5 h-3.5"></i> Historial
-          </button>
-          <button type="button" onclick="closeModal('modalCalendarDayDetail')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
-        </div>
-      </div>
-      <div id="calDetailStatusBanner" class="mb-2.5 shrink-0"></div>
-      <div id="calDetailItems" class="space-y-2 overflow-y-auto flex-1 text-xs"></div>
-    </div>
-  </div>
-
-  <div id="modalCalendarDayHistory" onclick="if(event.target===this) closeModal('modalCalendarDayHistory')" class="hidden fixed inset-0 z-[112] bg-slate-900/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl max-h-[82vh] flex flex-col p-5 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
-      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-3 shrink-0">
-        <div>
-          <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100">Historial de Pagos Anteriores</h3>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400">Cobros registrados y antecedentes de atraso</p>
-        </div>
-        <button type="button" onclick="closeModal('modalCalendarDayHistory')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-      <div id="calDayHistoryBody" class="space-y-2 overflow-y-auto flex-1 text-xs"></div>
-    </div>
-  </div>
-
-  <div id="modalConfirmAction" onclick="if(event.target===this) closeModal('modalConfirmAction')" class="hidden fixed inset-0 z-[125] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-xs rounded-3xl p-5 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800 text-center">
-      <div class="w-11 h-11 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
-        <i data-lucide="alert-circle" class="w-6 h-6"></i>
-      </div>
-      <p id="confirmActionMessage" class="text-xs font-semibold text-slate-700 dark:text-slate-200 leading-relaxed">¿Confirmar acción?</p>
-      <div class="flex gap-2">
-        <button type="button" onclick="closeModal('modalConfirmAction')" class="flex-1 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl">
-          Cancelar
-        </button>
-        <button type="button" id="confirmActionYesBtn" class="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5">
-          Sí, confirmar
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL FICHA DE CLIENTE (DIVIDIDO EN NOMBRES Y APELLIDOS) -->
-  <div id="modalClientForm" onclick="if(event.target===this) requestCloseClientForm()" class="hidden fixed inset-0 z-[106] bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-lg rounded-3xl flex flex-col overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800">
-      <div class="shrink-0 px-5 pt-4 pb-3 flex items-center justify-between border-b border-slate-200/60 dark:border-white/10">
-        <h3 class="font-bold text-base text-slate-800 dark:text-slate-100" id="clientFormTitle">Registrar Nuevo Cliente</h3>
-        <button type="button" onclick="requestCloseClientForm()" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-
-      <div class="flex-1 overflow-y-auto px-5 py-4">
-      <form id="clientEditFormEl" onsubmit="saveClientForm(event)" oninput="markClientFormDirty()" class="space-y-3">
-        <input type="hidden" id="editingClientId" value="" />
-        <div class="grid grid-cols-2 gap-2.5">
-          <div>
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">DNI (8 dígitos) *</label>
-            <input type="text" id="cliDni" required maxlength="12" placeholder="45891234" oninput="scheduleClientDuplicateCheck()"
-              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:border-emerald-500 dark:text-white" />
-          </div>
-          <div>
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Celular / WhatsApp *</label>
-            <input type="tel" id="cliPhone" required placeholder="987654321" oninput="scheduleClientDuplicateCheck()"
-              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:border-emerald-500 dark:text-white" />
-          </div>
-        </div>
-        <div id="cliDupCheckBanner" class="hidden rounded-2xl px-3 py-2 text-[11px] font-bold leading-snug border"></div>
-
-        <div class="grid grid-cols-2 gap-2.5">
-          <div>
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Nombres *</label>
-            <input type="text" id="cliFirstName" required placeholder="Ej. María Elena"
-              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:border-emerald-500 dark:text-white" />
-          </div>
-          <div>
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Apellidos *</label>
-            <input type="text" id="cliLastName" required placeholder="Ej. Quispe Ramos"
-              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:border-emerald-500 dark:text-white" />
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <div class="sm:col-span-2">
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Dirección o Referencia de Negocio *</label>
-            <input type="text" id="cliAddress" required placeholder="Av. Giráldez 450 - Puesto 12"
-              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:border-emerald-500 dark:text-white" />
-          </div>
-          <div>
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Ubicación GPS</label>
-            <button type="button" onclick="captureClientGPS(this)"
-              class="w-full mt-1 px-3 py-2 bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-xs rounded-xl border border-indigo-200 dark:border-indigo-800 flex items-center justify-center gap-1">
-              <i data-lucide="crosshair" class="w-3.5 h-3.5"></i> <span id="gpsCaptureLabel">Capturar GPS</span>
-            </button>
-          </div>
-        </div>
-        <input type="hidden" id="cliLat" value="-12.0651" />
-        <input type="hidden" id="cliLng" value="-75.2049" />
-
-        <div class="pt-1 rounded-2xl border border-slate-200/80 dark:border-white/10 p-3 bg-slate-50/70 dark:bg-white/[0.04]">
-          <button type="button" onclick="const b=document.getElementById('cliPhotosCollapse'); const c=document.getElementById('cliPhotosChev'); const hid=b.classList.toggle('hidden'); if(c) c.style.transform=hid?'rotate(0deg)':'rotate(180deg)';" class="w-full flex items-center justify-between text-left">
-            <span class="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-              <i data-lucide="camera" class="w-3.5 h-3.5 text-emerald-500"></i> Expediente Visual (6 Fotos + Video — opcional)
-            </span>
-            <i id="cliPhotosChev" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
-          </button>
-          <div id="cliPhotosCollapse" class="hidden mt-3 pt-2.5 border-t border-slate-200/60 dark:border-white/10">
-          <div class="grid grid-cols-2 gap-2.5">
-            <label class="border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
-              <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200 block">1. Foto del Cliente</span>
-              <span id="status-photoProfile" class="text-[10px] text-slate-400">Subir / Cámara</span>
-              <input type="file" accept="image/*" class="hidden" onchange="handlePhotoUpload(this, 'photoProfile')" />
-            </label>
-            <label class="border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
-              <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200 block">2. DNI Cara Principal</span>
-              <span id="status-photoDniFront" class="text-[10px] text-slate-400">Subir / Cámara</span>
-              <input type="file" accept="image/*" class="hidden" onchange="handlePhotoUpload(this, 'photoDniFront')" />
-            </label>
-            <label class="border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
-              <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200 block">3. DNI Reverso</span>
-              <span id="status-photoDniBack" class="text-[10px] text-slate-400">Subir / Cámara</span>
-              <input type="file" accept="image/*" class="hidden" onchange="handlePhotoUpload(this, 'photoDniBack')" />
-            </label>
-            <label class="border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
-              <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200 block">4. Recibo de Luz</span>
-              <span id="status-photoUtility" class="text-[10px] text-slate-400">Subir / Cámara</span>
-              <input type="file" accept="image/*" class="hidden" onchange="handlePhotoUpload(this, 'photoUtility')" />
-            </label>
-            <label class="border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
-              <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200 block">5. Negocio / Casa (Fuera)</span>
-              <span id="status-photoExterior" class="text-[10px] text-slate-400">Subir / Cámara</span>
-              <input type="file" accept="image/*" class="hidden" onchange="handlePhotoUpload(this, 'photoExterior')" />
-            </label>
-            <label class="border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
-              <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200 block">6. Negocio / Casa (Interior)</span>
-              <span id="status-photoInterior" class="text-[10px] text-slate-400">Subir / Cámara</span>
-              <input type="file" accept="image/*" class="hidden" onchange="handlePhotoUpload(this, 'photoInterior')" />
-            </label>
-          </div>
-
-          <div class="mt-3">
-            <label class="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">Video de Confirmación (Solo se guarda en este celular)</label>
-            <label class="border border-dashed border-indigo-300 dark:border-indigo-700 rounded-xl p-2.5 text-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 block">
-              <span class="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 block">🎬 Video de Confirmación</span>
-              <span id="status-confirmationVideo" class="text-[10px] text-slate-400">Seleccionar video o grabar</span>
-              <input type="file" accept="video/*" class="hidden" onchange="handleVideoUpload(this, 'status-confirmationVideo')" />
-            </label>
-          </div>
-          </div>
-        </div>
-
-        <button type="submit" id="clientFormSubmitBtn" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm shadow mt-2 flex items-center justify-center gap-2">
-          Guardar Cliente
-        </button>
-      </form>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL EMULAR CRÉDITO (CABECERA FIJA + BUSCADOR DE CLIENTES EN AMBOS MODOS) -->
-  <div id="modalEmulateLoan" onclick="if(event.target===this) closeModal('modalEmulateLoan')" class="hidden fixed inset-0 z-[108] bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-3xl flex flex-col overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800">
-      <!-- Cabecera estática (no se oculta al abrir teclado o hacer scroll) -->
-      <div class="shrink-0 px-5 pt-4 pb-3 border-b border-slate-200/60 dark:border-white/10 space-y-3">
-        <div class="flex items-center justify-between">
-          <div>
-            <h3 class="font-bold text-base text-slate-800 dark:text-slate-100 flex items-center gap-2">
-              <i data-lucide="calculator" class="w-4 h-4 text-sky-500"></i> Emular Crédito
-            </h3>
-            <p class="text-[11px] text-slate-500 dark:text-slate-400">Simula cuotas sin afectar tu cartera</p>
-          </div>
-          <button type="button" onclick="closeModal('modalEmulateLoan')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
-        </div>
-
-        <div class="emu-seg-wrap">
-          <div id="emuSegLens"></div>
-          <button type="button" onclick="setEmulateMode('nuevo')" id="emuTabBtn-nuevo" class="emu-seg-btn active">Nuevo Crédito</button>
-          <button type="button" onclick="setEmulateMode('refinanciar')" id="emuTabBtn-refinanciar" class="emu-seg-btn">Refinanciar</button>
-        </div>
-      </div>
-
-      <!-- Cuerpo desplazable -->
-      <div class="flex-1 overflow-y-auto px-5 py-3.5 space-y-3">
-        <!-- MODO 1: NUEVO CRÉDITO -->
-        <div id="emuPanel-nuevo" class="space-y-3 animate-fade-in">
-          <div class="grid grid-cols-2 gap-2.5">
-            <div>
-              <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Capital (S/)</label>
-              <input type="number" id="emuPrincipal" min="50" step="10" value="500" oninput="updateEmulateNewPreview()"
-                class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
-            </div>
-            <div>
-              <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Interés (%)</label>
-              <input type="number" id="emuInterest" min="0" max="100" value="20" oninput="updateEmulateNewPreview()"
-                class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
-            </div>
-          </div>
-
-          <div>
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Fecha de Inicio</label>
-            <input type="date" id="emuStartDate" onchange="updateEmulateNewPreview()"
-              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none dark:text-white" />
-          </div>
-
-          <div class="bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/70 rounded-2xl p-3.5 space-y-1.5">
-            <div class="flex justify-between text-xs">
-              <span class="text-emerald-800 dark:text-emerald-300">Total a Pagar (24 cuotas):</span>
-              <span class="font-black text-emerald-950 dark:text-emerald-100" id="emuNewTotal">S/ 600.00</span>
-            </div>
-            <div class="flex justify-between text-xs">
-              <span class="text-emerald-800 dark:text-emerald-300">Cuota Diaria (Lun–Sáb):</span>
-              <span class="font-black text-emerald-700 dark:text-emerald-400 text-sm" id="emuNewDaily">S/ 25.00</span>
-            </div>
-            <div class="flex justify-between text-[11px] pt-1 border-t border-emerald-200/70 dark:border-emerald-800/70">
-              <span class="text-emerald-700 dark:text-emerald-400">Finalización (sin domingos):</span>
-              <span class="font-bold text-emerald-900 dark:text-emerald-200" id="emuNewEndDate">—</span>
-            </div>
-          </div>
-
-          <!-- Bloque desplegable: Buscar cliente registrado O registrar prospecto nuevo -->
-          <div class="rounded-2xl border border-slate-200/80 dark:border-white/10 p-3 bg-slate-50/70 dark:bg-white/[0.04]">
-            <button type="button" onclick="toggleEmulateProspectFields()" class="w-full flex items-center justify-between text-left">
-              <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                <i data-lucide="user-search" class="w-3.5 h-3.5 text-indigo-500"></i> Cliente registrado o nuevo prospecto (opcional)
-              </span>
-              <i id="emuProspectChev" data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 transition-transform duration-300"></i>
-            </button>
-            <div id="emuProspectAcc" class="lg-accordion">
-              <div class="lg-accordion-inner">
-                <div class="pt-2.5 space-y-2.5">
-                  <!-- Buscador de clientes registrados -->
-                  <div class="space-y-1.5">
-                    <div class="relative">
-                      <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5"></i>
-                      <input type="text" id="emuExistingClientSearch" oninput="renderEmulateExistingClientResults()"
-                        placeholder="Buscar cliente registrado por nombre o DNI..."
-                        class="w-full pl-8 pr-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full text-xs outline-none focus:border-emerald-500 dark:text-white" />
-                    </div>
-                    <div id="emuSelectedExistingChip" class="hidden flex items-center justify-between gap-2 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-bold text-emerald-800 dark:text-emerald-200">
-                      <span id="emuSelectedExistingName" class="truncate">Cliente seleccionado</span>
-                      <button type="button" onclick="clearEmulateSelectedExistingClient()" class="text-rose-500 font-black px-1">✕</button>
-                    </div>
-                    <div id="emuExistingClientDropdown" class="hidden emu-search-dropdown p-1.5 space-y-1"></div>
-                  </div>
-
-                  <!-- Campos para prospecto nuevo (se ocultan si se eligió un cliente registrado) -->
-                  <div id="emuNewProspectFieldsWrap" class="space-y-2 pt-1 border-t border-slate-200/60 dark:border-white/10">
-                    <p class="text-[10px] font-semibold text-slate-400">O ingresa datos de un cliente nuevo:</p>
-                    <div class="grid grid-cols-2 gap-2">
-                      <input type="text" id="emuProsFirstName" oninput="updateEmulateNewPreview()" placeholder="Nombres"
-                        class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none dark:text-white" />
-                      <input type="text" id="emuProsLastName" oninput="updateEmulateNewPreview()" placeholder="Apellidos"
-                        class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none dark:text-white" />
-                    </div>
-                    <div class="grid grid-cols-2 gap-2">
-                      <input type="tel" id="emuProsPhone" oninput="updateEmulateNewPreview()" placeholder="Celular / WhatsApp"
-                        class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none dark:text-white" />
-                      <input type="text" id="emuProsDni" maxlength="12" placeholder="DNI (opcional)"
-                        class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none dark:text-white" />
-                    </div>
-                    <input type="text" id="emuProsAddress" placeholder="Dirección o negocio (opcional)"
-                      class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none dark:text-white" />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-2 gap-2 pt-1">
-            <button type="button" onclick="sendEmulateNewWhatsApp()"
-              class="btn-glass-neutral py-2.5 px-3 text-xs font-bold flex items-center justify-center gap-1.5">
-              <i data-lucide="send" class="w-3.5 h-3.5 text-emerald-500"></i> Enviar WA
-            </button>
-            <button type="button" id="emuNewActionBtn" onclick="applyEmulateNewAction(this)"
-              class="bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 px-3 text-xs font-bold rounded-full shadow-sm flex items-center justify-center gap-1.5">
-              <i data-lucide="check" class="w-3.5 h-3.5"></i> <span id="emuNewActionLabel">Usar en Préstamo</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- MODO 2: REFINANCIAR CLIENTE ACTUAL (CON BUSCADOR VISUAL) -->
-        <div id="emuPanel-refinanciar" class="hidden space-y-3 animate-fade-in">
-          <div class="space-y-1.5">
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Buscar Cliente con Préstamo Activo</label>
-            <div class="relative">
-              <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5"></i>
-              <input type="text" id="emuRefSearchInput" oninput="renderEmulateRefLoanList()" onfocus="renderEmulateRefLoanList(true)"
-                placeholder="Escribe nombre, apellido o DNI..."
-                class="w-full pl-8 pr-8 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full text-xs outline-none focus:border-emerald-500 dark:text-white" />
-              <button type="button" id="emuRefClearSearchBtn" onclick="clearEmulateRefSearch()" class="hidden absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs font-bold">✕</button>
-            </div>
-            <input type="hidden" id="emuRefLoanSelect" value="" />
-            <div id="emuRefSelectedPill" class="hidden flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-indigo-500/12 border border-indigo-500/25 text-xs">
-              <div class="min-w-0">
-                <p id="emuRefSelectedName" class="font-extrabold text-slate-800 dark:text-white truncate">—</p>
-                <p id="emuRefSelectedMeta" class="text-[10px] text-slate-500 dark:text-slate-300 truncate">—</p>
-              </div>
-              <span class="text-[10px] font-bold text-indigo-600 dark:text-indigo-300 shrink-0">Elegido ✓</span>
-            </div>
-            <div id="emuRefLoanDropdown" class="emu-search-dropdown p-1.5 space-y-1"></div>
-          </div>
-
-          <div class="grid grid-cols-2 gap-2.5">
-            <div>
-              <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Capital Extra (S/)</label>
-              <input type="number" id="emuRefExtra" min="0" step="10" value="0" oninput="updateEmulateRefPreview()"
-                class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
-            </div>
-            <div>
-              <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Nuevo Interés (%)</label>
-              <input type="number" id="emuRefInterest" min="0" max="100" value="20" oninput="updateEmulateRefPreview()"
-                class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
-            </div>
-          </div>
-
-          <div class="bg-slate-900 dark:bg-slate-950 text-white p-3.5 rounded-2xl space-y-1 text-xs border border-slate-800">
-            <div class="flex justify-between">
-              <span class="text-slate-400">Saldo pendiente actual:</span>
-              <span class="font-bold text-rose-400" id="emuRefPending">S/ 0.00</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-slate-400">Nuevo Capital Base:</span>
-              <span class="font-bold" id="emuRefBase">S/ 0.00</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-slate-400">Nuevo Total (24d):</span>
-              <span class="font-black text-emerald-400" id="emuRefTotal">S/ 0.00</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-slate-400">Nueva Cuota Diaria:</span>
-              <span class="font-black text-amber-300 text-sm" id="emuRefDaily">S/ 0.00</span>
-            </div>
-            <div class="flex justify-between text-[11px] pt-1 border-t border-slate-800">
-              <span class="text-slate-400">Nueva Finalización (sin dom.):</span>
-              <span class="font-bold text-white" id="emuRefEndDate">—</span>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-2 gap-2 pt-1">
-            <button type="button" onclick="sendEmulateRefWhatsApp()"
-              class="btn-glass-neutral py-2.5 px-3 text-xs font-bold flex items-center justify-center gap-1.5">
-              <i data-lucide="send" class="w-3.5 h-3.5 text-emerald-500"></i> Enviar WA
-            </button>
-            <button type="button" onclick="applyEmulateRefAction()"
-              class="bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 px-3 text-xs font-bold rounded-full shadow-sm flex items-center justify-center gap-1.5">
-              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Aplicar Refinanc.
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div id="modalNewLoan" onclick="if(event.target===this) closeModal('modalNewLoan')" class="hidden fixed inset-0 z-[108] bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-3xl flex flex-col overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800">
-      <div class="shrink-0 px-5 pt-4 pb-3 flex items-center justify-between border-b border-slate-200/60 dark:border-white/10">
-        <h3 class="font-bold text-base text-slate-800 dark:text-slate-100">Otorgar Préstamo (24 Días)</h3>
-        <button type="button" onclick="closeModal('modalNewLoan')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-
-      <div class="flex-1 overflow-y-auto px-5 py-4">
-      <form onsubmit="saveNewLoan(event)" class="space-y-3">
-        <div>
-          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Seleccionar Cliente *</label>
-          <select id="loanClientSelect" required class="w-full mt-1 px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none dark:text-white"></select>
-        </div>
-
-        <div class="grid grid-cols-2 gap-2.5">
-          <div>
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Capital Prestado (S/) *</label>
-            <input type="number" id="loanPrincipal" required min="50" step="10" value="500" oninput="updateLoanPreview()"
-              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
-          </div>
-          <div>
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Interés (%) *</label>
-            <input type="number" id="loanInterest" required min="0" max="100" value="20" oninput="updateLoanPreview()"
-              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
-          </div>
-        </div>
-
-        <div>
-          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Fecha de Inicio (Desembolso)</label>
-          <input type="date" id="loanStartDate" required onchange="updateLoanPreview()"
-            class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none dark:text-white" />
-        </div>
-
-        <div class="bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded-2xl p-3.5 space-y-1.5">
-          <div class="flex justify-between text-xs">
-            <span class="text-emerald-800 dark:text-emerald-300">Total a Pagar (24 cuotas):</span>
-            <span class="font-black text-emerald-950 dark:text-emerald-100" id="prevTotalPay">S/ 600.00</span>
-          </div>
-          <div class="flex justify-between text-xs">
-            <span class="text-emerald-800 dark:text-emerald-300">Cuota Diaria (Lun–Sáb):</span>
-            <span class="font-black text-emerald-700 dark:text-emerald-400 text-sm" id="prevDailyQuota">S/ 25.00</span>
-          </div>
-          <div class="flex justify-between text-[11px] pt-1 border-t border-emerald-200/70 dark:border-emerald-800/70">
-            <span class="text-emerald-700 dark:text-emerald-400">Fecha Finalización (sin domingos):</span>
-            <span class="font-bold text-emerald-900 dark:text-emerald-200" id="prevEndDate">—</span>
-          </div>
-        </div>
-
-        <div>
-          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">Video de Confirmación (Opcional — solo en este celular)</label>
-          <label class="border border-dashed border-indigo-300 dark:border-indigo-700 rounded-xl p-2 text-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 block">
-            <span class="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 block">🎬 Grabar o adjuntar video</span>
-            <span id="status-loanConfirmationVideo" class="text-[10px] text-slate-400">No se sube a la nube</span>
-            <input type="file" accept="video/*" class="hidden" onchange="handleVideoUpload(this, 'status-loanConfirmationVideo')" />
-          </label>
-        </div>
-
-        <button type="submit" id="saveNewLoanSubmitBtn" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm shadow flex items-center justify-center gap-2">
-          Activar Préstamo de 24 Días
-        </button>
-      </form>
-      </div>
-    </div>
-  </div>
-
-  <div id="modalLoanCreated" onclick="if(event.target===this) closeModal('modalLoanCreated')" class="hidden fixed inset-0 z-[110] bg-slate-900/70 flex items-center justify-center p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800 text-center">
-      <div class="w-12 h-12 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
-        <i data-lucide="badge-check" class="w-6 h-6"></i>
-      </div>
-      <div>
-        <h3 class="font-bold text-base text-slate-800 dark:text-slate-100">¡Préstamo Registrado!</h3>
-        <p class="text-xs text-slate-500 dark:text-slate-400">Envía el registro completo por WhatsApp</p>
-      </div>
-      <pre id="loanCreatedSummaryBox" class="text-left text-[11px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 rounded-xl whitespace-pre-wrap font-mono text-slate-700 dark:text-slate-200"></pre>
-      <div class="flex flex-col gap-2">
-        <div class="flex gap-2">
-          <a id="loanCreatedWhatsappBtn" href="#" target="_blank"
-            class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-3 rounded-xl flex items-center justify-center gap-1.5">
-            <i data-lucide="send" class="w-3.5 h-3.5"></i> Enviar Texto WA
-          </a>
-          <button type="button" onclick="closeModal('modalLoanCreated')" class="px-4 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl">
-            Cerrar
-          </button>
-        </div>
-        <button type="button" id="loanCreatedShareVideoBtn" onclick="shareLastCreatedLoanVideoWhatsApp()"
-          class="hidden w-full btn-glass-neutral font-bold text-xs py-2.5 rounded-xl flex items-center justify-center gap-1.5">
-          <i data-lucide="video" class="w-3.5 h-3.5 text-indigo-500"></i> Compartir Video por WhatsApp
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <div id="modalConfirmPayment" onclick="if(event.target===this) closeModal('modalConfirmPayment')" class="hidden fixed inset-0 z-[108] bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
-      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-        <div>
-          <h3 class="font-bold text-base text-slate-800 dark:text-slate-100">Confirmar Gestión de Cobro</h3>
-          <p class="text-xs text-slate-500 dark:text-slate-400" id="payModalClientName">Cliente</p>
-        </div>
-        <button type="button" onclick="closeModal('modalConfirmPayment')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-
-      <div class="bg-slate-50 dark:bg-slate-800/90 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2.5">
-        <div class="grid grid-cols-3 gap-2 text-center divide-x divide-slate-200/70 dark:divide-white/10">
-          <div class="px-1">
-            <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Cuota N°</p>
-            <p class="text-sm font-black text-indigo-600 dark:text-indigo-400 mt-0.5" id="payModalQuotaNumber">1 / 24</p>
-          </div>
-          <div class="px-1">
-            <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Cuota Diaria</p>
-            <p class="text-sm font-black text-slate-800 dark:text-white mt-0.5" id="payModalQuotaInfo">S/ 25.00</p>
-          </div>
-          <div class="px-1">
-            <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Saldo Restante</p>
-            <p class="text-sm font-black text-rose-600 dark:text-rose-400 mt-0.5" id="payModalRemaining">S/ 0.00</p>
-          </div>
-        </div>
-        <div class="space-y-1">
-          <div class="w-full h-1.5 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
-            <div id="payModalProgressBar" class="h-full rounded-full bg-emerald-500 transition-all duration-300" style="width: 0%;"></div>
-          </div>
-          <div class="flex justify-between text-[10px] text-slate-500 dark:text-slate-400">
-            <span id="payModalPaidSummary">Pagadas: 0 de 24 cuotas</span>
-            <span id="payModalMoraBadge" class="font-bold text-emerald-600 dark:text-emerald-400">Al día</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="space-y-3">
-        <div>
-          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Monto a Cobrar Hoy (S/) — Admite abono parcial o adelanto</label>
-          <input type="number" id="payAmountInput" step="0.50" min="1"
-            class="w-full mt-1 px-3.5 py-2.5 bg-white dark:bg-slate-800 border-2 border-emerald-500 rounded-2xl text-xl font-black text-emerald-700 dark:text-emerald-400 outline-none text-center" />
-          <div id="quickPayAmountChips" class="grid grid-cols-3 gap-2 mt-2">
-            <button type="button" id="chipPayExact" onclick="setQuickPayAmount('exact')" class="py-2 px-2 rounded-full text-xs font-extrabold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35">1 Cuota</button>
-            <button type="button" id="chipPayDouble" onclick="setQuickPayAmount('double')" class="py-2 px-2 rounded-full text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700">2 Cuotas</button>
-            <button type="button" id="chipPayFull" onclick="setQuickPayAmount('full')" class="py-2 px-2 rounded-full text-xs font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30">Liquidar</button>
-          </div>
-        </div>
-
-        <div>
-          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Medio de Pago</label>
-          <div class="grid grid-cols-3 gap-2 mt-1">
-            <label class="cursor-pointer">
-              <input type="radio" name="payMethod" value="Efectivo" checked class="peer hidden" />
-              <div class="text-center py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold dark:text-slate-300 peer-checked:bg-emerald-600 peer-checked:text-white peer-checked:border-emerald-600">Efectivo</div>
-            </label>
-            <label class="cursor-pointer">
-              <input type="radio" name="payMethod" value="Yape" class="peer hidden" />
-              <div class="text-center py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold dark:text-slate-300 peer-checked:bg-purple-600 peer-checked:text-white peer-checked:border-purple-600">Yape</div>
-            </label>
-            <label class="cursor-pointer">
-              <input type="radio" name="payMethod" value="Plin" class="peer hidden" />
-              <div class="text-center py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold dark:text-slate-300 peer-checked:bg-sky-600 peer-checked:text-white peer-checked:border-sky-600">Plin</div>
-            </label>
-          </div>
-        </div>
-
-        <div>
-          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Nota / Observación del Cobro (Opcional)</label>
-          <input type="text" id="payNoteInput" placeholder="Ej. Pagó en tienda, mañana completa..."
-            class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none focus:border-emerald-500 dark:text-white" />
-        </div>
-
-        <button type="button" id="confirmPaymentSubmitBtn" onclick="confirmPaymentAction(this)"
-          class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm shadow flex items-center justify-center gap-2">
-          <i data-lucide="check-circle" class="w-4 h-4"></i> Confirmar y Registrar Pago
-        </button>
-
-        <div class="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">Motivo si no paga hoy:</span>
-            <input type="date" id="visitPromiseDateInput" aria-label="Fecha de promesa de pago"
-              class="px-2 py-0.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 outline-none" />
-          </div>
-          <div class="flex flex-wrap gap-1.5" id="visitReasonChipsRow">
-            <button type="button" onclick="selectVisitReasonChip(this, 'No estaba')" class="visit-reason-chip px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-transparent">No estaba</button>
-            <button type="button" onclick="selectVisitReasonChip(this, 'Cerrado')" class="visit-reason-chip px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-transparent">Cerrado</button>
-            <button type="button" onclick="selectVisitReasonChip(this, 'Promesa de pago')" class="visit-reason-chip px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35">Promesa de pago</button>
-            <button type="button" onclick="selectVisitReasonChip(this, 'Sin efectivo')" class="visit-reason-chip px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-transparent">Sin efectivo</button>
-          </div>
-          <input type="hidden" id="selectedVisitReasonInput" value="Promesa de pago" />
-          <button type="button" id="noPayVisitSubmitBtn" onclick="registerNoPayVisit(this)"
-            class="w-full bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5">
-            <i data-lucide="calendar-x" class="w-3.5 h-3.5"></i> Registrar Visita sin Pago
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div id="modalClientDetail" onclick="if(event.target===this) closeModal('modalClientDetail')" class="hidden fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-lg rounded-3xl max-h-[88vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800">
-      <!-- Cabecera fija del cliente (nunca desaparece al hacer scroll) -->
-      <div class="shrink-0 px-5 pt-5 pb-3 border-b border-slate-200/60 dark:border-white/10">
-        <div class="flex items-start justify-between gap-2.5">
-          <div class="flex items-start gap-3 min-w-0 flex-1">
-            <img id="detAvatar" src="" alt="Cliente" onclick="openSelectedClientAvatarLightbox()" title="Toca para ampliar foto" class="w-12 h-12 rounded-2xl object-cover bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 shrink-0 mt-0.5 cursor-pointer active:scale-95 transition" />
-            <div class="min-w-0 flex-1 space-y-1">
-              <h3 class="font-bold text-base leading-snug text-slate-800 dark:text-slate-100 break-words" id="detName">Nombre</h3>
-              <div class="text-xs text-slate-600 dark:text-slate-300 space-y-0.5 leading-relaxed" id="detMeta">DNI • Dirección</div>
-            </div>
-          </div>
-          <button type="button" onclick="closeModal('modalClientDetail')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
-        </div>
-      </div>
-
-      <!-- Cuerpo desplazable -->
-      <div class="flex-1 overflow-y-auto px-5 py-3.5 space-y-3.5">
-        <button type="button" id="detPrimaryCtaBtn" onclick="handleClientDetailPrimaryCta()"
-          class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 px-4 rounded-full text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm transition">
-          <i data-lucide="coins" class="w-4 h-4"></i>
-          <span id="detPrimaryCtaLabel">Cobrar Cuota</span>
-        </button>
-
-        <div class="grid grid-cols-5 gap-1.5">
-          <a id="detCallBtn" href="#" class="ios-contact-action" data-tip="Llamada telefónica directa">
-            <i data-lucide="phone" class="w-[17px] h-[17px] text-emerald-600 dark:text-emerald-400"></i>
-            <span class="text-[9.5px] font-semibold leading-none">Llamar</span>
-          </a>
-          <a id="detWhatsappBtn" href="#" target="_blank" class="ios-contact-action" data-tip="Enviar mensaje por WhatsApp">
-            <i data-lucide="message-circle" class="w-[17px] h-[17px] text-emerald-500"></i>
-            <span class="text-[9.5px] font-semibold leading-none">WhatsApp</span>
-          </a>
-          <button type="button" id="detMapsBtn" onclick="navigateToSelectedClientInApp()" class="ios-contact-action" data-tip="Ir a este cliente en Ruta GPS">
-            <i data-lucide="navigation" class="w-[17px] h-[17px] text-sky-500"></i>
-            <span class="text-[9.5px] font-semibold leading-none">Ruta</span>
-          </button>
-          <button type="button" onclick="openClientNoteModal()" class="ios-contact-action" data-tip="Agregar nota">
-            <i data-lucide="notebook-pen" class="w-[17px] h-[17px] text-amber-500"></i>
-            <span class="text-[9.5px] font-semibold leading-none">Nota</span>
-          </button>
-          <button type="button" onclick="openEditSelectedClient()" class="ios-contact-action" data-tip="Editar datos">
-            <i data-lucide="user-pen" class="w-[17px] h-[17px] text-slate-600 dark:text-slate-300"></i>
-            <span class="text-[9.5px] font-semibold leading-none">Editar</span>
-          </button>
-        </div>
-
-        <div id="detSegWrap" class="det-seg-wrap">
-          <div id="detSegLens"></div>
-          <button type="button" onclick="setClientDetailTab('prestamos')" id="detTabBtn-prestamos" class="det-seg-btn active">
-            <span>Préstamos</span>
-            <span id="detTabCount-prestamos" class="text-[10px] opacity-80">0</span>
-          </button>
-          <button type="button" onclick="setClientDetailTab('expediente')" id="detTabBtn-expediente" class="det-seg-btn">
-            <span>Expediente</span>
-            <span id="detTabCount-expediente" class="text-[10px] opacity-80">0/6</span>
-          </button>
-          <button type="button" onclick="setClientDetailTab('historial')" id="detTabBtn-historial" class="det-seg-btn">
-            <span>Historial</span>
-            <span id="detTabCount-historial" class="text-[10px] opacity-80">0</span>
-          </button>
-        </div>
-
-        <div id="detTabStage" class="det-tab-stage">
-          <div id="detPanel-prestamos" class="det-tab-panel space-y-2.5">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-bold text-slate-700 dark:text-slate-200" id="detLoansCountBadge">Préstamos activos</span>
-              <button type="button" onclick="openNewLoanForSelectedClient()"
-                class="btn-glass-neutral px-3 py-1.5 text-[11px] font-bold flex items-center gap-1 transition">
-                <i data-lucide="plus" class="w-3.5 h-3.5 text-emerald-500"></i> Nuevo préstamo
-              </button>
-            </div>
-            <div id="detLoansContainer" class="space-y-2.5"></div>
-          </div>
-
-          <div id="detPanel-expediente" class="det-tab-panel hidden space-y-2.5">
-            <p class="text-[11px] text-slate-600 dark:text-slate-300">Toca cualquier foto para ampliar.</p>
-            <div id="detPhotosGrid" class="grid grid-cols-3 gap-2"></div>
-            <div id="detVideoBox" class="hidden"></div>
-          </div>
-
-          <div id="detPanel-historial" class="det-tab-panel hidden space-y-2">
-            <div id="detPaymentsHistory" class="space-y-1.5 max-h-72 overflow-y-auto"></div>
-          </div>
-        </div>
-
-        <div class="pt-2 border-t border-slate-200/60 dark:border-white/10 flex justify-end">
-          <button type="button" onclick="confirmDeleteSelectedClient()" class="text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1">
-            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Eliminar cliente
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL ELECCIÓN DE RUTA ACTIVA (RUTA NUEVA VS PRIORIDAD #1) -->
-  <div id="modalRouteChoice" onclick="if(event.target===this) closeModal('modalRouteChoice')" class="hidden fixed inset-0 z-[108] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-xs rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800 text-center">
-      <div class="w-11 h-11 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center mx-auto">
-        <i data-lucide="navigation" class="w-5 h-5"></i>
-      </div>
-      <div>
-        <h3 class="font-bold text-sm text-slate-900 dark:text-white">Ya tienes una ruta activa</h3>
-        <p id="routeChoiceSubtitle" class="text-[11px] text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">¿Cómo deseas ir hacia este cliente?</p>
-      </div>
-      <div class="space-y-2 pt-1">
-        <button type="button" onclick="executeRouteChoice('new')"
-          class="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-full flex items-center justify-center gap-1.5 shadow-sm">
-          <i data-lucide="route" class="w-3.5 h-3.5"></i> Crear ruta nueva (solo a este cliente)
-        </button>
-        <button type="button" onclick="executeRouteChoice('prioritize')"
-          class="w-full btn-glass-neutral py-2.5 px-3 font-bold text-xs rounded-full flex items-center justify-center gap-1.5">
-          <i data-lucide="arrow-up-to-line" class="w-3.5 h-3.5 text-sky-500"></i> Dar prioridad #1 en ruta actual
-        </button>
-        <button type="button" onclick="closeModal('modalRouteChoice')"
-          class="w-full py-2 text-[11px] font-bold text-slate-500 dark:text-slate-400">
-          Cancelar
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL CAMBIOS SIN GUARDAR AL CERRAR FICHA DE EDICIÓN -->
-  <div id="modalUnsavedClientForm" onclick="if(event.target===this) closeModal('modalUnsavedClientForm')" class="hidden fixed inset-0 z-[118] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-xs rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800 text-center">
-      <div class="w-11 h-11 rounded-full bg-amber-500/15 text-amber-500 flex items-center justify-center mx-auto">
-        <i data-lucide="alert-triangle" class="w-5 h-5"></i>
-      </div>
-      <div>
-        <h3 class="font-bold text-sm text-slate-900 dark:text-white">Cambios sin guardar</h3>
-        <p class="text-[11px] text-slate-600 dark:text-slate-300 mt-1">Editaste datos de este cliente. ¿Qué deseas hacer?</p>
-      </div>
-      <div class="space-y-2 pt-1">
-        <button type="button" onclick="saveClientFormFromUnsavedDialog()"
-          class="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-full shadow-sm">
-          Guardar cambios
-        </button>
-        <button type="button" onclick="discardAndCloseClientForm()"
-          class="w-full py-2.5 px-3 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-full shadow-sm">
-          Descartar y cerrar
-        </button>
-        <button type="button" onclick="closeModal('modalUnsavedClientForm')"
-          class="w-full btn-glass-neutral py-2 px-3 text-[11px] font-bold">
-          Seguir editando
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL COBRO MÚLTIPLE PARA CLIENTES CON 2+ PRÉSTAMOS PENDIENTES HOY -->
-  <div id="modalMultiLoanCollect" onclick="if(event.target===this) closeModal('modalMultiLoanCollect')" class="hidden fixed inset-0 z-[112] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
-      <div class="flex items-center justify-between border-b border-slate-100 dark:border-white/10 pb-2.5">
-        <div class="min-w-0">
-          <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100 truncate" id="multiLoanClientName">Cobrar cuotas</h3>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400" id="multiLoanSubtitle">2 préstamos pendientes hoy</p>
-        </div>
-        <button type="button" onclick="closeModal('modalMultiLoanCollect')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-
-      <div id="multiLoanListBody" class="space-y-2 max-h-60 overflow-y-auto"></div>
-
-      <div class="pt-2 border-t border-slate-100 dark:border-white/10 space-y-2.5">
-        <div class="grid grid-cols-3 gap-1.5">
-          <label class="cursor-pointer">
-            <input type="radio" name="multiPayMethod" value="Efectivo" checked class="peer hidden" />
-            <div class="text-center py-1.5 rounded-full border border-slate-200 dark:border-slate-700 text-[11px] font-bold dark:text-slate-300 peer-checked:bg-emerald-600 peer-checked:text-white peer-checked:border-emerald-600">Efectivo</div>
-          </label>
-          <label class="cursor-pointer">
-            <input type="radio" name="multiPayMethod" value="Yape" class="peer hidden" />
-            <div class="text-center py-1.5 rounded-full border border-slate-200 dark:border-slate-700 text-[11px] font-bold dark:text-slate-300 peer-checked:bg-purple-600 peer-checked:text-white peer-checked:border-purple-600">Yape</div>
-          </label>
-          <label class="cursor-pointer">
-            <input type="radio" name="multiPayMethod" value="Plin" class="peer hidden" />
-            <div class="text-center py-1.5 rounded-full border border-slate-200 dark:border-slate-700 text-[11px] font-bold dark:text-slate-300 peer-checked:bg-sky-600 peer-checked:text-white peer-checked:border-sky-600">Plin</div>
-          </label>
-        </div>
-        <button type="button" id="multiLoanCollectAllBtn" onclick="collectAllMultiLoansTogether(this)"
-          class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2.5 px-4 rounded-full shadow-sm flex items-center justify-center gap-1.5">
-          <i data-lucide="coins" class="w-3.5 h-3.5"></i>
-          <span id="multiLoanCollectAllLabel">Cobrar todo junto</span>
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <div id="modalRefinance" onclick="if(event.target===this) closeModal('modalRefinance')" class="hidden fixed inset-0 z-[108] bg-slate-900/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800">
-      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-        <div>
-          <h3 class="font-bold text-base text-slate-800 dark:text-slate-100">Refinanciar Préstamo Específico</h3>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400" id="refLoanSubtitle">Préstamo seleccionado</p>
-        </div>
-        <button type="button" onclick="closeModal('modalRefinance')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-
-      <form onsubmit="executeRefinance(event)" class="space-y-3">
-        <div class="bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 p-3 rounded-xl text-xs text-amber-900 dark:text-amber-200 space-y-1">
-          <div class="flex justify-between items-center">
-            <span class="font-semibold">Saldo pendiente de este préstamo:</span>
-            <span id="refPendingBalance" class="text-sm font-black">S/ 0.00</span>
-          </div>
-          <div class="flex justify-between text-[11px] text-amber-800 dark:text-amber-300">
-            <span>Crédito original: <b id="refOrigTotal">S/ 0.00</b></span>
-            <span>Pagado: <b id="refOrigPaid">S/ 0.00</b></span>
-          </div>
-          <p class="text-[11px] pt-1 border-t border-amber-200/70 dark:border-amber-800/70">Solo <b>este préstamo</b> pasará a estado <b>Refinanciado</b> y se creará un nuevo préstamo de 24 días sin domingos.</p>
-        </div>
-
-        <div class="grid grid-cols-2 gap-2.5">
-          <div>
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Capital Extra a Entregar (S/)</label>
-            <input type="number" id="refExtraCapital" min="0" step="10" value="0" oninput="updateRefinancePreview()"
-              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
-          </div>
-          <div>
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Nuevo Interés (%)</label>
-            <input type="number" id="refNewInterest" min="0" max="100" value="20" oninput="updateRefinancePreview()"
-              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
-          </div>
-        </div>
-
-        <div class="bg-slate-900 dark:bg-slate-950 text-white p-3.5 rounded-2xl space-y-1 text-xs border border-slate-800">
-          <div class="flex justify-between">
-            <span class="text-slate-400">Nuevo Capital Base:</span>
-            <span class="font-bold" id="refNewBase">S/ 0.00</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-slate-400">Nuevo Total a Pagar (24d):</span>
-            <span class="font-black text-emerald-400" id="refNewTotal">S/ 0.00</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-slate-400">Nueva Cuota Diaria:</span>
-            <span class="font-black text-amber-300 text-sm" id="refNewDaily">S/ 0.00</span>
-          </div>
-          <div class="flex justify-between text-[11px] pt-1 border-t border-slate-800">
-            <span class="text-slate-400">Nueva Finalización (sin domingos):</span>
-            <span class="font-bold text-white" id="refNewEndDate">—</span>
-          </div>
-        </div>
-
-        <button type="submit" id="executeRefinanceSubmitBtn" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-3 rounded-xl text-sm shadow flex items-center justify-center gap-2">
-          Confirmar Refinanciamiento
-        </button>
-      </form>
-    </div>
-  </div>
-
-  <div id="modalRefinanceCreated" onclick="if(event.target===this) closeModal('modalRefinanceCreated')" class="hidden fixed inset-0 z-[110] bg-slate-900/70 flex items-center justify-center p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800 text-center">
-      <div class="w-12 h-12 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-400 flex items-center justify-center mx-auto">
-        <i data-lucide="refresh-cw" class="w-6 h-6"></i>
-      </div>
-      <div>
-        <h3 class="font-bold text-base text-slate-800 dark:text-slate-100">¡Préstamo Refinanciado!</h3>
-        <p class="text-xs text-slate-500 dark:text-slate-400">Envía el detalle completo por WhatsApp</p>
-      </div>
-      <pre id="refinanceSummaryBox" class="text-left text-[11px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 rounded-xl whitespace-pre-wrap font-mono text-slate-700 dark:text-slate-200"></pre>
-      <div class="flex gap-2">
-        <a id="refinanceWhatsappBtn" href="#" target="_blank"
-          class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-3 rounded-xl flex items-center justify-center gap-1.5">
-          <i data-lucide="send" class="w-3.5 h-3.5"></i> Enviar por WhatsApp
-        </a>
-        <button type="button" onclick="closeModal('modalRefinanceCreated')" class="px-4 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl">
-          Cerrar
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <div id="modalTicket" onclick="if(event.target===this) closeModal('modalTicket')" class="hidden fixed inset-0 z-[112] bg-slate-900/70 flex items-center justify-center p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800 text-center overflow-y-auto">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-2">
-          <span class="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-            <i data-lucide="check" class="w-4 h-4"></i>
-          </span>
-          <div class="text-left">
-            <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100 leading-tight">¡Pago Registrado!</h3>
-            <p class="text-[10.5px] text-slate-500 dark:text-slate-400">Comprobante visual o texto listo</p>
-          </div>
-        </div>
-        <button type="button" onclick="closeModal('modalTicket')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-
-      <!-- Vista previa del comprobante visual (generado en Canvas) -->
-      <div id="ticketVisualWrap" class="rounded-2xl overflow-hidden border border-slate-200/80 dark:border-white/15 shadow-sm bg-slate-950">
-        <img id="ticketVisualImg" src="" alt="Comprobante Prestafácil" class="w-full h-auto block cursor-pointer" onclick="openLightbox(this.src, 'Comprobante de Pago', false)" />
-      </div>
-
-      <pre id="ticketPreviewBox" class="hidden text-left text-[11px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 rounded-xl whitespace-pre-wrap font-mono text-slate-700 dark:text-slate-200"></pre>
-
-      <!-- Banner de avance automático a la siguiente parada cuando está en Ruta GPS -->
-      <div id="ticketNextStopBanner" class="hidden bg-sky-500/12 dark:bg-sky-500/15 border border-sky-500/30 rounded-2xl p-2.5 flex items-center justify-between gap-2 text-left animate-fade-in">
-        <div class="min-w-0">
-          <p class="text-[10px] font-extrabold uppercase tracking-wider text-sky-700 dark:text-sky-300">Siguiente parada en ruta</p>
-          <p class="text-xs font-bold text-slate-800 dark:text-white truncate" id="ticketNextStopName">—</p>
-        </div>
-        <button type="button" onclick="advanceToNextRouteStopFromTicket()"
-          class="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-full shrink-0 flex items-center gap-1">
-          <span>Ir ahora</span> <i data-lucide="arrow-right" class="w-3 h-3"></i>
-        </button>
-      </div>
-
-      <div>
-        <button type="button" onclick="shareTicketUnifiedWhatsApp(this)"
-          class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs py-3 px-4 rounded-full flex items-center justify-center gap-2 shadow-md">
-          <i data-lucide="send" class="w-4 h-4"></i> Enviar Comprobante por WhatsApp
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL COMPROBANTE DE HISTORIAL CREDITICIO (24 DÍAS) -->
-  <div id="modalCreditHistoryCard" onclick="if(event.target===this) closeModal('modalCreditHistoryCard')" class="hidden fixed inset-0 z-[112] bg-slate-900/75 flex items-center justify-center p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800 text-center overflow-y-auto">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-2">
-          <span class="w-8 h-8 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-            <i data-lucide="calendar-check-2" class="w-4 h-4"></i>
-          </span>
-          <div class="text-left">
-            <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100 leading-tight">Historial Crediticio (24d)</h3>
-            <p class="text-[10.5px] text-slate-500 dark:text-slate-400">Tarjeta visual lista para WhatsApp</p>
-          </div>
-        </div>
-        <button type="button" onclick="closeModal('modalCreditHistoryCard')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-
-      <div class="rounded-2xl overflow-hidden border border-slate-200/80 dark:border-white/15 shadow-sm bg-slate-950">
-        <img id="creditHistoryVisualImg" src="" alt="Historial Crediticio 24 días" class="w-full h-auto block cursor-pointer" onclick="openLightbox(this.src, 'Historial Crediticio 24 Días', false)" />
-      </div>
-
-      <button type="button" onclick="shareCreditHistoryWhatsApp(this)"
-        class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs py-3 px-4 rounded-full flex items-center justify-center gap-2 shadow-md">
-        <i data-lucide="send" class="w-4 h-4"></i> Enviar Historial por WhatsApp
-      </button>
-    </div>
-  </div>
-
-    <!-- MODAL RECORDATORIO MASIVO WHATSAPP PARA CLIENTES EN MORA -->
-  <div id="modalBulkMoraWa" onclick="if(event.target===this) closeModal('modalBulkMoraWa')" class="hidden fixed inset-0 z-[112] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-800">
-      <div class="flex items-center justify-between border-b border-slate-100 dark:border-white/10 pb-2.5">
-        <div>
-          <h3 class="font-bold text-sm text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-            <i data-lucide="megaphone" class="w-4 h-4 text-rose-500"></i> Recordatorio Masivo WA
-          </h3>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400" id="bulkMoraProgressLabel">Cliente 1 de 1</p>
-        </div>
-        <button type="button" onclick="closeModal('modalBulkMoraWa')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-
-      <div class="w-full h-1.5 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
-        <div id="bulkMoraProgressBar" class="h-full rounded-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div>
-      </div>
-
-      <div class="bg-rose-50/70 dark:bg-rose-950/40 border border-rose-200/80 dark:border-rose-900 rounded-2xl p-3 space-y-1">
-        <p class="font-extrabold text-sm text-slate-900 dark:text-white truncate" id="bulkMoraClientName">—</p>
-        <p class="text-[11px] text-rose-700 dark:text-rose-300 font-semibold" id="bulkMoraMeta">—</p>
-      </div>
-
-      <div>
-        <label class="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">Mensaje personalizado (editable):</label>
-        <textarea id="bulkMoraMessageInput" rows="4"
-          class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl text-xs outline-none focus:border-emerald-500 dark:text-white"></textarea>
-      </div>
-
-      <div class="flex gap-2">
-        <button type="button" onclick="skipBulkMoraItem()"
-          class="btn-glass-neutral px-3.5 py-2.5 text-xs font-bold">
-          Saltar
-        </button>
-        <button type="button" onclick="sendCurrentBulkMoraWa()"
-          class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2.5 px-3 rounded-full flex items-center justify-center gap-1.5 shadow-sm">
-          <i data-lucide="send" class="w-3.5 h-3.5"></i> Enviar y Siguiente
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <div id="lightboxModal" onclick="closeLightbox(event)" class="hidden fixed inset-0 z-[98] bg-black/90 flex flex-col items-center justify-center p-4 transition-opacity">
-    <p id="lightboxCaption" class="text-white text-xs font-bold mb-3 text-center px-4"></p>
-    <img id="lightboxImg" src="" alt="Evidencia" class="max-h-[80vh] max-w-full rounded-xl object-contain shadow-2xl hidden" />
-    <video id="lightboxVideo" controls playsinline class="hidden max-h-[80vh] max-w-full rounded-xl bg-black shadow-2xl"></video>
-    <span class="text-slate-400 text-[11px] mt-3 pointer-events-none">Toca en el fondo oscuro para cerrar</span>
-  </div>
-
-  <script type="module">
     import {
       cfRequest,
       getToken,
+      hasActiveSession,
       setSession,
       getStoredUser,
       setUnauthorizedHandler,
@@ -4432,7 +15,7 @@
       platform,
       storage,
       media,
-    } from "./js/cf-bridge.js";
+    } from '../lib/cf-bridge.js';
     import {
       initRolesUI,
       showAuthOverlay,
@@ -4441,49 +24,52 @@
       lockAppNow,
       refreshAdminCollectorPins,
       clearAdminCollectorMarkers,
+      resetRoleCachesOnLogout,
       openAdminHub,
       openSuperadminDashboard,
       enterAdminEmpresaMode,
       exitAdminEmpresaMode,
       refreshAdminEmpresaViews,
-    } from "./js/cf-roles.js";
+    } from '../roles/cf-roles.js';
+    import {
+      DEFAULT_SVG_AVATAR,
+      escapeHTML,
+      safeImageSrc,
+      money,
+      cleanWaPhone,
+      csvEscape,
+      debounce,
+      makeClientUuid,
+    } from '../lib/utils.js';
+    import {
+      getPeruDateStr,
+      getPeruTimeStr,
+      getPeruDayOfWeek,
+      parseLocalDate,
+      formatLocalDate as formatDateStr,
+      getStartOfWeekStr,
+      getStartOfMonthStr,
+      generate24Schedule,
+    } from '../lib/peru-dates.js';
+    import {
+      IDB_STATE_STORE,
+      IDB_VIDEO_STORE,
+      openMainIDB,
+      clearAllIDBOnLogout,
+    } from '../lib/idb.js';
+    import { refreshIcons as _scopedRefreshIcons } from '../lib/icons.js';
+    import { loadMapLibre, getPrimaryMapStyleUrl as _getPrimaryMapStyle, getUnifiedFallbackRasterStyle } from '../lib/maplibre-loader.js';
 
-    const STORAGE_KEY = 'prestafacil_pe_v2';
     const SYNC_LOG_KEY = 'prestafacil_sync_log';
     const OFFLINE_QUEUE_KEY = 'prestafacil_offline_queue_v1';
     const DEFAULT_LAT = -12.0651;
     const DEFAULT_LNG = -75.2049;
 
-    const DEFAULT_SVG_AVATAR = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100' viewBox='0 0 100 100'><rect width='100' height='100' fill='%23e2e8f0'/><circle cx='50' cy='38' r='18' fill='%2394a3b8'/><path d='M20 88 C20 65, 80 65, 80 88' fill='%2394a3b8'/></svg>";
     const PHOTO_KEYS = ['photoProfile', 'photoDniFront', 'photoDniBack', 'photoUtility', 'photoExterior', 'photoInterior'];
 
-    /* ==================== BLOQUEO DE ZOOM EN PÁGINA (PRESERVA MAPA GPS Y LIGHTBOX) ==================== */
-    (function initPageZoomLock() {
-      const isZoomableZone = (target) =>
-        Boolean(target && target.closest && target.closest('#routeMapContainer, #adminLiveMapCanvas, .maplibregl-map, #lightboxModal'));
-
-      ['gesturestart', 'gesturechange', 'gestureend'].forEach((evt) => {
-        document.addEventListener(evt, (e) => {
-          if (!isZoomableZone(e.target)) e.preventDefault();
-        }, { passive: false });
-      });
-
-      document.addEventListener('touchmove', (e) => {
-        if (e.touches && e.touches.length > 1 && !isZoomableZone(e.target)) {
-          e.preventDefault();
-        }
-      }, { passive: false });
-
-      let lastTapEnd = 0;
-      document.addEventListener('touchend', (e) => {
-        if (isZoomableZone(e.target)) return;
-        const now = Date.now();
-        if (now - lastTapEnd <= 280) {
-          e.preventDefault();
-        }
-        lastTapEnd = now;
-      }, { passive: false });
-    })();
+    function getLocalTodayStr() {
+      return getPeruDateStr();
+    }
 
     /* ==================== COORDINACIÓN DE ORIGEN DE MODALES DESDE EL BOTÓN INVOCADOR ==================== */
     let lastTouchCoords = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
@@ -4624,51 +210,7 @@
       return { firstName, lastName, fullName, shortName };
     }
 
-    /* ==================== SANITIZACIÓN XSS ==================== */
-    function escapeHTML(str) {
-      if (str === null || str === undefined) return '';
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-    }
-
-    function safeImageSrc(src) {
-      if (!src || typeof src !== 'string') return DEFAULT_SVG_AVATAR;
-      if (src.startsWith('data:image/') || src.startsWith('https://') || src.startsWith('/api/app/media/') || src.startsWith('blob:')) return src;
-      return DEFAULT_SVG_AVATAR;
-    }
-
-    /* ==================== BASE DE DATOS LOCAL INDEXEDDB (100% EN CELULAR) ==================== */
-    const IDB_NAME = 'prestafacil_main_idb';
-    const IDB_VERSION = 2;
-    const IDB_STATE_STORE = 'app_state';
-    const IDB_VIDEO_STORE = 'videos';
-    const IDB_PHOTOS_STORE = 'client_photos_extra';
-
-    function openMainIDB() {
-      return new Promise((resolve, reject) => {
-        if (!window.indexedDB) return reject(new Error('IndexedDB no soportado'));
-        const req = indexedDB.open(IDB_NAME, IDB_VERSION);
-        req.onupgradeneeded = () => {
-          const idb = req.result;
-          if (!idb.objectStoreNames.contains(IDB_STATE_STORE)) {
-            idb.createObjectStore(IDB_STATE_STORE);
-          }
-          if (!idb.objectStoreNames.contains(IDB_VIDEO_STORE)) {
-            idb.createObjectStore(IDB_VIDEO_STORE);
-          }
-          if (!idb.objectStoreNames.contains(IDB_PHOTOS_STORE)) {
-            idb.createObjectStore(IDB_PHOTOS_STORE);
-          }
-        };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
-    }
-
+    /* ==================== BASE DE DATOS LOCAL INDEXEDDB (CONEXIÓN CACHEADA EN src/lib/idb.js) ==================== */
     function getScopedStateKey() {
       const u = getStoredUser();
       return u?.id ? `main_data_${u.id}` : 'main_data';
@@ -4704,19 +246,6 @@
         console.error('Error guardando en IndexedDB:', e);
         return false;
       }
-    }
-
-    async function clearAllIDBOnLogout() {
-      try {
-        const idb = await openMainIDB();
-        await new Promise((resolve) => {
-          const tx = idb.transaction([IDB_STATE_STORE, IDB_PHOTOS_STORE], 'readwrite');
-          tx.objectStore(IDB_STATE_STORE).clear();
-          tx.objectStore(IDB_PHOTOS_STORE).clear();
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => resolve();
-        });
-      } catch (e) {}
     }
 
     async function saveClientVideoLocal(clientId, blobOrFile) {
@@ -5202,48 +731,8 @@
       if (typeof applyMapThemeStyle === 'function') {
         applyMapThemeStyle();
       }
+      window.dispatchEvent(new CustomEvent('pf:themechange', { detail: { isDark } }));
     };
-
-    function getLocalTodayStr() {
-      const d = new Date();
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      return `${y}-${m}-${day}`;
-    }
-
-    function parseLocalDate(str) {
-      const [y, m, d] = str.split('-').map(Number);
-      return new Date(y, m - 1, d);
-    }
-
-    function formatDateStr(d) {
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      return `${y}-${m}-${day}`;
-    }
-
-    function generate24Schedule(startDateStr) {
-      const schedule = [];
-      let cur = parseLocalDate(startDateStr);
-      while (schedule.length < 24) {
-        cur.setDate(cur.getDate() + 1);
-        if (cur.getDay() !== 0) {
-          schedule.push(formatDateStr(cur));
-        }
-      }
-      return schedule;
-    }
-
-    function money(val) {
-      return 'S/ ' + Number(val || 0).toFixed(2);
-    }
-
-    function cleanWaPhone(rawPhone) {
-      const digits = String(rawPhone || '').replace(/\D/g, '');
-      return digits.startsWith('51') ? digits : '51' + digits;
-    }
 
     function cleanTelHref(rawPhone) {
       const digits = String(rawPhone || '').replace(/\D/g, '');
@@ -5356,8 +845,9 @@
 
     function enqueueOfflineOp(op, colName, id, item = null) {
       const cloudSafeItem = item ? sanitizeForCloud(colName, item) : null;
-      offlineQueue = offlineQueue.filter(entry => !(entry.colName === colName && entry.id === id));
-      offlineQueue.push({ op, colName, id, item: cloudSafeItem, ts: Date.now() });
+      const mutationId = item?.mutationId || `mut_${colName}_${id}_${Date.now()}`;
+      offlineQueue = offlineQueue.filter(entry => !(entry.colName === colName && entry.id === id && entry.op === op));
+      offlineQueue.push({ op, colName, id, mutationId, item: cloudSafeItem, ts: Date.now() });
       saveOfflineQueue();
     }
 
@@ -5409,34 +899,41 @@
       appData.visits = (appData.visits || []).filter(v => validClientIds.has(v.clientId));
     }
 
+    let isFlushingQueue = false;
+    let isSyncingCloud = false;
+
     async function flushOfflineQueue() {
-      if (!getToken() || !navigator.onLine || !offlineQueue.length) return;
-      const batchCopy = [...offlineQueue];
-      for (const entry of batchCopy) {
-        try {
-          const mutId = entry.mutationId || `mut_${entry.colName}_${entry.id}_${entry.ts || Date.now()}`;
-          await pushCloudMutation(entry.op, entry.colName, entry.id, entry.item, mutId);
-          offlineQueue = offlineQueue.filter(x => !(x.colName === entry.colName && x.id === entry.id && x.ts === entry.ts));
-          saveOfflineQueue();
-          if (!offlineQueue.some(x => x.colName === entry.colName)) {
-            pendingSyncCols.delete(entry.colName);
-          }
-          addSyncLog('Cola offline subida a Cloudflare D1', 'ok');
-        } catch (err) {
-          if (err && (err.status === 400 || err.status === 403 || err.status === 404)) {
-            // Permanent validation/RBAC rejection: remove bad op so it never blocks queue
+      if (isFlushingQueue || !hasActiveSession() || !navigator.onLine || !offlineQueue.length) return;
+      isFlushingQueue = true;
+      try {
+        const batchCopy = [...offlineQueue];
+        for (const entry of batchCopy) {
+          try {
+            const mutId = entry.mutationId || entry.item?.mutationId || `mut_${entry.colName}_${entry.id}_${entry.ts || Date.now()}`;
+            await pushCloudMutation(entry.op, entry.colName, entry.id, entry.item, mutId);
             offlineQueue = offlineQueue.filter(x => !(x.colName === entry.colName && x.id === entry.id && x.ts === entry.ts));
             saveOfflineQueue();
-            addSyncLog(`Operación omitida (${err.message})`, 'error');
-          } else {
-            console.warn('Reintentará subir cola offline:', err);
+            if (!offlineQueue.some(x => x.colName === entry.colName)) {
+              pendingSyncCols.delete(entry.colName);
+            }
+            addSyncLog('Cola offline subida a Cloudflare D1', 'ok');
+          } catch (err) {
+            if (err && (err.status === 400 || err.status === 403 || err.status === 404 || err.status === 409)) {
+              offlineQueue = offlineQueue.filter(x => !(x.colName === entry.colName && x.id === entry.id && x.ts === entry.ts));
+              saveOfflineQueue();
+              addSyncLog(`Operación omitida (${err.message})`, 'error');
+            } else {
+              console.warn('Reintentará subir cola offline:', err);
+            }
           }
         }
+        updateCloudUI(isCloudConnected);
+      } finally {
+        isFlushingQueue = false;
       }
-      updateCloudUI(isCloudConnected);
     }
 
-    async function syncDoc(colName, item) {
+    async function syncDoc(colName, item, op = 'set') {
       if (item && !item.mutationId && (colName === 'payments' || colName === 'clients' || colName === 'loans' || colName === 'visits')) {
         item.mutationId = `mut_${colName}_${item.id}`;
       }
@@ -5444,17 +941,17 @@
       const cloudPayload = sanitizeForCloud(colName, item);
       const labels = { clients: 'Cliente', loans: 'Préstamo', payments: 'Pago', visits: 'Visita', trash: 'Papelera' };
       const lbl = labels[colName] || colName;
-      enqueueOfflineOp('set', colName, cloudPayload.id, cloudPayload);
+      enqueueOfflineOp(op, colName, cloudPayload.id, cloudPayload);
 
-      if (!navigator.onLine || !getToken()) {
+      if (!navigator.onLine || !hasActiveSession()) {
         addSyncLog(`${lbl} guardado en cola offline`, 'offline');
         updateCloudUI(isCloudConnected);
-        return;
+        return { ok: true, queued: true };
       }
 
       try {
-        const res = await pushCloudMutation('set', colName, cloudPayload.id, item, item.mutationId || `mut_${colName}_${cloudPayload.id}`);
-        offlineQueue = offlineQueue.filter(x => !(x.colName === colName && x.id === cloudPayload.id));
+        const res = await pushCloudMutation(op, colName, cloudPayload.id, item, item.mutationId || `mut_${colName}_${cloudPayload.id}`);
+        offlineQueue = offlineQueue.filter(x => !(x.colName === colName && x.id === cloudPayload.id && x.op === op));
         saveOfflineQueue();
         if (!offlineQueue.some(x => x.colName === colName)) {
           pendingSyncCols.delete(colName);
@@ -5469,7 +966,7 @@
         return { ok: true, res };
       } catch (err) {
         if (err && (err.status === 400 || err.status === 403 || err.status === 409)) {
-          offlineQueue = offlineQueue.filter(x => !(x.colName === colName && x.id === cloudPayload.id));
+          offlineQueue = offlineQueue.filter(x => !(x.colName === colName && x.id === cloudPayload.id && x.op === op));
           saveOfflineQueue();
           showToast(err.message || `Error guardando ${lbl}`, 'error');
           addSyncLog(`${lbl}: ${err.message}`, 'error');
@@ -5515,37 +1012,42 @@
     let lastSyncModifiedEpoch = 0;
 
     async function syncFromCloudflare(showToastOnDone = false) {
+      if (isSyncingCloud) return false;
       const user = getStoredUser();
-      if (!getToken() || !user || user.role === 'superadmin') return false;
+      if (!hasActiveSession() || !user || user.role === 'superadmin') return false;
       if (!navigator.onLine) {
         updateCloudUI(false);
         return false;
       }
+      isSyncingCloud = true;
       try {
         if (offlineQueue.length > 0) {
           await flushOfflineQueue();
         }
         const canIncremental = !showToastOnDone && lastSyncModifiedEpoch > 0 && offlineQueue.length === 0 && (appData?.clients?.length || appData?.loans?.length);
-        const syncPath = canIncremental ? `/api/app/sync?since=${encodeURIComponent(lastSyncModifiedEpoch)}` : '/api/app/sync';
+        const todayStr = getLocalTodayStr();
+        const syncPath = canIncremental
+          ? `/api/app/sync?since=${encodeURIComponent(lastSyncModifiedEpoch)}&sinceDay=${encodeURIComponent(todayStr)}`
+          : '/api/app/sync';
         const trashPath = user.role === 'admin' ? '/api/admin/trash' : '/api/app/trash';
 
         const syncRes = await cfRequest(syncPath, { timeoutMs: 7000 });
         if (syncRes && syncRes.unchanged === true) {
           isCloudConnected = true;
-          lastSyncTimestamp = `${getLocalTodayStr()} ${new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+          lastSyncTimestamp = `${todayStr} ${getPeruTimeStr()}`;
           updateCloudUI(true);
           return true;
         }
 
         const trashRes = await cfRequest(trashPath, { timeoutMs: 7000 }).catch(() => null);
-        const mapped = mapD1SyncToAppData(syncRes, trashRes);
+        const mapped = mapD1SyncToAppData(syncRes, trashRes, appData?.clients || []);
         if (mapped.lastModified) lastSyncModifiedEpoch = mapped.lastModified;
 
         // Preserve any locally-queued mutations not yet flushed
         const pendingDels = new Set(offlineQueue.filter(q => q.op === 'delete').map(q => `${q.colName}:${q.id}`));
         ['clients', 'loans', 'payments', 'visits'].forEach(col => {
           let list = (mapped[col] || []).filter(x => !pendingDels.has(`${col}:${x.id}`));
-          const pendingSets = offlineQueue.filter(q => q.colName === col && q.op === 'set' && q.item).map(q => q.item);
+          const pendingSets = offlineQueue.filter(q => q.colName === col && (q.op === 'set' || q.op === 'patch') && q.item).map(q => q.item);
           pendingSets.forEach(ps => {
             list = list.filter(x => x.id !== ps.id);
             list.unshift(ps);
@@ -5556,7 +1058,7 @@
         appData = mapped;
         db = true;
         isCloudConnected = true;
-        lastSyncTimestamp = `${getLocalTodayStr()} ${new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+        lastSyncTimestamp = `${todayStr} ${getPeruTimeStr()}`;
         await saveLocal();
         updateCloudUI(true);
         renderAll();
@@ -5567,6 +1069,8 @@
         isCloudConnected = false;
         updateCloudUI(false);
         return false;
+      } finally {
+        isSyncingCloud = false;
       }
     }
 
@@ -5613,6 +1117,9 @@
     window.addEventListener('online', async () => {
       addSyncLog('Conexión a internet restaurada', 'ok');
       await flushOfflineQueue();
+      if (hasActiveSession() && getStoredUser()?.role !== 'superadmin' && !isAppLockedFlag()) {
+        await syncFromCloudflare(false).catch(() => {});
+      }
       updateCloudUI(isCloudConnected);
     });
     window.addEventListener('offline', () => {
@@ -6072,6 +1579,10 @@
       const pay = appData.payments.find(p => p.id === paymentId);
       const loan = appData.loans.find(l => l.id === loanId);
       if (!pay || !loan) return;
+      if (loan.status === 'refinanciado') {
+        showToast('No se pueden editar pagos de un préstamo ya refinanciado.', 'error');
+        return;
+      }
 
       const newDate = (document.getElementById('editPayDate-' + paymentId)?.value || '').trim();
       const newAmt = Math.round((parseFloat(document.getElementById('editPayAmt-' + paymentId)?.value) || 0) * 100) / 100;
@@ -6083,21 +1594,37 @@
         return;
       }
 
+      // Snapshot for safe rollback on server rejection
+      const prevPay = { date: pay.date, amount: pay.amount, method: pay.method, note: pay.note };
+      const prevLoan = { paidAmount: loan.paidAmount, status: loan.status };
+
       pay.date = newDate;
       pay.amount = newAmt;
       pay.method = newMethod;
       pay.note = newNote;
 
-      // Recalcular paidAmount total del préstamo desde sus pagos reales
       const loanPays = appData.payments.filter(p => p.loanId === loan.id);
       const sumPaid = Math.round(loanPays.reduce((s, p) => s + Number(p.amount || 0), 0) * 100) / 100;
       loan.paidAmount = sumPaid;
-      loan.status = sumPaid >= Number(loan.total || 0) - 0.01 ? 'pagado' : 'activo';
+      if (loan.status !== 'refinanciado') {
+        loan.status = sumPaid >= Number(loan.total || 0) - 0.05 ? 'pagado' : 'activo';
+      }
 
-      await syncDoc('payments', pay);
-      await syncDoc('loans', loan);
+      const syncRes = await syncDoc('payments', pay, 'patch');
+      if (syncRes && syncRes.rejected) {
+        Object.assign(pay, prevPay);
+        Object.assign(loan, prevLoan);
+        await saveLocal();
+        renderAll();
+        return;
+      }
+      if (syncRes?.res?.paidDate) pay.date = syncRes.res.paidDate;
+      if (syncRes?.res?.paidAmount !== undefined) loan.paidAmount = Number(syncRes.res.paidAmount);
+      if (syncRes?.res?.loanStatus) loan.status = syncRes.res.loanStatus;
+      await saveLocal();
+
       renderAll();
-      showToast('Pago corregido y calendario actualizado.');
+      showToast('Pago corregido y sincronizado.');
       openQuotaCellModal(loanId, quotaIndex);
       if (selectedClientIdForDetail === loan.clientId) {
         openClientDetail(loan.clientId, loan.id, true);
@@ -6578,13 +2105,19 @@
       if (histBar && histChips) {
         if (!q && hist.length > 0) {
           histBar.classList.remove('hidden');
-          histChips.innerHTML = hist.map(t => `
-            <button type="button" onclick="applySearchHistoryTerm('${escapeHTML(t)}')" class="wa-chip">
+          histChips.innerHTML = hist.map((t, idx) => `
+            <button type="button" data-search-hist-idx="${idx}" class="wa-chip">
               <i data-lucide="history" class="w-3 h-3 opacity-70"></i>
               <span>${escapeHTML(t)}</span>
             </button>
           `).join('');
-          refreshIcons();
+          histChips.querySelectorAll('[data-search-hist-idx]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const term = hist[Number(btn.dataset.searchHistIdx)];
+              if (term) applySearchHistoryTerm(term);
+            });
+          });
+          _scopedRefreshIcons(histChips);
         } else {
           histBar.classList.add('hidden');
         }
@@ -6709,9 +2242,13 @@
         ? loan.schedule
         : generate24Schedule(loan.startDate);
       const quotaVal = Math.max(0.01, Number(loan.dailyQuota || 1));
-      const paidQuotasExact = Number(loan.paidAmount || 0) / quotaVal;
-      const paidQuotasFull = Math.min(24, Math.floor(paidQuotasExact + 0.001));
-      const remaining = Math.max(0, Math.round((Number(loan.total || 0) - Number(loan.paidAmount || 0)) * 100) / 100);
+      const paidAmountVal = Number(loan.paidAmount || 0);
+      const totalVal = Number(loan.total || 0);
+      const rawRemaining = Math.max(0, Math.round((totalVal - paidAmountVal) * 100) / 100);
+      // Absorb 24-quota rounding gap (e.g., 24 * 4.79 = 114.96 vs 115.00) so paid loans never stay ghost-active
+      const remaining = rawRemaining <= 0.05 && paidAmountVal >= Math.round(quotaVal * 24 * 100) / 100 - 0.05 ? 0 : rawRemaining;
+      const paidQuotasExact = paidAmountVal / quotaVal;
+      const paidQuotasFull = remaining <= 0.01 ? 24 : Math.min(24, Math.floor(paidQuotasExact + 0.001));
 
       // Asignar pagos cronológicos a cada una de las 24 cuotas para conservar trazabilidad real de puntualidad
       const chronoPays = appData.payments
@@ -6784,8 +2321,8 @@
         .reduce((acc, p) => acc + Number(p.amount), 0);
 
       const expectedQuotasUpToToday = schedule.filter(d => d <= today).length;
-      const expectedAmountUpToToday = expectedQuotasUpToToday * quotaVal;
-      const dueAmountUpToToday = Math.max(0, Math.min(remaining, Math.round((expectedAmountUpToToday - Number(loan.paidAmount || 0)) * 100) / 100));
+      const expectedAmountUpToToday = expectedQuotasUpToToday >= 24 ? totalVal : Math.round(expectedQuotasUpToToday * quotaVal * 100) / 100;
+      const dueAmountUpToToday = Math.max(0, Math.min(remaining, Math.round((expectedAmountUpToToday - paidAmountVal) * 100) / 100));
       const hasUnpaidQuotaByToday = dueAmountUpToToday > 0.01;
       const isDueToday = (
         loan.status === 'activo' &&
@@ -7078,6 +2615,8 @@
           } else if (mapInstance) {
             requestAnimationFrame(() => mapInstance.resize());
           }
+        } else if (tabName === 'clientes') {
+          renderClientsList();
         } else if (tabName === 'prestamos') {
           renderLoansTab();
         } else if (tabName === 'nube') {
@@ -7132,7 +2671,7 @@
       setTextIf('tabLoansPaidCount', paidLoansAll.length);
       setTextIf('tabLoansRefinCount', refinLoansAll.length);
 
-      const isSundayToday = new Date().getDay() === 0;
+      const isSundayToday = getPeruDayOfWeek() === 0;
       const cobradoLblEl = document.querySelector('#card-cobrado span');
       const porCobrarLblEl = document.querySelector('#card-porCobrar span');
       if (cobradoLblEl) cobradoLblEl.textContent = isSundayToday ? 'Abonos (Dom.)' : 'Cobrado Hoy';
@@ -7169,9 +2708,10 @@
 
       let ef = 0, ya = 0, pl = 0;
       todayPayments.forEach(p => {
-        if (p.method === 'Efectivo') ef += Number(p.amount);
-        else if (p.method === 'Yape') ya += Number(p.amount);
-        else if (p.method === 'Plin') pl += Number(p.amount);
+        const mNorm = String(p.method || '').trim().toLowerCase();
+        if (mNorm === 'efectivo') ef += Number(p.amount);
+        else if (mNorm === 'yape') ya += Number(p.amount);
+        else if (mNorm === 'plin') pl += Number(p.amount);
       });
       document.getElementById('cajaEfectivo').textContent = money(ef);
       document.getElementById('cajaYape').textContent = money(ya);
@@ -7238,8 +2778,9 @@
               : '🎉 No quedan cobros pendientes por hoy.';
         listEl.innerHTML = `<div class="bg-white dark:bg-slate-900 rounded-2xl p-6 text-center border border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">${emptyMsg}</div>`;
       } else {
+        const agendaChunks = [];
         if (todayAgendaFilter === 'mora' && filteredAgendaLoans.length > 0) {
-          listEl.innerHTML += `
+          agendaChunks.push(`
             <div class="bg-rose-500/12 dark:bg-rose-500/15 border border-rose-500/25 rounded-2xl p-3 flex items-center justify-between gap-2">
               <div class="min-w-0">
                 <p class="text-xs font-extrabold text-rose-800 dark:text-rose-200 truncate">Recordatorio masivo por WhatsApp</p>
@@ -7250,15 +2791,15 @@
                 <i data-lucide="megaphone" class="w-3.5 h-3.5"></i> Enviar (${filteredAgendaLoans.length})
               </button>
             </div>
-          `;
+          `);
         }
         const waLogoSvg = `<svg viewBox="0 0 24 24" class="w-3.5 h-3.5 fill-current shrink-0"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2zm5.82 14.01c-.25.7-1.44 1.33-2 1.42-.51.08-1.17.11-1.89-.12-.44-.14-1-.33-1.72-.64-3.03-1.31-5-4.35-5.15-4.55-.15-.2-1.23-1.64-1.23-3.13s.78-2.22 1.06-2.52c.28-.3.61-.38.81-.38.2 0 .41.01.58.01.19.01.44-.07.69.53.25.61.86 2.1.93 2.25.08.15.13.33.03.53-.1.2-.15.33-.3.51-.15.18-.32.4-.45.53-.15.15-.31.31-.13.61.18.3.79 1.31 1.7 2.12 1.17 1.04 2.16 1.37 2.46 1.52.3.15.48.13.66-.08.18-.2.76-.88.96-1.19.2-.3.41-.25.68-.15.28.1 1.77.84 2.07.99.3.15.51.23.58.35.08.13.08.73-.17 1.43z"/></svg>`;
 
-        // Agrupar por cliente (1 cliente = 1 tarjeta; si tiene 2+ préstamos suma la cuota y muestra badge)
+        const clientsById = new Map((appData.clients || []).map(c => [c.id, c]));
         const groupedAgenda = [];
         const agendaMap = new Map();
         filteredAgendaLoans.forEach(loan => {
-          const client = appData.clients.find(c => c.id === loan.clientId);
+          const client = clientsById.get(loan.clientId);
           if (!client) return;
           if (!agendaMap.has(client.id)) {
             const entry = { client, loans: [] };
@@ -7307,7 +2848,7 @@
             ? `openClientCollectFlow('${escapeHTML(client.id)}')`
             : `openPaymentModal('${escapeHTML(primaryLoan.id)}')`;
 
-          listEl.innerHTML += `
+          agendaChunks.push(`
             <div class="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-slate-200 dark:border-slate-800 shadow-sm ${priorityCls}" data-today-card="${escapeHTML(client.id)}">
               <div class="flex items-center justify-between gap-2.5">
                 <div onclick="openClientDetail('${escapeHTML(client.id)}')" class="flex items-center gap-3 flex-1 cursor-pointer min-w-0">
@@ -7364,22 +2905,30 @@
                 </div>
               </div>
             </div>
-          `;
+          `);
         });
+        listEl.innerHTML = agendaChunks.join('');
       }
 
       if (activeKpiDrawer) renderKpiDrawerContent(activeKpiDrawer);
-      renderCajaHistoryList();
-      renderClientsList();
-      renderLoansTab();
-      renderMenuActivityHistory();
-      refreshStorageMetrics(false);
-      if (currentActiveTab === 'mapa' || mapInstance) renderMapPinsAndRoute();
+      // Lazy tab rendering: only rebuild the currently visible tab (eliminates hidden-tab & OSRM storms on every render/keystroke!)
+      if (!document.getElementById('modalCajaHistory')?.classList.contains('hidden')) renderCajaHistoryList();
+      if (currentActiveTab === 'clientes') renderClientsList();
+      if (currentActiveTab === 'prestamos') renderLoansTab();
+      if (currentActiveTab === 'nube') {
+        renderMenuActivityHistory();
+        refreshStorageMetrics(false);
+      }
+      if (currentActiveTab === 'mapa' && mapInstance) renderMapPinsAndRoute();
       if (document.body.classList.contains('role-admin-mode') && typeof window.renderAdminCarteraList === 'function') {
         window.renderAdminCarteraList();
       }
-      refreshIcons();
+      _scopedRefreshIcons(listEl);
     };
+
+    window.debouncedTodaySearch = debounce(() => {
+      window.renderAll();
+    }, 180);
 
     window.toggleKpiDetail = function(type) {
       activeKpiDrawer = type;
@@ -7875,17 +3424,12 @@
       const day = now.getDay();
       const diffToMon = now.getDate() - day + (day === 0 ? -6 : 1) + (offsetWeeks * 7);
       const monday = new Date(now.getFullYear(), now.getMonth(), diffToMon);
-      const saturday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 5);
+      const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
       return {
         startStr: formatDateStr(monday),
-        endStr: formatDateStr(saturday),
-        labelShort: `${monday.toLocaleDateString('es-PE', { day: 'numeric', month: 'short' })} – ${saturday.toLocaleDateString('es-PE', { day: 'numeric', month: 'short' })}`,
+        endStr: formatDateStr(sunday),
+        labelShort: `${monday.toLocaleDateString('es-PE', { day: 'numeric', month: 'short' })} – ${sunday.toLocaleDateString('es-PE', { day: 'numeric', month: 'short' })}`,
       };
-    }
-
-    function getStartOfMonthStr() {
-      const now = new Date();
-      return formatDateStr(new Date(now.getFullYear(), now.getMonth(), 1));
     }
 
     function renderCajaHistoryList() {
@@ -7893,7 +3437,7 @@
       if (!listEl) return;
       const today = getLocalTodayStr();
       const yesterday = getYesterdayStr();
-      const isSundayToday = new Date().getDay() === 0;
+      const isSundayToday = getPeruDayOfWeek() === 0;
       const weekRange = getWeekRangeByOffset(cajaWeekOffset);
       const monthStart = getStartOfMonthStr();
 
@@ -8943,7 +4487,7 @@
         }
 
         const newLoan = {
-          id: 'l_' + Date.now(),
+          id: makeClientUuid('ln'),
           clientId, principal, interest, total, dailyQuota, startDate,
           schedule: generate24Schedule(startDate),
           paidAmount: 0,
@@ -8952,7 +4496,13 @@
         };
 
         appData.loans.unshift(newLoan);
-        await syncDoc('loans', newLoan);
+        const loanSync = await syncDoc('loans', newLoan);
+        if (loanSync && loanSync.rejected) {
+          appData.loans = appData.loans.filter(l => l.id !== newLoan.id);
+          await saveLocal();
+          renderAll();
+          return;
+        }
         closeModal('modalNewLoan');
         renderAll();
 
@@ -9027,9 +4577,14 @@
 
       const loan = appData.loans.find(l => l.id === activePaymentLoanId);
       if (!loan) return;
+      const curMetrics = getLoanMetrics(loan);
       const amount = Math.round((parseFloat(document.getElementById('payAmountInput').value) || 0) * 100) / 100;
       if (!amount || amount <= 0) {
         showToast('Ingresa un monto válido en Soles.', 'error');
+        return;
+      }
+      if (amount > curMetrics.remaining + 0.05) {
+        showToast(`El monto excede el saldo pendiente (${money(curMetrics.remaining)}).`, 'error');
         return;
       }
 
@@ -9038,17 +4593,19 @@
         const method = document.querySelector('input[name="payMethod"]:checked').value;
         const note = document.getElementById('payNoteInput').value.trim();
         const client = appData.clients.find(c => c.id === loan.clientId);
-        const now = new Date();
-        const timeStr = now.toTimeString().slice(0, 5);
+        const timeStr = getPeruTimeStr();
+
+        const prevLoanPaid = loan.paidAmount;
+        const prevLoanStatus = loan.status;
 
         loan.paidAmount = Math.round((Number(loan.paidAmount) + amount) * 100) / 100;
-        if (loan.paidAmount >= loan.total - 0.01) {
+        if (loan.paidAmount >= loan.total - 0.05) {
           loan.paidAmount = loan.total;
           loan.status = 'pagado';
         }
 
         const newPayment = {
-          id: 'p_' + Date.now(),
+          id: makeClientUuid('pay'),
           loanId: loan.id,
           clientId: loan.clientId,
           amount,
@@ -9060,10 +4617,18 @@
         };
 
         appData.payments.unshift(newPayment);
-        // v1.0.0.12: NO llamar syncDoc('loans', loan) al registrar pago — evita duplicar préstamos.
-        // El Worker actualiza paid_amount y status='pagado' atómicamente en POST /api/app/payments.
-        try { if (typeof idbPut === 'function') await idbPut('loans', loan); } catch {}
-        await syncDoc('payments', newPayment);
+        const paySync = await syncDoc('payments', newPayment);
+        if (paySync && paySync.rejected) {
+          appData.payments = appData.payments.filter(p => p.id !== newPayment.id);
+          loan.paidAmount = prevLoanPaid;
+          loan.status = prevLoanStatus;
+          await saveLocal();
+          renderAll();
+          return;
+        }
+        if (paySync?.res?.paidAmount !== undefined) loan.paidAmount = Number(paySync.res.paidAmount);
+        if (paySync?.res?.loanStatus) loan.status = paySync.res.loanStatus;
+        await saveLocal();
 
         closeModal('modalConfirmPayment');
         renderAll();
@@ -9720,11 +5285,13 @@
     };
 
     window.closeLightbox = function(e) {
-      if (e.target.id === 'lightboxVideo' || e.target.id === 'lightboxImg') return;
-      document.getElementById('lightboxModal').classList.add('hidden');
+      if (e && e.target && (e.target.id === 'lightboxVideo' || e.target.id === 'lightboxImg')) return;
+      document.getElementById('lightboxModal')?.classList.add('hidden');
       const vid = document.getElementById('lightboxVideo');
-      vid.pause();
-      vid.src = '';
+      if (vid) {
+        vid.pause();
+        vid.src = '';
+      }
       if (activeVideoObjectUrl) { URL.revokeObjectURL(activeVideoObjectUrl); activeVideoObjectUrl = null; }
     };
 
@@ -9809,8 +5376,6 @@
         const extra = parseFloat(document.getElementById('refExtraCapital').value) || 0;
         const interest = parseFloat(document.getElementById('refNewInterest').value) || 0;
 
-        targetLoan.status = 'refinanciado';
-
         const base = Math.round((pending + extra) * 100) / 100;
         const total = Math.round(base * (1 + interest / 100) * 100) / 100;
         const dailyQuota = Math.round((total / 24) * 100) / 100;
@@ -9818,19 +5383,50 @@
         const schedule = generate24Schedule(today);
 
         const refinancedLoan = {
-          id: 'l_ref_' + Date.now(),
+          id: makeClientUuid('lnref'),
           clientId: targetLoan.clientId,
           refinancedFromLoanId: targetLoan.id,
-          principal: base, interest, total, dailyQuota,
-          startDate: today, schedule,
+          principal: base,
+          extraCapital: extra,
+          interest,
+          total,
+          dailyQuota,
+          startDate: today,
+          schedule,
           paidAmount: 0,
           status: 'activo',
-          createdAt: Date.now()
+          createdAt: Date.now(),
         };
 
+        const prevStatus = targetLoan.status;
+        targetLoan.status = 'refinanciado';
         appData.loans.unshift(refinancedLoan);
-        await syncDoc('loans', targetLoan);
-        await syncDoc('loans', refinancedLoan);
+
+        // Atomic refinance endpoint (POST /api/app/loans/:id/refinance)
+        const refSync = await syncDoc(
+          'loans',
+          {
+            id: targetLoan.id,
+            extraCapital: extra,
+            interest,
+            startDate: today,
+            mutationId: `mut_ref_${targetLoan.id}_${Date.now()}`,
+          },
+          'refinance'
+        );
+        if (refSync && refSync.rejected) {
+          targetLoan.status = prevStatus;
+          appData.loans = appData.loans.filter(l => l.id !== refinancedLoan.id);
+          await saveLocal();
+          renderAll();
+          return;
+        }
+        if (refSync?.res?.id) {
+          refinancedLoan.id = refSync.res.id;
+          refinancedLoan._syncedOnce = true;
+          if (refSync.res.approvalStatus) refinancedLoan.approvalStatus = refSync.res.approvalStatus;
+          await saveLocal();
+        }
 
         closeModal('modalRefinance');
         renderAll();
@@ -10237,22 +5833,7 @@
     }
 
     function getFallbackRasterStyle() {
-      const isDark = document.documentElement.classList.contains('dark');
-      const tileUrl = isDark
-        ? 'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png'
-        : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-      return {
-        version: 8,
-        sources: {
-          osm: {
-            type: 'raster',
-            tiles: [tileUrl],
-            tileSize: 256,
-            attribution: '© OpenStreetMap © CARTO'
-          }
-        },
-        layers: [{ id: 'osm-tiles', type: 'raster', source: 'osm' }]
-      };
+      return getUnifiedFallbackRasterStyle(document.documentElement.classList.contains('dark'));
     }
 
     let currentMapThemeDark = null;
@@ -10351,10 +5932,11 @@
       return wrap;
     }
 
-    function initOrUpdateMap() {
+    async function initOrUpdateMap() {
       renderMapPinsAndRoute();
 
-      if (!window.maplibregl) {
+      const maplibregl = window.maplibregl || (await loadMapLibre().catch(() => null));
+      if (!maplibregl) {
         showToast('No se cargó la librería del mapa. Verifica tu conexión.', 'error');
         return;
       }
@@ -10363,12 +5945,12 @@
       if (!mapEl || mapEl.offsetHeight === 0) return;
 
       if (!mapInstance) {
-        let usedFallback = false;
+        let usedFallback = !navigator.onLine;
         currentMapThemeDark = document.documentElement.classList.contains('dark');
 
         mapInstance = new maplibregl.Map({
           container: 'map',
-          style: getPrimaryMapStyleUrl(),
+          style: navigator.onLine ? _getPrimaryMapStyle(currentMapThemeDark) : getFallbackRasterStyle(),
           center: [DEFAULT_LNG, DEFAULT_LAT],
           zoom: 14,
           pitch: 0,
@@ -10549,7 +6131,7 @@
         }
       }
 
-      const isSundayToday = new Date().getDay() === 0;
+      const isSundayToday = getPeruDayOfWeek() === 0;
       const stopMap = new Map();
       (appData.loans || []).forEach(l => {
         if (l.status !== 'activo') return;
@@ -10789,25 +6371,27 @@
       if (!multiLoanClientId || !multiLoanActiveList.length) return;
       const client = appData.clients.find(c => c.id === multiLoanClientId);
       const method = document.querySelector('input[name="multiPayMethod"]:checked')?.value || 'Efectivo';
-      const now = new Date();
-      const timeStr = now.toTimeString().slice(0, 5);
+      const timeStr = getPeruTimeStr();
       const today = getLocalTodayStr();
 
       if (btnEl) setButtonLoading(btnEl, true, 'Cobrando...');
       try {
         let totalPaid = 0;
         let totalRemaining = 0;
+        let successCount = 0;
         for (const loan of multiLoanActiveList) {
           const m = getLoanMetrics(loan);
           const amt = Math.round(Math.min(m.remaining, Number(loan.dailyQuota || 0)) * 100) / 100;
           if (amt <= 0) continue;
+          const prevPaid = loan.paidAmount;
+          const prevStatus = loan.status;
           loan.paidAmount = Math.round((Number(loan.paidAmount) + amt) * 100) / 100;
-          if (loan.paidAmount >= loan.total - 0.01) {
+          if (loan.paidAmount >= loan.total - 0.05) {
             loan.paidAmount = loan.total;
             loan.status = 'pagado';
           }
           const newPay = {
-            id: 'p_' + Date.now() + '_' + Math.floor(Math.random() * 999),
+            id: makeClientUuid('pay'),
             loanId: loan.id,
             clientId: loan.clientId,
             amount: amt,
@@ -10818,10 +6402,25 @@
             createdAt: Date.now()
           };
           appData.payments.unshift(newPay);
-          await syncDoc('loans', loan);
-          await syncDoc('payments', newPay);
+          const paySync = await syncDoc('payments', newPay);
+          if (paySync && paySync.rejected) {
+            appData.payments = appData.payments.filter(p => p.id !== newPay.id);
+            loan.paidAmount = prevPaid;
+            loan.status = prevStatus;
+            await saveLocal();
+            continue;
+          }
+          if (paySync?.res?.paidAmount !== undefined) loan.paidAmount = Number(paySync.res.paidAmount);
+          if (paySync?.res?.loanStatus) loan.status = paySync.res.loanStatus;
+          successCount++;
           totalPaid = Math.round((totalPaid + amt) * 100) / 100;
           totalRemaining = Math.round((totalRemaining + getLoanMetrics(loan).remaining) * 100) / 100;
+        }
+        await saveLocal();
+
+        if (successCount === 0) {
+          renderAll();
+          return;
         }
 
         closeModal('modalMultiLoanCollect');
@@ -10832,13 +6431,23 @@
           '🧾 *COMPROBANTE DE PAGO - PRESTAFÁCIL*',
           `Cliente: ${fullName}`,
           `Fecha: ${today} ${timeStr}`,
-          `Abono recibido (${multiLoanActiveList.length} cuotas): *${money(totalPaid)}* (${method})`,
+          `Abono recibido (${successCount} cuotas): *${money(totalPaid)}* (${method})`,
           `Saldo total pendiente: *${money(totalRemaining)}*`,
           '¡Gracias por su puntualidad!'
         ].join('\n');
 
         document.getElementById('ticketPreviewBox').textContent = ticketText;
-        document.getElementById('ticketWhatsappLink').href = `https://wa.me/${cleanWaPhone(client?.phone)}?text=${encodeURIComponent(ticketText)}`;
+        lastTicketPayload = {
+          clientPhone: client?.phone || '',
+          clientName: fullName,
+          date: today,
+          time: timeStr,
+          amount: totalPaid,
+          method,
+          paidQuotas: `${successCount} créditos pagados`,
+          remaining: totalRemaining,
+          note: `Pago conjunto (${successCount} cuotas)`
+        };
         lastTicketDataUrl = generateVisualReceiptDataUrl({
           clientName: fullName,
           dni: client?.dni || '',
@@ -10846,9 +6455,9 @@
           time: timeStr,
           amount: totalPaid,
           method,
-          paidQuotas: multiLoanActiveList.length + ' créditos pagados',
+          paidQuotas: successCount + ' créditos pagados',
           remaining: totalRemaining,
-          note: `Pago conjunto (${multiLoanActiveList.length} cuotas)`
+          note: `Pago conjunto (${successCount} cuotas)`
         });
         const imgPreview = document.getElementById('ticketVisualImg');
         if (imgPreview) imgPreview.src = lastTicketDataUrl;
@@ -11960,12 +7569,7 @@
       renderBulkMoraStep();
     };
 
-    /* ==================== REPORTES Y CIERRE EXPORTABLE (CSV EXCEL + PDF) ==================== */
-    function csvEscape(val) {
-      const s = String(val ?? '').replace(/"/g, '""');
-      return `"${s}"`;
-    }
-
+    /* ==================== REPORTES Y CIERRE EXPORTABLE (CSV FORMULA-SAFE + PDF) ==================== */
     function downloadCSVFile(filename, rows) {
       const csvContent = '\uFEFF' + rows.map(r => r.map(csvEscape).join(',')).join('\r\n');
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -12070,6 +7674,7 @@
         showToast('Permite ventanas emergentes para generar el PDF.', 'error');
         return;
       }
+      win.opener = null;
       win.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Reporte Prestafácil</title>
         <style>
           body{font-family:-apple-system,BlinkMacSystemFont,Inter,sans-serif;color:#0f172a;padding:24px;max-width:820px;margin:0 auto}
@@ -12101,7 +7706,7 @@
     };
 
     /* ==================== ACTUALIZAR APLICACIÓN (VERIFICACIÓN REAL POR SEMVER + AUTO-ACTUALIZACIÓN) ==================== */
-    const APP_VERSION = 'v1.0.0.12';
+    const APP_VERSION = 'v1.1.0';
     const AUTO_UPDATE_PREF_KEY = 'pf_auto_update_enabled';
     let pendingRemoteVersion = null;
     let lastAutoUpdateCheckTs = 0;
@@ -12246,12 +7851,29 @@
         }
         if ('serviceWorker' in navigator) {
           const regs = await navigator.serviceWorker.getRegistrations();
+          let reloaded = false;
+          navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (!reloaded) {
+              reloaded = true;
+              window.location.reload();
+            }
+          }, { once: true });
           for (const reg of regs) {
-            try { await reg.update(); } catch (e) {}
+            try {
+              await reg.update();
+              if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+            } catch (e) {}
           }
+          showToast(`Actualizando a ${pendingRemoteVersion}...`, 'success');
+          setTimeout(() => {
+            if (!reloaded) {
+              reloaded = true;
+              window.location.reload();
+            }
+          }, 1200);
+        } else {
+          window.location.reload();
         }
-        showToast(`Actualizando a ${pendingRemoteVersion}...`, 'success');
-        setTimeout(() => window.location.reload(), 650);
       } catch (e) {
         if (btnEl) setButtonLoading(btnEl, false);
         showToast('Error al aplicar actualización.', 'error');
@@ -13001,44 +8623,18 @@
         const btnLbl = document.getElementById('offlineMapBtnLabel');
         if (btnLbl) btnLbl.textContent = 'Descargando...';
         try {
-          const isDark = document.documentElement.classList.contains('dark');
-          const stylePath = isDark ? 'dark_all' : 'rastertiles/voyager';
-          const deltaDeg = 0.035; // ~3.8 km radius around map center
-          const minLat = center.lat - deltaDeg;
-          const maxLat = center.lat + deltaDeg;
-          const minLng = center.lng - deltaDeg;
-          const maxLng = center.lng + deltaDeg;
-
-          const urls = [];
-          for (const z of [13, 14, 15]) {
-            const tl = lngLatToTile(minLng, maxLat, z);
-            const br = lngLatToTile(maxLng, minLat, z);
-            for (let x = tl.x; x <= br.x; x++) {
-              for (let y = tl.y; y <= br.y; y++) {
-                const sub = ['a', 'b', 'c', 'd'][(x + y) & 3];
-                urls.push(`https://${sub}.basemaps.cartocdn.com/${stylePath}/${z}/${x}/${y}@2x.png`);
-              }
-            }
-          }
-          const capped = urls.slice(0, 140);
-          const cache = await caches.open(MAP_TILE_CACHE_NAME);
-          let okCount = 0;
-          const BATCH = 8;
-          for (let i = 0; i < capped.length; i += BATCH) {
-            const slice = capped.slice(i, i + BATCH);
-            await Promise.all(slice.map(async (u) => {
-              try {
-                const res = await fetch(u, { mode: 'cors' });
-                if (res && res.ok) {
-                  await cache.put(u, res.clone());
-                  okCount++;
-                }
-              } catch {}
-            }));
-            if (btnLbl) btnLbl.textContent = `${Math.round(((i + slice.length) / capped.length) * 100)}%`;
-          }
+          const res = await storage.downloadAreaTiles({
+            centerLat: center.lat,
+            centerLng: center.lng,
+            radiusDeg: 0.035,
+            zooms: [13, 14, 15],
+            maxTiles: 140,
+            onProgress: ({ pct }) => {
+              if (btnLbl) btnLbl.textContent = `${pct}%`;
+            },
+          });
           if (btnLbl) btnLbl.textContent = 'Offline ✓';
-          showToast(`Mapa offline listo (${okCount} zonas guardadas).`);
+          showToast(`Mapa offline listo (${res.downloaded + res.skipped} zonas guardadas).`);
         } catch (err) {
           if (btnLbl) btnLbl.textContent = 'Mapa offline';
           showToast('No se pudo completar la descarga del mapa.', 'error');
@@ -13150,7 +8746,7 @@
         lines.push(...detailLines);
       }
 
-      window.open(`https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`, '_blank');
+      window.open(`https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`, '_blank', 'noopener,noreferrer');
     };
 
     (function initSwipeBetweenTabs() {
@@ -13234,12 +8830,29 @@
       }
     }
 
-    window.addEventListener('online', () => {
-      updateCloudUI(false);
-      if (getToken() && getStoredUser()?.role !== 'superadmin' && !isAppLockedFlag()) {
-        syncFromCloudflare(false).catch(() => {});
+    function resetCollectorSessionState() {
+      if (cloudSyncPollTimer) {
+        clearInterval(cloudSyncPollTimer);
+        cloudSyncPollTimer = null;
       }
-    });
+      lastSyncModifiedEpoch = 0;
+      appData = getEmptyState();
+      offlineQueue = [];
+      syncHistoryLog = [];
+      pendingSyncCols.clear();
+      skippedRouteClientIdsToday.clear();
+      optimizedOrderIds = [];
+      forcedTargetClientId = null;
+      lastTicketPayload = null;
+      bulkMoraQueue = [];
+      bulkMoraIndex = 0;
+      if (mapInstance) {
+        try { mapInstance.remove(); } catch {}
+        mapInstance = null;
+        userGpsMarker = null;
+        mapStyleLoaded = false;
+      }
+    }
 
     window.addEventListener('DOMContentLoaded', async () => {
       // Migración única de valores predeterminados (75% transparencia y velocidad Suave)
@@ -13265,10 +8878,7 @@
         getAppData: () => appData,
         syncFromCloud: (notify) => syncFromCloudflare(notify),
         wipeLocalDataOnLogout: async () => {
-          appData = getEmptyState();
-          offlineQueue = [];
-          syncHistoryLog = [];
-          pendingSyncCols.clear();
+          resetCollectorSessionState();
           await clearAllIDBOnLogout();
           renderAll();
         },
@@ -13278,12 +8888,10 @@
       });
 
       setUnauthorizedHandler(async (reason) => {
-        stopCollectorGpsHeartbeat();
+        resetRoleCachesOnLogout();
         clearLocalSessionStorage();
-        appData = getEmptyState();
-        offlineQueue = [];
+        resetCollectorSessionState();
         await clearAllIDBOnLogout();
-        clearAdminCollectorMarkers();
         renderAll();
         showAuthOverlay(reason || 'Tu sesión expiró o fue revocada.');
       });
@@ -13327,6 +8935,3 @@
         }
       }
     });
-  </script>
-</body>
-</html>

@@ -1,10 +1,16 @@
 /**
  * Cryptographic primitives for Prestafácil SaaS
- * PBKDF2-SHA256 (100,000 iterations) + SHA-256 opaque session tokens
+ * PBKDF2-SHA256 (100,000 iterations) + SHA-256 opaque session tokens + constant-time comparisons
  */
 
 export const PBKDF2_ITERATIONS = 100000;
+export const MAX_PBKDF2_ITERATIONS = 250000;
+export const MAX_PASSWORD_LENGTH = 128;
 export const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
+
+// Static dummy PBKDF2 hash used to equalize timing when a login username does not exist
+export const DUMMY_PBKDF2_HASH =
+  'pbkdf2$100000$00112233445566778899aabbccddeeff$0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
 export function toHex(buf) {
   return [...new Uint8Array(buf)]
@@ -30,11 +36,24 @@ export async function sha256Hex(text) {
   return toHex(digest);
 }
 
+export async function timingSafeEqualStr(a, b) {
+  const [ha, hb] = await Promise.all([sha256Hex(String(a ?? '')), sha256Hex(String(b ?? ''))]);
+  let diff = 0;
+  for (let i = 0; i < ha.length; i++) {
+    diff |= ha.charCodeAt(i) ^ hb.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 export async function hashPassword(password) {
+  const pwd = String(password || '');
+  if (pwd.length > MAX_PASSWORD_LENGTH) {
+    throw new Error('Password exceeds maximum allowed length');
+  }
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await crypto.subtle.importKey(
     'raw',
-    new TextEncoder().encode(password),
+    new TextEncoder().encode(pwd),
     { name: 'PBKDF2' },
     false,
     ['deriveBits']
@@ -48,16 +67,18 @@ export async function hashPassword(password) {
 }
 
 export async function verifyPassword(password, storedHash) {
+  const pwd = String(password || '');
+  if (!pwd || pwd.length > MAX_PASSWORD_LENGTH) return false;
   if (!storedHash || !storedHash.startsWith('pbkdf2$')) return false;
   const parts = storedHash.split('$');
   if (parts.length !== 4) return false;
   const iter = parseInt(parts[1], 10);
-  if (!Number.isFinite(iter) || iter < 10000) return false;
+  if (!Number.isFinite(iter) || iter < 10000 || iter > MAX_PBKDF2_ITERATIONS) return false;
   const salt = fromHex(parts[2]);
   const expectedHex = parts[3];
   const key = await crypto.subtle.importKey(
     'raw',
-    new TextEncoder().encode(password),
+    new TextEncoder().encode(pwd),
     { name: 'PBKDF2' },
     false,
     ['deriveBits']

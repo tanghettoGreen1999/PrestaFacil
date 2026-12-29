@@ -1,13 +1,12 @@
 /**
  * D1 Database helpers: sessions, multi-tenant guards, Peru dates, 24-day schedule,
- * PIN status computation, audit logging & idempotency
+ * PIN status computation, audit logging, idempotency & scheduled maintenance
  */
 
 import { makeId, sha256Hex, toHex, extractToken, SESSION_TTL_MS } from './crypto.js';
+import { isValidDateStr, roundMoney } from './http.js';
 
 const PERU_OFFSET_MS = -5 * 60 * 60 * 1000; // America/Lima (UTC-5, no DST)
-
-let mutationsTableReady = false;
 
 export function getPeruDateStr(nowMs = Date.now()) {
   return new Date(nowMs + PERU_OFFSET_MS).toISOString().slice(0, 10);
@@ -21,8 +20,9 @@ export function getPeruTimeStr(nowMs = Date.now()) {
  * Generates 24 scheduled collection dates starting the day after startDateStr, skipping Sundays.
  */
 export function generate24Schedule(startDateStr) {
+  const safeStart = isValidDateStr(startDateStr) ? startDateStr : getPeruDateStr();
   const schedule = [];
-  const [y, m, d] = startDateStr.split('-').map(Number);
+  const [y, m, d] = safeStart.split('-').map(Number);
   const cur = new Date(Date.UTC(y, m - 1, d));
   while (schedule.length < 24) {
     cur.setUTCDate(cur.getUTCDate() + 1);
@@ -34,11 +34,16 @@ export function generate24Schedule(startDateStr) {
 }
 
 export function computePinStatus(userRow, now = Date.now()) {
-  if (!userRow || !userRow.pin_hash) return 'none';
+  if (!userRow) return 'none';
+  const hasPin = Boolean(userRow.has_pin || userRow.pin_hash);
+  if (!hasPin) return 'none';
   if (userRow.pin_locked_until && Number(userRow.pin_locked_until) > now) return 'locked';
   return 'active';
 }
 
+/**
+ * Loads authenticated session WITHOUT exposing password_hash or pin_hash onto the session object.
+ */
 export async function getSession(request, env) {
   const token = extractToken(request);
   if (!token) return null;
@@ -48,7 +53,9 @@ export async function getSession(request, env) {
     row = await env.DB.prepare(
       `SELECT s.token_hash, s.user_id, s.company_id, s.role, s.expires_at,
               u.username, u.full_name, u.phone, u.status AS user_status,
-              u.password_hash, u.password_updated_at, u.pin_hash, u.pin_attempts, u.pin_locked_until, u.pin_updated_at,
+              u.password_updated_at,
+              CASE WHEN u.pin_hash IS NOT NULL THEN 1 ELSE 0 END AS has_pin,
+              u.pin_attempts, u.pin_locked_until, u.pin_updated_at,
               c.name AS company_name, c.status AS company_status,
               c.max_collectors, c.storage_limit_mb,
               c.city AS company_city, c.city_lat AS company_city_lat, c.city_lng AS company_city_lng
@@ -57,11 +64,13 @@ export async function getSession(request, env) {
        LEFT JOIN companies c ON c.id = s.company_id
        WHERE s.token_hash = ?`
     ).bind(tokenHash).first();
-  } catch {
+  } catch (err) {
+    if (!String(err?.message || '').includes('no such column')) throw err;
     row = await env.DB.prepare(
       `SELECT s.token_hash, s.user_id, s.company_id, s.role, s.expires_at,
               u.username, u.full_name, u.status AS user_status,
-              u.password_hash, u.pin_hash, u.pin_attempts, u.pin_locked_until, u.pin_updated_at,
+              CASE WHEN u.pin_hash IS NOT NULL THEN 1 ELSE 0 END AS has_pin,
+              u.pin_attempts, u.pin_locked_until, u.pin_updated_at,
               c.name AS company_name, c.status AS company_status,
               c.max_collectors, c.storage_limit_mb
        FROM sessions s
@@ -83,16 +92,41 @@ export async function getSession(request, env) {
   return row;
 }
 
+/**
+ * Loads password_hash / pin_hash strictly for auth verification routes.
+ */
+export async function getUserSecrets(env, userId) {
+  return await env.DB.prepare(
+    `SELECT id, password_hash, pin_hash, pin_attempts, pin_locked_until FROM users WHERE id = ?`
+  )
+    .bind(userId)
+    .first();
+}
+
 export async function createSession(env, user) {
   const rawToken = toHex(crypto.getRandomValues(new Uint8Array(32)));
   const tokenHash = await sha256Hex(rawToken);
   const now = Date.now();
   const expiresAt = now + SESSION_TTL_MS;
-  await env.DB.prepare(
-    `INSERT INTO sessions (token_hash, user_id, company_id, role, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  ).bind(tokenHash, user.id, user.company_id || null, user.role, expiresAt, now).run();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND expires_at < ?').bind(user.id, now),
+    env.DB.prepare(
+      `INSERT INTO sessions (token_hash, user_id, company_id, role, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).bind(tokenHash, user.id, user.company_id || null, user.role, expiresAt, now),
+  ]);
   return { rawToken, expiresAt };
+}
+
+export async function touchCompanySync(env, companyId, now = Date.now()) {
+  if (!companyId) return;
+  try {
+    await env.DB.prepare('UPDATE companies SET last_mutation_at = ? WHERE id = ?')
+      .bind(now, companyId)
+      .run();
+  } catch {
+    // Graceful no-op on pre-migration DB without last_mutation_at
+  }
 }
 
 export async function logAudit(env, companyId, userId, action, detail = '') {
@@ -106,38 +140,22 @@ export async function logAudit(env, companyId, userId, action, detail = '') {
   }
 }
 
-export async function ensureMutationsTable(env) {
-  if (mutationsTableReady) return;
-  try {
-    await env.DB.prepare(
-      `CREATE TABLE IF NOT EXISTS mutations (
-        company_id TEXT NOT NULL,
-        mutation_id TEXT NOT NULL,
-        entity_type TEXT NOT NULL,
-        entity_id TEXT NOT NULL,
-        created_at INTEGER NOT NULL,
-        PRIMARY KEY (company_id, mutation_id)
-      )`
-    ).run();
-    mutationsTableReady = true;
-  } catch {}
-}
-
 export async function checkMutation(env, companyId, mutationId) {
   if (!mutationId) return null;
-  await ensureMutationsTable(env);
   try {
     return await env.DB.prepare(
       `SELECT entity_type, entity_id FROM mutations WHERE company_id = ? AND mutation_id = ?`
     ).bind(companyId, mutationId).first();
-  } catch {
-    return null;
+  } catch (err) {
+    if (String(err?.message || '').includes('no such table')) {
+      return null;
+    }
+    throw err;
   }
 }
 
 export async function recordMutation(env, companyId, mutationId, entityType, entityId) {
   if (!mutationId) return;
-  await ensureMutationsTable(env);
   try {
     await env.DB.prepare(
       `INSERT OR IGNORE INTO mutations (company_id, mutation_id, entity_type, entity_id, created_at)
@@ -147,7 +165,8 @@ export async function recordMutation(env, companyId, mutationId, entityType, ent
 }
 
 /**
- * Computes whether an active loan is overdue relative to todayStr
+ * Computes whether an active loan is overdue relative to todayStr.
+ * Handles 24th-quota rounding remainder cleanly so fully paid loans aren't stranded.
  */
 export function computeLoanOverdueInfo(loan, todayStr) {
   if (loan.status !== 'activo') return { isOverdue: false, overdueDays: 0, paidQuotas: 24 };
@@ -157,9 +176,53 @@ export function computeLoanOverdueInfo(loan, todayStr) {
   } catch {
     sched = [];
   }
+  const total = roundMoney(loan.total || 0);
+  const paid = roundMoney(loan.paid_amount || 0);
   const quota = Math.max(0.01, Number(loan.daily_quota || 1));
-  const paidQuotas = Math.min(24, Math.floor(Number(loan.paid_amount || 0) / quota + 0.001));
+  const paidQuotas =
+    total > 0 && paid >= total - 0.01
+      ? 24
+      : Math.min(24, Math.floor(paid / quota + 0.001));
   const expectedByYesterday = sched.filter((d) => d < todayStr).length;
   const overdueDays = Math.max(0, expectedByYesterday - paidQuotas);
   return { isOverdue: overdueDays > 0, overdueDays, paidQuotas };
+}
+
+/**
+ * Hourly scheduled maintenance via Cloudflare Cron Trigger:
+ * 1) Purges expired sessions globally
+ * 2) Enforces per-company GPS trail history retention
+ */
+export async function runScheduledMaintenance(env) {
+  const now = Date.now();
+  try {
+    await env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now).run();
+  } catch (err) {
+    console.error('[Cron] Failed pruning sessions:', err);
+  }
+
+  try {
+    const companies = await env.DB.prepare(
+      `SELECT c.id, COALESCE(g.retention_days, 2) AS retention_days
+       FROM companies c
+       LEFT JOIN company_gps_settings g ON g.company_id = c.id`
+    ).all();
+    const rows = companies.results || [];
+    const stmts = [];
+    for (const row of rows) {
+      const days = Math.min(30, Math.max(1, Number(row.retention_days || 2)));
+      const cutoff = now - days * 24 * 60 * 60 * 1000;
+      stmts.push(
+        env.DB.prepare('DELETE FROM collector_location_history WHERE company_id = ? AND recorded_at < ?').bind(
+          row.id,
+          cutoff
+        )
+      );
+    }
+    for (let i = 0; i < stmts.length; i += 50) {
+      await env.DB.batch(stmts.slice(i, i + 50));
+    }
+  } catch (err) {
+    console.error('[Cron] Failed pruning GPS history:', err);
+  }
 }

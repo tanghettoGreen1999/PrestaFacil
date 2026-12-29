@@ -1,12 +1,14 @@
 /**
- * Prestafácil SaaS — Hybrid Platform Adapter Layer (Web/PWA iOS Safari + Desktop + Android Capacitor APK)
- * Single codebase contract for:
- *  - platform: runtime detection (Capacitor Android/iOS vs Web/PWA) & API base URL (Bearer token auth, no 3P cookies)
- *  - gps: IndexedDB local trail queue with idempotency_key deduplication, visibilitychange/pagehide/online flush,
- *         and ready-to-wire Capacitor Foreground Service / BackgroundGeolocation plugin hook
- *  - storage: offline map tile caching (respecting provider limits), city initial download & Smart Download
- *  - media: high-clarity photo compression + 720p / >40s->480p video policy with Capacitor native hook & Safari fallback
+ * Prestafácil SaaS — Hybrid Platform Adapter Layer (Web/PWA + Capacitor APK)
+ * Fixes:
+ *  - Peru UTC-5 dates (never UTC evening rollover)
+ *  - Null/empty coordinate & accuracy guards (no Null Island 0,0)
+ *  - Unified CARTO raster tile URL matching offline fallback 100%
+ *  - IndexedDB rejected-promise reset + synchronous pagehide memory mirror flush
  */
+
+import { getPeruDateStr } from './peru-dates.js';
+import { isValidCoord, parseCoord } from './utils.js';
 
 const PLATFORM_DB_NAME = 'PrestaFacilPlatformDB';
 const PLATFORM_DB_VERSION = 1;
@@ -48,7 +50,7 @@ export function findCityMeta(cityName) {
 }
 
 export function detectNearestPeruCity(lat, lng) {
-  if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) return PERU_CITIES[0];
+  if (!isValidCoord(lat, lng)) return PERU_CITIES[0];
   let best = PERU_CITIES[0];
   let bestDist = Infinity;
   for (const c of PERU_CITIES) {
@@ -98,8 +100,6 @@ export const platform = {
     return Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator.standalone === true);
   },
   getApiBaseUrl() {
-    // In Web/PWA, relative URLs ('') always hit same-origin Worker without CORS or 3rd-party cookies.
-    // In Capacitor APK, window.PRESTAFACIL_API_BASE or stored base URL points to https://<your-worker>.workers.dev
     if (typeof window.PRESTAFACIL_API_BASE === 'string' && window.PRESTAFACIL_API_BASE.trim()) {
       return window.PRESTAFACIL_API_BASE.trim().replace(/\/+$/, '');
     }
@@ -117,12 +117,13 @@ export const platform = {
   },
 };
 
-/* ==================== 2. GPS ADAPTER (IDB QUEUE + IDEMPOTENCY + CAPACITOR HOOK) ==================== */
+/* ==================== 2. GPS ADAPTER (IDB QUEUE + MEMORY MIRROR FOR PAGEHIDE) ==================== */
 
 let platformDbPromise = null;
 let gpsFlushInFlight = false;
 let gpsLifecycleBound = false;
 let nativeWatchId = null;
+let memoryPendingPoints = []; // Synchronous mirror for reliable pagehide keepalive flush
 
 function openPlatformDB() {
   if (platformDbPromise) return platformDbPromise;
@@ -135,9 +136,19 @@ function openPlatformDB() {
           db.createObjectStore(GPS_QUEUE_STORE, { keyPath: 'idempotencyKey' });
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onclose = () => {
+          platformDbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        platformDbPromise = null;
+        reject(req.error);
+      };
     } catch (err) {
+      platformDbPromise = null;
       reject(err);
     }
   });
@@ -152,17 +163,22 @@ function makeGpsIdempotencyKey(userId, recordedAt) {
 
 export const gps = {
   async enqueuePoint(point) {
+    if (!isValidCoord(point?.lat, point?.lng)) return null;
     const recordedAt = Number(point.recordedAt || Date.now());
     const idempotencyKey = point.idempotencyKey || makeGpsIdempotencyKey(point.userId, recordedAt);
+    const acc = parseCoord(point.accuracy);
     const entry = {
       idempotencyKey,
       lat: Number(point.lat),
       lng: Number(point.lng),
-      accuracy: Number.isFinite(Number(point.accuracy)) ? Math.round(Number(point.accuracy)) : null,
-      localDate: point.localDate || new Date().toISOString().slice(0, 10),
+      accuracy: acc !== null && acc >= 0 ? Math.round(acc) : null,
+      localDate: point.localDate || getPeruDateStr(recordedAt),
       recordedAt,
       forceHistory: Boolean(point.forceHistory),
     };
+    memoryPendingPoints.push(entry);
+    if (memoryPendingPoints.length > 10) memoryPendingPoints = memoryPendingPoints.slice(-10);
+
     try {
       const db = await openPlatformDB();
       await new Promise((resolve, reject) => {
@@ -194,6 +210,8 @@ export const gps = {
 
   async removeQueuedKeys(keys = []) {
     if (!keys.length) return;
+    const keySet = new Set(keys);
+    memoryPendingPoints = memoryPendingPoints.filter((p) => !keySet.has(p.idempotencyKey));
     try {
       const db = await openPlatformDB();
       await new Promise((resolve) => {
@@ -207,6 +225,7 @@ export const gps = {
   },
 
   async clearQueue() {
+    memoryPendingPoints = [];
     try {
       const db = await openPlatformDB();
       await new Promise((resolve) => {
@@ -258,17 +277,20 @@ export const gps = {
       }
     });
     window.addEventListener('pagehide', () => {
-      this.flushQueue(sendFn, { keepalive: true });
+      // Fire synchronous keepalive requests immediately from memory mirror without awaiting IDB
+      if (!navigator.onLine || typeof sendFn !== 'function') return;
+      const latest = memoryPendingPoints.slice(-3);
+      for (const pt of latest) {
+        try {
+          sendFn(pt, { keepalive: true });
+        } catch {}
+      }
     });
     window.addEventListener('online', () => {
       this.flushQueue(sendFn, { keepalive: false });
     });
   },
 
-  /**
-   * Ready-to-wire Android Capacitor BackgroundGeolocation / Foreground Service contract.
-   * On Web/iOS returns null and lets the standard adaptive heartbeat run with an active-route notice.
-   */
   async tryStartNativeForegroundTracking(onPoint) {
     if (!platform.isNativeAndroid()) return { active: false, mode: 'web-pwa' };
     const plugin = window.Capacitor?.Plugins?.BackgroundGeolocation || window.Capacitor?.Plugins?.Geolocation;
@@ -290,7 +312,7 @@ export const gps = {
             onPoint({
               lat: Number(location.latitude),
               lng: Number(location.longitude),
-              accuracy: Number(location.accuracy || 0),
+              accuracy: parseCoord(location.accuracy),
               recordedAt: Number(location.time || Date.now()),
             });
           }
@@ -314,7 +336,7 @@ export const gps = {
   },
 };
 
-/* ==================== 3. STORAGE & OFFLINE MAP TILES ADAPTER ==================== */
+/* ==================== 3. STORAGE & UNIFIED OFFLINE MAP TILES ==================== */
 
 function lon2tile(lon, zoom) {
   return Math.floor(((lon + 180) / 360) * Math.pow(2, zoom));
@@ -356,7 +378,6 @@ export const storage = {
   getSmartMapDownloadEnabled() {
     try {
       const raw = localStorage.getItem(SMART_MAP_KEY);
-      // Enabled by default!
       if (raw === null) return true;
       return raw !== '0';
     } catch {
@@ -396,15 +417,15 @@ export const storage = {
   },
 
   /**
-   * Downloads CARTO raster tiles around (centerLat, centerLng) respecting fair-use caps & skipping existing cache hits.
+   * Downloads CARTO raster tiles using the EXACT single-subdomain template (`a.basemaps.cartocdn.com`)
+   * used by `getUnifiedFallbackRasterStyle()`, guaranteeing 100% cache hit rate in light & dark mode!
    */
   async downloadAreaTiles({ centerLat, centerLng, radiusDeg = 0.045, zooms = [13, 14, 15], maxTiles = 120, onProgress = null }) {
     if (!('caches' in window) || !navigator.onLine) return { ok: false, downloaded: 0, skipped: 0 };
-    if (!Number.isFinite(centerLat) || !Number.isFinite(centerLng)) return { ok: false, downloaded: 0, skipped: 0 };
+    if (!isValidCoord(centerLat, centerLng)) return { ok: false, downloaded: 0, skipped: 0 };
 
     const isDark = document.documentElement.classList.contains('dark');
     const stylePath = isDark ? 'dark_all' : 'light_all';
-    const subdomains = ['a', 'b', 'c', 'd'];
 
     const urls = [];
     for (const z of zooms) {
@@ -414,8 +435,7 @@ export const storage = {
       const yMax = lat2tile(centerLat - radiusDeg, z);
       for (let x = xMin; x <= xMax; x++) {
         for (let y = yMin; y <= yMax; y++) {
-          const s = subdomains[(Math.abs(x + y) % subdomains.length)];
-          urls.push(`https://${s}.basemaps.cartocdn.com/${stylePath}/${z}/${x}/${y}@2x.png`);
+          urls.push(`https://a.basemaps.cartocdn.com/${stylePath}/${z}/${x}/${y}@2x.png`);
           if (urls.length >= maxTiles) break;
         }
         if (urls.length >= maxTiles) break;
@@ -452,20 +472,14 @@ export const storage = {
       }
     };
 
-    // Gentle concurrency (3 workers) to respect tile provider rate limits & Terms of Use
     await Promise.all([workerFn(), workerFn(), workerFn()]);
     return { ok: true, downloaded, skipped, total };
   },
 
-  /**
-   * Triggers initial offline map download for the user's preferred city ONLY ONCE per city.
-   */
   async maybeTriggerInitialCityDownload(user, onStatus = null) {
     if (!user || !navigator.onLine || !this.getSmartMapDownloadEnabled()) return false;
     const cityName = this.getPreferredMapCity(user);
     const cityMeta = findCityMeta(cityName);
-    const lat = cityMeta.lat;
-    const lng = cityMeta.lng;
     const doneKey = `${CITY_MAP_DONE_PREFIX}${user.id || user.companyId || 'local'}_${cityName.toLowerCase()}`;
 
     try {
@@ -474,8 +488,8 @@ export const storage = {
 
     if (typeof onStatus === 'function') onStatus(`Descargando mapa offline de ${cityName}...`);
     const res = await this.downloadAreaTiles({
-      centerLat: lat,
-      centerLng: lng,
+      centerLat: cityMeta.lat,
+      centerLng: cityMeta.lng,
       radiusDeg: 0.04,
       zooms: [13, 14],
       maxTiles: 90,
@@ -489,18 +503,14 @@ export const storage = {
     return res.ok;
   },
 
-  /**
-   * Smart Download: pre-caches tiles around frequent client stops once per day (max 50 tiles/day)
-   * when Smart Download is enabled, keeping usage well within provider fair-use terms.
-   */
   async maybeSmartDownloadFrequentRoute(stops = []) {
     if (!navigator.onLine || !this.getSmartMapDownloadEnabled() || !Array.isArray(stops) || !stops.length) return false;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getPeruDateStr();
     try {
       if (localStorage.getItem(ROUTE_MAP_DAY_KEY) === today) return false;
     } catch {}
 
-    const validStops = stops.filter((s) => Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lng)));
+    const validStops = stops.filter((s) => isValidCoord(s?.lat, s?.lng));
     if (!validStops.length) return false;
     const avgLat = validStops.reduce((acc, s) => acc + Number(s.lat), 0) / validStops.length;
     const avgLng = validStops.reduce((acc, s) => acc + Number(s.lng), 0) / validStops.length;
@@ -521,7 +531,7 @@ export const storage = {
   },
 };
 
-/* ==================== 4. MEDIA ADAPTER (PHOTOS + 720p/480p VIDEO POLICY) ==================== */
+/* ==================== 4. MEDIA ADAPTER ==================== */
 
 function readVideoMetadata(file) {
   return new Promise((resolve) => {
@@ -677,13 +687,6 @@ export const media = {
     }
   },
 
-  /**
-   * Video upload policy:
-   * - Max 720p for videos <= 40s
-   * - Max 480p for videos > 40s
-   * - Uses Capacitor native compressor hook on Android APK if installed,
-   *   bounded browser transcode when supported, or explicit fallback notice on Safari iOS.
-   */
   async prepareVideoForUpload(file, { onStatus = null } = {}) {
     if (!file) return null;
     const meta = await readVideoMetadata(file);
@@ -692,7 +695,6 @@ export const media = {
     const maxBitrate = duration > 40 ? 850_000 : 1_650_000;
     const needsResize = meta.height > targetMaxHeight;
 
-    // 1. Native Android Capacitor plugin hook (ready for future APK builds)
     if (needsResize && platform.isNativeAndroid() && window.Capacitor?.Plugins?.VideoCompressor?.compress) {
       try {
         if (onStatus) onStatus(`Comprimiendo video nativamente a ${targetMaxHeight}p...`);
@@ -716,7 +718,6 @@ export const media = {
       } catch {}
     }
 
-    // 2. Browser recoding when needed & supported (skip Safari iOS where canvas captureStream lacks reliable audio/MP4)
     if (needsResize && !platform.isSafariIOS() && file.size <= 35 * 1024 * 1024 && duration <= 75) {
       if (onStatus) onStatus(`Ajustando video a ${targetMaxHeight}p (${duration > 40 ? '>40s' : '≤40s'})...`);
       const recoded = await transcodeVideoInBrowser(file, targetMaxHeight, maxBitrate);
@@ -734,7 +735,6 @@ export const media = {
       }
     }
 
-    // 3. Explicit fallback (Safari iOS or already within policy)
     const fallbackUsed = needsResize;
     const notice = fallbackUsed
       ? `Tu navegador no permite recodificar a ${targetMaxHeight}p localmente (fallback activo). Si el video pesa mucho, grábalo en menor calidad o menos de 40s.`

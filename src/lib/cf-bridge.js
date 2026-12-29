@@ -1,9 +1,19 @@
 /**
- * Prestafácil SaaS — Cloudflare Worker Bridge (D1 + Private R2 + Auth + PIN/Biometry + Adaptive Offline GPS Queue)
- * Hybrid-ready for Web/PWA (iOS Safari + Desktop) and Android Capacitor APK without third-party cookie dependency.
+ * Prestafácil SaaS — Cloudflare Worker Bridge (Hardened v1.1.0)
+ * Fixes:
+ *  - Web/PWA uses HttpOnly session cookie exclusively (no raw Bearer token stored in localStorage!)
+ *  - Excludes /api/auth/pin/* from triggering auto-logout on PIN/password mismatch
+ *  - Adds PATCH /api/app/payments/:id & atomic POST /api/app/loans/:id/refinance
+ *  - Fixes Null Island (0,0) coordinates via isValidCoord()
+ *  - Includes assignedCollectorId on client creation & maps trash loans
+ *  - Preserves un-uploaded local data:image/ photos across sync + Capacitor authenticated media loader
+ *  - Clears GPS boot setTimeout on stop & uses Peru UTC-5 dates
  */
 
 import { platform, gps, storage, media, PERU_CITIES, findCityMeta, detectNearestPeruCity } from './platform-adapter.js';
+import { getPeruDateStr, getPeruTimeStr } from './peru-dates.js';
+import { isValidCoord } from './utils.js';
+
 export { platform, gps, storage, media, PERU_CITIES, findCityMeta, detectNearestPeruCity };
 
 const TOKEN_KEY = 'pf_cf_token_v6';
@@ -16,9 +26,15 @@ let currentToken = '';
 let currentUser = null;
 let onUnauthorizedCb = null;
 let gpsHeartbeatTimer = null;
+let gpsBootTimeout = null;
 let gpsLastSentTs = 0;
+const mediaBlobCache = new Map();
 
 export function getToken() {
+  // On Web/PWA, HttpOnly cookie handles auth; avoid reading/exposing bearer tokens from localStorage
+  if (!platform.isCapacitor()) {
+    return currentToken || (getStoredUser() ? '__cookie__' : '');
+  }
   if (!currentToken) {
     try {
       currentToken = localStorage.getItem(TOKEN_KEY) || '';
@@ -27,12 +43,25 @@ export function getToken() {
   return currentToken;
 }
 
+export function hasActiveSession() {
+  return Boolean(getStoredUser() || (platform.isCapacitor() && getToken()));
+}
+
 export function setSession(token, user) {
-  currentToken = token || '';
   currentUser = user || null;
+  if (platform.isCapacitor()) {
+    currentToken = token || '';
+    try {
+      if (token) localStorage.setItem(TOKEN_KEY, token);
+      else localStorage.removeItem(TOKEN_KEY);
+    } catch {}
+  } else {
+    currentToken = '';
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+    } catch {}
+  }
   try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
     if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
     else localStorage.removeItem(USER_KEY);
   } catch {}
@@ -54,6 +83,12 @@ export function setUnauthorizedHandler(fn) {
 export function clearLocalSessionStorage() {
   currentToken = '';
   currentUser = null;
+  for (const url of mediaBlobCache.values()) {
+    try {
+      URL.revokeObjectURL(url);
+    } catch {}
+  }
+  mediaBlobCache.clear();
   try {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
@@ -70,8 +105,11 @@ export async function cfRequest(
   { method = 'GET', body = null, isForm = false, skipAuthRedirect = false, timeoutMs = 15000, keepalive = false } = {}
 ) {
   const headers = {};
-  const token = getToken();
-  if (token) headers['Authorization'] = `Bearer ${token}`;
+  if (platform.isCapacitor()) {
+    headers['X-Client-Platform'] = 'capacitor';
+    const token = getToken();
+    if (token && token !== '__cookie__') headers['Authorization'] = `Bearer ${token}`;
+  }
   if (!isForm && body !== null) headers['Content-Type'] = 'application/json';
 
   const base = platform.getApiBaseUrl();
@@ -85,7 +123,6 @@ export async function cfRequest(
     res = await fetch(fullUrl, {
       method,
       headers,
-      // Bearer token works identically in Web/PWA and Capacitor APK without relying on 3rd-party cookies
       credentials: platform.isCapacitor() ? 'omit' : 'same-origin',
       keepalive: Boolean(keepalive),
       signal: controller ? controller.signal : undefined,
@@ -98,7 +135,13 @@ export async function cfRequest(
   const ct = res.headers.get('Content-Type') || '';
   const data = ct.includes('application/json') ? await res.json().catch(() => ({})) : await res.text();
 
-  if (res.status === 401 && !skipAuthRedirect && !path.startsWith('/api/auth/login') && !path.startsWith('/api/auth/pin/verify')) {
+  // Never trigger forced logout on login or PIN endpoints
+  if (
+    res.status === 401 &&
+    !skipAuthRedirect &&
+    !path.startsWith('/api/auth/login') &&
+    !path.startsWith('/api/auth/pin/')
+  ) {
     if (onUnauthorizedCb) onUnauthorizedCb(data?.error || 'Tu sesión expiró o fue revocada.');
   }
 
@@ -111,9 +154,42 @@ export async function cfRequest(
   return data;
 }
 
-/* ==================== DATA MAPPING: D1 SQLite <-> index_2.html appData ==================== */
+/**
+ * Resolves private R2 media URLs cleanly in both Web/PWA (HttpOnly cookie) and Capacitor APK (Bearer Blob).
+ */
+export async function resolveProtectedMediaSrc(mediaPath) {
+  if (!mediaPath || !String(mediaPath).startsWith('/api/app/media/')) return mediaPath;
+  if (!platform.isCapacitor()) return mediaPath;
+  if (mediaBlobCache.has(mediaPath)) return mediaBlobCache.get(mediaPath);
+  try {
+    const headers = { 'X-Client-Platform': 'capacitor' };
+    const token = getToken();
+    if (token && token !== '__cookie__') headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch(`${platform.getApiBaseUrl()}${mediaPath}`, { headers, credentials: 'omit' });
+    if (!res.ok) return mediaPath;
+    const blobUrl = URL.createObjectURL(await res.blob());
+    mediaBlobCache.set(mediaPath, blobUrl);
+    return blobUrl;
+  } catch {
+    return mediaPath;
+  }
+}
 
-export function mapD1SyncToAppData(syncRes, trashRes = null) {
+/* ==================== DATA MAPPING: D1 SQLite <-> App Data ==================== */
+
+export function mapD1SyncToAppData(syncRes, trashRes = null, existingClients = []) {
+  const localPendingPhotos = new Map();
+  for (const ec of existingClients || []) {
+    if (!ec?.id || !ec.photos) continue;
+    const pending = {};
+    for (const [k, v] of Object.entries(ec.photos)) {
+      if (typeof v === 'string' && v.startsWith('data:image/') && !v.startsWith('data:image/svg')) {
+        pending[k] = v;
+      }
+    }
+    if (Object.keys(pending).length > 0) localPendingPhotos.set(ec.id, pending);
+  }
+
   const mediaByClient = new Map();
   const videoByClient = new Map();
   for (const m of syncRes.media || []) {
@@ -130,8 +206,9 @@ export function mapD1SyncToAppData(syncRes, trashRes = null) {
   const clients = (syncRes.clients || []).map((c) => {
     const firstName = c.first_name || '';
     const lastName = c.last_name || '';
-    const photos = mediaByClient.get(c.id) || {};
+    const photos = { ...(localPendingPhotos.get(c.id) || {}), ...(mediaByClient.get(c.id) || {}) };
     const videoMediaId = videoByClient.get(c.id) || null;
+    const validGps = isValidCoord(c.lat, c.lng);
     return {
       id: c.id,
       dni: c.dni || '',
@@ -140,8 +217,8 @@ export function mapD1SyncToAppData(syncRes, trashRes = null) {
       name: [firstName, lastName].filter(Boolean).join(' ') || 'Cliente',
       phone: c.phone || '',
       address: c.address || '',
-      lat: c.lat !== null && c.lat !== undefined ? Number(c.lat) : null,
-      lng: c.lng !== null && c.lng !== undefined ? Number(c.lng) : null,
+      lat: validGps ? Number(c.lat) : null,
+      lng: validGps ? Number(c.lng) : null,
       notes: c.notes || '',
       assignedCollectorId: c.assigned_collector_id || null,
       isBlacklisted: Boolean(c.is_blacklisted),
@@ -152,6 +229,7 @@ export function mapD1SyncToAppData(syncRes, trashRes = null) {
       hasConfirmationVideo: Boolean(videoMediaId),
       createdAt: Number(c.created_at || Date.now()),
       updatedAt: Number(c.updated_at || c.created_at || Date.now()),
+      _syncedOnce: true,
     };
   });
 
@@ -189,6 +267,7 @@ export function mapD1SyncToAppData(syncRes, trashRes = null) {
     time: p.paid_time || '12:00',
     mutationId: p.mutation_id || null,
     createdAt: Number(p.created_at || Date.now()),
+    _syncedOnce: true,
   }));
 
   const visits = (syncRes.visits || []).map((v) => ({
@@ -207,7 +286,7 @@ export function mapD1SyncToAppData(syncRes, trashRes = null) {
   const trash = [];
   if (trashRes && Array.isArray(trashRes.clients)) {
     for (const tc of trashRes.clients) {
-      const dt = new Date(Number(tc.deleted_at || Date.now()));
+      const ts = Number(tc.deleted_at || Date.now());
       trash.push({
         id: tc.id,
         type: 'client',
@@ -223,9 +302,27 @@ export function mapD1SyncToAppData(syncRes, trashRes = null) {
         loans: [],
         payments: [],
         visits: [],
-        deletedAt: Number(tc.deleted_at || Date.now()),
-        deletedDateStr: dt.toISOString().slice(0, 10),
-        deletedTimeStr: dt.toTimeString().slice(0, 5),
+        deletedAt: ts,
+        deletedDateStr: getPeruDateStr(ts),
+        deletedTimeStr: getPeruTimeStr(ts),
+      });
+    }
+  }
+  if (trashRes && Array.isArray(trashRes.loans)) {
+    for (const tl of trashRes.loans) {
+      const ts = Number(tl.deleted_at || Date.now());
+      trash.push({
+        id: tl.id,
+        type: 'loan',
+        loan: {
+          id: tl.id,
+          principal: Number(tl.principal || 0),
+          total: Number(tl.total || 0),
+          clientName: tl.client_name || 'Cliente',
+        },
+        deletedAt: ts,
+        deletedDateStr: getPeruDateStr(ts),
+        deletedTimeStr: getPeruTimeStr(ts),
       });
     }
   }
@@ -239,6 +336,7 @@ export function mapD1SyncToAppData(syncRes, trashRes = null) {
     lastModified: Number(syncRes.lastModified || Date.now()),
     storageUsedBytes: Number(syncRes.storageUsedBytes || 0),
     storageLimitMb: Number(syncRes.storageLimitMb || 500),
+    truncated: syncRes.truncated || { payments: false, visits: false },
   };
 }
 
@@ -275,14 +373,14 @@ export async function uploadMediaToR2(clientId, fieldName, blobOrDataUrl, filena
     if (mediaMeta.fallbackUsed) fd.append('transcodeFallback', '1');
   }
 
-  const res = await cfRequest('/api/app/media/upload', { method: 'POST', body: fd, isForm: true, timeoutMs: isVideo ? 60000 : 25000 });
-  return res;
+  return await cfRequest('/api/app/media/upload', { method: 'POST', body: fd, isForm: true, timeoutMs: isVideo ? 60000 : 25000 });
 }
 
 export async function syncClientPhotosToR2(client) {
-  if (!client || !client.id || !client.photos) return false;
+  if (!client || !client.id || !client.photos) return { changed: false, failed: 0 };
   const PHOTO_FIELDS = ['photoProfile', 'photoDniFront', 'photoDniBack', 'photoUtility', 'photoExterior', 'photoInterior'];
   let changed = false;
+  let failed = 0;
   for (const key of PHOTO_FIELDS) {
     const val = client.photos[key];
     if (typeof val === 'string' && val.startsWith('data:image/') && !val.startsWith('data:image/svg+xml')) {
@@ -293,116 +391,116 @@ export async function syncClientPhotosToR2(client) {
           changed = true;
         }
       } catch (err) {
-        console.warn(`Error subiendo foto ${key} a R2:`, err.message);
+        failed++;
+        console.warn(`Error subiendo foto ${key} a R2 (se reintentará):`, err.message);
       }
     }
   }
-  return changed;
+  return { changed, failed };
 }
 
 /* ==================== IDEMPOTENT WORKER MUTATION DISPATCHER ==================== */
 
 export async function pushCloudMutation(op, colName, id, item, mutationId = null) {
-  const mutId = mutationId || `mut_${colName}_${id}`;
+  const mutId = mutationId || item?.mutationId || `mut_${colName}_${id}`;
+
+  // Atomic refinance route
+  if (op === 'refinance' && item) {
+    const res = await cfRequest(`/api/app/loans/${encodeURIComponent(id)}/refinance`, {
+      method: 'POST',
+      body: {
+        extraCapital: Number(item.extraCapital ?? 0),
+        interest: Number(item.interest ?? 20),
+        startDate: item.startDate,
+        mutationId: mutId,
+      },
+    });
+    return res;
+  }
+
+  // Explicit PATCH route for edited payments
+  if (op === 'patch' && colName === 'payments' && item) {
+    return await cfRequest(`/api/app/payments/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: {
+        amount: Number(item.amount),
+        paidDate: item.date,
+        method: item.method || 'Efectivo',
+        note: item.note || '',
+      },
+    });
+  }
 
   if (op === 'set' && item) {
     if (colName === 'clients') {
+      const validGps = isValidCoord(item.lat, item.lng);
       const payload = {
-        id: item.id,
         firstName: item.firstName || item.name || 'Cliente',
         lastName: item.lastName || '—',
         dni: item.dni || '',
         phone: item.phone || '',
         address: item.address || '',
-        lat: Number.isFinite(Number(item.lat)) ? Number(item.lat) : undefined,
-        lng: Number.isFinite(Number(item.lng)) ? Number(item.lng) : undefined,
+        lat: validGps ? Number(item.lat) : undefined,
+        lng: validGps ? Number(item.lng) : undefined,
         notes: item.notes || '',
+        assignedCollectorId: item.assignedCollectorId || undefined,
         mutationId: mutId,
       };
-      // Try PATCH first if existing, else POST create (handles both create & edit seamlessly!)
-      try {
+      let serverId = item.id;
+      if (item._syncedOnce) {
         await cfRequest(`/api/app/clients/${encodeURIComponent(item.id)}`, { method: 'PATCH', body: payload });
-      } catch (err) {
-        if (err.status === 409) throw err; // Duplicate DNI in same company must bubble up!
-        if (err.status === 403 || err.status === 404) {
-          await cfRequest('/api/app/clients', { method: 'POST', body: payload });
-        } else {
-          throw err;
+      } else {
+        const res = await cfRequest('/api/app/clients', { method: 'POST', body: payload });
+        if (res?.id) {
+          serverId = res.id;
+          item.id = res.id;
         }
+        item._syncedOnce = true;
       }
       await syncClientPhotosToR2(item);
-      return { ok: true };
+      return { ok: true, id: serverId };
     }
 
     if (colName === 'loans') {
-      if (item.status === 'refinanciado') {
-        await cfRequest(`/api/app/loans/${encodeURIComponent(item.id)}`, {
-          method: 'PATCH',
-          body: { status: 'refinanciado' },
-        });
-        return { ok: true };
-      }
-      // If loan is already synced, partially paid, or liquidated, NEVER re-POST it to /api/app/loans!
-      // (Worker updates paid_amount & status='pagado' atomically inside POST /api/app/payments.)
       if (item._syncedOnce || Number(item.paidAmount || 0) > 0 || item.status === 'pagado') {
-        if (item.status === 'pagado' && item.id) {
-          try {
-            await cfRequest(`/api/app/loans/${encodeURIComponent(item.id)}`, {
-              method: 'PATCH',
-              body: { status: 'pagado' },
-            });
-          } catch {}
-        }
         return { ok: true, skippedPaidUpdate: true };
       }
-      try {
-        const res = await cfRequest('/api/app/loans', {
-          method: 'POST',
-          body: {
-            id: item.id,
-            clientId: item.clientId,
-            principal: Number(item.principal),
-            interest: Number(item.interest ?? 20),
-            startDate: item.startDate,
-            mutationId: mutId,
-          },
-        });
-        item._syncedOnce = true;
-        if (res?.approvalStatus) item.approvalStatus = res.approvalStatus;
-        return { ok: true, approvalStatus: res?.approvalStatus || 'approved', requiresApproval: Boolean(res?.requiresApproval) };
-      } catch (err) {
-        if (err.status === 403) throw err; // Blacklisted client or forbidden — do not silently ignore!
-        // Ignore if loan already exists (e.g., from syncDoc('loans', loan) called right alongside syncDoc('payments', pay))
-        if (err.status === 409 || String(err.message || '').includes('UNIQUE')) {
-          return { ok: true };
-        }
-        // Check if it was simply an existing loan status update
-        try {
-          await cfRequest(`/api/app/loans/${encodeURIComponent(item.id)}`, {
-            method: 'PATCH',
-            body: { status: item.status || 'activo' },
-          });
-          return { ok: true };
-        } catch {
-          throw err;
-        }
-      }
+      const res = await cfRequest('/api/app/loans', {
+        method: 'POST',
+        body: {
+          clientId: item.clientId,
+          principal: Number(item.principal),
+          interest: Number(item.interest ?? 20),
+          startDate: item.startDate,
+          mutationId: mutId,
+        },
+      });
+      if (res?.id) item.id = res.id;
+      item._syncedOnce = true;
+      if (res?.approvalStatus) item.approvalStatus = res.approvalStatus;
+      return {
+        ok: true,
+        id: res?.id || item.id,
+        approvalStatus: res?.approvalStatus || 'approved',
+        requiresApproval: Boolean(res?.requiresApproval),
+      };
     }
 
     if (colName === 'payments') {
       const res = await cfRequest('/api/app/payments', {
         method: 'POST',
         body: {
-          id: item.id,
           loanId: item.loanId,
           amount: Number(item.amount),
           method: item.method || 'Efectivo',
           note: item.note || '',
           paidDate: item.date,
           paidTime: item.time,
-          mutationId: item.mutationId || mutId,
+          mutationId: mutId,
         },
       });
+      if (res?.id) item.id = res.id;
+      item._syncedOnce = true;
       return res;
     }
 
@@ -410,7 +508,6 @@ export async function pushCloudMutation(op, colName, id, item, mutationId = null
       return await cfRequest('/api/app/visits', {
         method: 'POST',
         body: {
-          id: item.id,
           loanId: item.loanId,
           clientId: item.clientId,
           date: item.date,
@@ -423,32 +520,20 @@ export async function pushCloudMutation(op, colName, id, item, mutationId = null
       });
     }
 
-    if (colName === 'trash') {
-      // Handled via DELETE /api/app/clients/:id in removeCloudDoc
-      return { ok: true };
-    }
+    if (colName === 'trash') return { ok: true };
   }
 
   if (op === 'delete') {
-    if (colName === 'clients') {
-      return await cfRequest(`/api/app/clients/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    }
-    if (colName === 'payments') {
-      return await cfRequest(`/api/app/payments/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    }
-    if (colName === 'loans') {
-      return await cfRequest(`/api/app/loans/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    }
-    if (colName === 'trash') {
-      // Restore handled explicitly in restoreTrashItem
-      return { ok: true };
-    }
+    if (colName === 'clients') return await cfRequest(`/api/app/clients/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (colName === 'payments') return await cfRequest(`/api/app/payments/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (colName === 'loans') return await cfRequest(`/api/app/loans/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (colName === 'trash') return { ok: true };
   }
 
   return { ok: true };
 }
 
-/* ==================== PRECISE COLLECTOR GPS TRACKING (15s + SILENT LIVE BOOST) ==================== */
+/* ==================== PRECISE COLLECTOR GPS TRACKING ==================== */
 
 let gpsLastCoords = null;
 let gpsVisibilityBound = false;
@@ -467,14 +552,6 @@ function haversineMeters(lat1, lng1, lat2, lng2) {
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
   return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-function getLocalYmd() {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
 }
 
 function applySilentLiveBoost(untilTs) {
@@ -496,10 +573,9 @@ function stopSilentLiveBoostLoop() {
 
 function ensureSilentLiveBoostLoop() {
   if (gpsLiveBoostTimer) return;
-  // Silently push precise GPS every 3.5s while Admin "Ver en vivo" window is active (zero UI/notification!)
   gpsLiveBoostTimer = setInterval(async () => {
     const user = getStoredUser();
-    if (!user || user.role !== 'collector' || !getToken() || Date.now() >= gpsLiveBoostUntil) {
+    if (!user || user.role !== 'collector' || !hasActiveSession() || Date.now() >= gpsLiveBoostUntil) {
       stopSilentLiveBoostLoop();
       return;
     }
@@ -514,7 +590,7 @@ function pickBestCollectorCoords() {
   if (gpsWatchedCoords && Date.now() - gpsWatchedCoords.ts < 14000) {
     return [gpsWatchedCoords.lat, gpsWatchedCoords.lng, gpsWatchedCoords.accuracy];
   }
-  if (fromGetter && Number.isFinite(fromGetter[0]) && Number.isFinite(fromGetter[1])) {
+  if (fromGetter && isValidCoord(fromGetter[0], fromGetter[1])) {
     return fromGetter;
   }
   if (gpsWatchedCoords && Date.now() - gpsWatchedCoords.ts < 45000) {
@@ -525,7 +601,7 @@ function pickBestCollectorCoords() {
 
 async function transmitQueuedGpsItem(item, { keepalive = false } = {}) {
   const user = getStoredUser();
-  if (!user || user.role !== 'collector' || !getToken()) return false;
+  if (!user || user.role !== 'collector' || !hasActiveSession()) return false;
   try {
     const resp = await cfRequest('/api/app/location', {
       method: 'POST',
@@ -542,9 +618,7 @@ async function transmitQueuedGpsItem(item, { keepalive = false } = {}) {
       timeoutMs: 8000,
       keepalive,
     });
-    if (resp && resp.liveBoostUntil) {
-      applySilentLiveBoost(resp.liveBoostUntil);
-    }
+    if (resp && resp.liveBoostUntil) applySilentLiveBoost(resp.liveBoostUntil);
     return true;
   } catch {
     return false;
@@ -553,7 +627,7 @@ async function transmitQueuedGpsItem(item, { keepalive = false } = {}) {
 
 async function checkSilentLiveBoostStatus() {
   const user = getStoredUser();
-  if (!user || user.role !== 'collector' || !getToken() || !navigator.onLine) return;
+  if (!user || user.role !== 'collector' || !hasActiveSession() || !navigator.onLine) return;
   const now = Date.now();
   if (now - gpsLastStatusCheckTs < 12000) return;
   gpsLastStatusCheckTs = now;
@@ -565,24 +639,20 @@ async function checkSilentLiveBoostStatus() {
     });
     if (st && st.liveBoostActive && st.liveBoostUntil) {
       applySilentLiveBoost(st.liveBoostUntil);
-      // Immediately send fresh precise GPS point when Admin requests "Ver en vivo"
       await sendGpsPingNow(null, true);
     }
-  } catch {
-    // Silent failure: never notify collector
-  }
+  } catch {}
 }
 
 export async function sendGpsPingNow(coords = null, force = false) {
   const user = getStoredUser();
-  if (!user || user.role !== 'collector' || !getToken()) return false;
+  if (!user || user.role !== 'collector' || !hasActiveSession()) return false;
 
   const isBoostActive = Date.now() < gpsLiveBoostUntil;
 
   const recordAndFlush = async (lat, lng, accuracy = null, recordedAt = Date.now()) => {
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+    if (!isValidCoord(lat, lng)) return false;
     const now = Date.now();
-    // Precise movement tracking: every 15s when moved >= 10m, every 60s when stationary, or every 3.5s during silent live boost
     if (!force && !isBoostActive && gpsLastCoords && now - gpsLastSentTs < 60000) {
       const dist = haversineMeters(gpsLastCoords[0], gpsLastCoords[1], lat, lng);
       if (dist < 10) {
@@ -596,7 +666,7 @@ export async function sendGpsPingNow(coords = null, force = false) {
       lat,
       lng,
       accuracy,
-      localDate: getLocalYmd(),
+      localDate: getPeruDateStr(recordedAt),
       recordedAt,
       forceHistory: force || isBoostActive,
     });
@@ -607,10 +677,10 @@ export async function sendGpsPingNow(coords = null, force = false) {
       const res = await gps.flushQueue(transmitQueuedGpsItem);
       return res.sent > 0;
     }
-    return true; // Safely queued in IndexedDB for sync on reconnect
+    return true;
   };
 
-  if (coords && Number.isFinite(coords[0]) && Number.isFinite(coords[1])) {
+  if (coords && isValidCoord(coords[0], coords[1])) {
     return await recordAndFlush(coords[0], coords[1], coords[2] ?? null);
   }
 
@@ -624,7 +694,12 @@ export async function sendGpsPingNow(coords = null, force = false) {
           accuracy: pos.coords.accuracy,
           ts: Date.now(),
         };
-        const ok = await recordAndFlush(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, pos.timestamp || Date.now());
+        const ok = await recordAndFlush(
+          pos.coords.latitude,
+          pos.coords.longitude,
+          pos.coords.accuracy,
+          pos.timestamp || Date.now()
+        );
         resolve(ok);
       },
       () => resolve(false),
@@ -639,10 +714,8 @@ export function startCollectorGpsHeartbeat(getLatestCoordsFn = null) {
   if (!user || user.role !== 'collector') return;
   gpsLatestGetter = getLatestCoordsFn;
 
-  // Bind visibilitychange / pagehide / online lifecycle flush once
   gps.bindLifecycleFlush(transmitQueuedGpsItem);
 
-  // Continuous high-precision position watcher (collector-only) for crisp 15s movement points
   if (navigator.geolocation && gpsWatchId === null) {
     try {
       gpsWatchId = navigator.geolocation.watchPosition(
@@ -667,7 +740,6 @@ export function startCollectorGpsHeartbeat(getLatestCoordsFn = null) {
     await sendGpsPingNow(latest, force);
   };
 
-  // Attempt native Android Foreground Service watcher when running inside Capacitor APK
   gps.tryStartNativeForegroundTracking(async (pt) => {
     gpsWatchedCoords = { lat: pt.lat, lng: pt.lng, accuracy: pt.accuracy, ts: Date.now() };
     await sendGpsPingNow([pt.lat, pt.lng, pt.accuracy], false);
@@ -676,15 +748,15 @@ export function startCollectorGpsHeartbeat(getLatestCoordsFn = null) {
   if (!gpsVisibilityBound) {
     gpsVisibilityBound = true;
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && getStoredUser()?.role === 'collector' && getToken()) {
+      if (document.visibilityState === 'visible' && getStoredUser()?.role === 'collector' && hasActiveSession()) {
         checkSilentLiveBoostStatus();
         if (Date.now() - gpsLastSentTs >= 14000) tick(false);
       }
     });
   }
 
-  // Immediate first ping after 2s + precise 15s loop for collector movement history & silent live boost checks
-  setTimeout(() => {
+  gpsBootTimeout = setTimeout(() => {
+    gpsBootTimeout = null;
     gps.flushQueue(transmitQueuedGpsItem);
     tick(true);
   }, 2000);
@@ -692,13 +764,19 @@ export function startCollectorGpsHeartbeat(getLatestCoordsFn = null) {
 }
 
 export function stopCollectorGpsHeartbeat() {
+  if (gpsBootTimeout) {
+    clearTimeout(gpsBootTimeout);
+    gpsBootTimeout = null;
+  }
   if (gpsHeartbeatTimer) {
     clearInterval(gpsHeartbeatTimer);
     gpsHeartbeatTimer = null;
   }
   stopSilentLiveBoostLoop();
   if (gpsWatchId !== null && navigator.geolocation) {
-    try { navigator.geolocation.clearWatch(gpsWatchId); } catch {}
+    try {
+      navigator.geolocation.clearWatch(gpsWatchId);
+    } catch {}
     gpsWatchId = null;
   }
   gps.stopNativeForegroundTracking();
@@ -707,7 +785,7 @@ export function stopCollectorGpsHeartbeat() {
   gpsLiveBoostUntil = 0;
 }
 
-/* ==================== PIN LOCK & OPTIONAL WEBAUTHN BIOMETRY HELPERS ==================== */
+/* ==================== PIN LOCK & BIOMETRY HELPERS ==================== */
 
 export function getLockTimeoutMinutes() {
   const v = Number(localStorage.getItem(LOCK_TIMEOUT_KEY));
@@ -801,14 +879,13 @@ export async function verifyBiometryAndSession(user) {
   const assertion = await navigator.credentials.get({
     publicKey: {
       challenge,
-      allowCredentials: [{ type: 'public-key', id: b64ToBytes(credB64) }],
+      allowCredentials: [{ id: b64ToBytes(credB64), type: 'public-key' }],
       userVerification: 'required',
-      timeout: 45000,
+      timeout: 60000,
     },
   });
   if (!assertion) throw new Error('Verificación biométrica cancelada.');
-  // Worker session remains the source of truth!
   const me = await cfRequest('/api/auth/me', { skipAuthRedirect: true });
-  setSession(getToken(), me.user);
+  if (!me?.user) throw new Error('Sesión expirada.');
   return me.user;
 }

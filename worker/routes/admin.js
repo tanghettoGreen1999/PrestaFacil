@@ -1,26 +1,34 @@
 /**
  * Company Admin routes — Strictly scoped by session.company_id
- * Includes: Executive Overview, Collector Detail Sheet, PIN Reset,
- * Activity Feed, Soft-Delete Trash/Restore, and Secure JSON Backup Importer
+ * Executive Overview (approved loans only, real expenses, 7-day week), Collector Dossier,
+ * PIN Reset, Activity Feed, Soft-Delete Trash/Restore, and Secure JSON Backup Importer.
+ * (Cuadre de Caja / cash_closures completely removed per product specification.)
  */
 
-import { hashPassword, makeId } from '../lib/crypto.js';
+import { hashPassword, makeId, MAX_PASSWORD_LENGTH } from '../lib/crypto.js';
 import {
   json,
   badRequest,
   forbidden,
   notFound,
+  conflict,
   readJson,
   cleanText,
   validateUsername,
   roundMoney,
   isPositiveAmount,
   isValidDateStr,
+  isValidTimeStr,
   csvEscape,
+  escapeSqlLike,
+  decodePathParam,
   SECURITY_HEADERS,
 } from '../lib/http.js';
-import { logAudit, getPeruDateStr, computeLoanOverdueInfo, computePinStatus } from '../lib/db.js';
+import { logAudit, getPeruDateStr, computeLoanOverdueInfo, computePinStatus, touchCompanySync } from '../lib/db.js';
 import { previewJsonBackup, commitJsonBackup } from '../lib/importer.js';
+
+const LIVE_GPS_WINDOW_MS = 15 * 60 * 1000;
+const MAX_IMPORT_BODY_BYTES = 10 * 1024 * 1024; // 10 MB
 
 export async function handleAdminRoutes(path, method, request, env, session) {
   if (!path.startsWith('/api/admin/')) return null;
@@ -30,29 +38,49 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     if (!['admin', 'superadmin'].includes(session.role)) {
       return forbidden('Solo administradores pueden importar respaldos JSON.');
     }
-    const body = await readJson(request);
+    const body = await readJson(request, MAX_IMPORT_BODY_BYTES);
+    if (body.__payloadTooLarge) return json({ ok: false, error: 'El respaldo JSON supera el límite de 10 MB.' }, 413);
     const targetCompanyId = session.role === 'superadmin' ? cleanText(body.companyId, 64) : session.company_id;
     if (!targetCompanyId) return badRequest('Empresa destino requerida.');
+    if (session.role === 'superadmin') {
+      const cmp = await env.DB.prepare('SELECT id FROM companies WHERE id = ?').bind(targetCompanyId).first();
+      if (!cmp) return notFound('Empresa destino no encontrada.');
+    }
     if (!body.backup || typeof body.backup !== 'object') {
       return badRequest('Archivo de respaldo JSON inválido.');
     }
-    const preview = await previewJsonBackup(env, targetCompanyId, body.backup);
-    return json({ ok: true, ...preview });
+    try {
+      const preview = await previewJsonBackup(env, targetCompanyId, body.backup);
+      return json({ ok: true, ...preview });
+    } catch (err) {
+      if (err?.status) return json({ ok: false, error: err.message }, err.status);
+      throw err;
+    }
   }
 
   if (path === '/api/admin/import/commit' && method === 'POST') {
     if (!['admin', 'superadmin'].includes(session.role)) {
       return forbidden('Solo administradores pueden importar respaldos JSON.');
     }
-    const body = await readJson(request);
+    const body = await readJson(request, MAX_IMPORT_BODY_BYTES);
+    if (body.__payloadTooLarge) return json({ ok: false, error: 'El respaldo JSON supera el límite de 10 MB.' }, 413);
     const targetCompanyId = session.role === 'superadmin' ? cleanText(body.companyId, 64) : session.company_id;
     if (!targetCompanyId) return badRequest('Empresa destino requerida.');
+    if (session.role === 'superadmin') {
+      const cmp = await env.DB.prepare('SELECT id FROM companies WHERE id = ?').bind(targetCompanyId).first();
+      if (!cmp) return notFound('Empresa destino no encontrada.');
+    }
     if (!body.backup || typeof body.backup !== 'object') {
       return badRequest('Archivo de respaldo JSON inválido.');
     }
     const targetCollectorId = cleanText(body.collectorId || '', 64) || null;
-    const summary = await commitJsonBackup(env, session, targetCompanyId, body.backup, targetCollectorId);
-    return json({ ok: true, summary }, 201);
+    try {
+      const summary = await commitJsonBackup(env, session, targetCompanyId, body.backup, targetCollectorId);
+      return json({ ok: true, summary }, 201);
+    } catch (err) {
+      if (err?.status) return json({ ok: false, error: err.message }, err.status);
+      throw err;
+    }
   }
 
   if (session.role !== 'admin') return forbidden('Requiere rol administrador de empresa.');
@@ -71,7 +99,6 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       activeLoansRes,
       byColRes,
       methodsRes,
-      closuresRes,
       expensesRes,
       auditsRes,
       locsRes,
@@ -81,14 +108,26 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         .first(),
       env.DB.prepare(
         `SELECT
-           (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE company_id = ? AND paid_date = ?) AS collected_today,
+           (SELECT ROUND(COALESCE(SUM(amount), 0), 2) FROM payments WHERE company_id = ? AND paid_date = ?) AS collected_today,
            (SELECT COUNT(*) FROM payments WHERE company_id = ? AND paid_date = ?) AS payments_today,
-           (SELECT COALESCE(SUM(principal), 0) FROM loans WHERE company_id = ? AND start_date = ? AND deleted_at IS NULL) AS disbursed_today,
-           (SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE company_id = ? AND expense_date = ?) AS expenses_today,
-           (SELECT COALESCE(SUM(total - paid_amount), 0) FROM loans WHERE company_id = ? AND status = 'activo' AND deleted_at IS NULL) AS street_balance,
-           (SELECT COALESCE(SUM(daily_quota), 0) FROM loans WHERE company_id = ? AND status = 'activo' AND deleted_at IS NULL) AS daily_goal_total,
+           (SELECT ROUND(COALESCE(SUM(l.principal), 0), 2)
+              FROM loans l JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
+              WHERE l.company_id = ? AND l.start_date = ? AND l.deleted_at IS NULL AND c.deleted_at IS NULL
+                AND COALESCE(l.approval_status, 'approved') = 'approved') AS disbursed_today,
+           (SELECT ROUND(COALESCE(SUM(amount), 0), 2) FROM expenses WHERE company_id = ? AND expense_date = ?) AS expenses_today,
+           (SELECT ROUND(COALESCE(SUM(MAX(0, l.total - l.paid_amount)), 0), 2)
+              FROM loans l JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
+              WHERE l.company_id = ? AND l.status = 'activo' AND COALESCE(l.approval_status, 'approved') = 'approved'
+                AND l.deleted_at IS NULL AND c.deleted_at IS NULL) AS street_balance,
+           (SELECT ROUND(COALESCE(SUM(l.daily_quota), 0), 2)
+              FROM loans l JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
+              WHERE l.company_id = ? AND l.status = 'activo' AND COALESCE(l.approval_status, 'approved') = 'approved'
+                AND l.deleted_at IS NULL AND c.deleted_at IS NULL) AS daily_goal_total,
            (SELECT COUNT(*) FROM clients WHERE company_id = ? AND deleted_at IS NULL) AS clients_count,
-           (SELECT COUNT(*) FROM loans WHERE company_id = ? AND status = 'activo' AND deleted_at IS NULL) AS active_loans_count,
+           (SELECT COUNT(*)
+              FROM loans l JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
+              WHERE l.company_id = ? AND l.status = 'activo' AND COALESCE(l.approval_status, 'approved') = 'approved'
+                AND l.deleted_at IS NULL AND c.deleted_at IS NULL) AS active_loans_count,
            (SELECT COUNT(*) FROM users WHERE company_id = ? AND role = 'collector' AND status = 'active') AS collectors_count,
            (SELECT COALESCE(SUM(size_bytes), 0) FROM media_files WHERE company_id = ?) AS storage_bytes`
       )
@@ -114,16 +153,19 @@ export async function handleAdminRoutes(path, method, request, env, session) {
                 c.first_name, c.last_name, c.assigned_collector_id
          FROM loans l
          JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
-         WHERE l.company_id = ? AND l.status = 'activo' AND l.deleted_at IS NULL AND c.deleted_at IS NULL`
+         WHERE l.company_id = ? AND l.status = 'activo' AND COALESCE(l.approval_status, 'approved') = 'approved'
+           AND l.deleted_at IS NULL AND c.deleted_at IS NULL`
       )
         .bind(companyId)
         .all(),
       env.DB.prepare(
-        `SELECT u.id, u.full_name, u.username, u.pin_hash, u.pin_locked_until,
-                COALESCE(SUM(CASE WHEN p.paid_date = ? THEN p.amount ELSE 0 END), 0) AS collected_today,
-                COALESCE(SUM(CASE WHEN p.paid_date = ? AND p.method = 'Efectivo' THEN p.amount ELSE 0 END), 0) AS cash_today,
-                COALESCE(SUM(CASE WHEN p.paid_date = ? AND p.method = 'Yape' THEN p.amount ELSE 0 END), 0) AS yape_today,
-                COALESCE(SUM(CASE WHEN p.paid_date = ? AND p.method = 'Plin' THEN p.amount ELSE 0 END), 0) AS plin_today,
+        `SELECT u.id, u.full_name, u.username,
+                CASE WHEN u.pin_hash IS NOT NULL THEN 1 ELSE 0 END AS has_pin,
+                u.pin_locked_until,
+                ROUND(COALESCE(SUM(CASE WHEN p.paid_date = ? THEN p.amount ELSE 0 END), 0), 2) AS collected_today,
+                ROUND(COALESCE(SUM(CASE WHEN p.paid_date = ? AND p.method = 'Efectivo' THEN p.amount ELSE 0 END), 0), 2) AS cash_today,
+                ROUND(COALESCE(SUM(CASE WHEN p.paid_date = ? AND p.method = 'Yape' THEN p.amount ELSE 0 END), 0), 2) AS yape_today,
+                ROUND(COALESCE(SUM(CASE WHEN p.paid_date = ? AND p.method = 'Plin' THEN p.amount ELSE 0 END), 0), 2) AS plin_today,
                 COUNT(CASE WHEN p.paid_date = ? THEN 1 END) AS payments_today
          FROM users u
          LEFT JOIN payments p ON p.collector_id = u.id AND p.company_id = u.company_id
@@ -134,31 +176,20 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         .bind(today, today, today, today, today, companyId)
         .all(),
       env.DB.prepare(
-        `SELECT method, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count
+        `SELECT method, ROUND(COALESCE(SUM(amount), 0), 2) AS total, COUNT(*) AS count
          FROM payments
          WHERE company_id = ? AND paid_date = ?
          GROUP BY method`
       )
         .bind(companyId, today)
         .all(),
-      env.DB.prepare(
-        `SELECT cc.*, u.full_name AS collector_name, u.username AS collector_username
-         FROM cash_closures cc
-         LEFT JOIN users u ON u.id = cc.collector_id AND u.company_id = cc.company_id
-         WHERE cc.company_id = ?
-         ORDER BY cc.created_at DESC LIMIT 40`
-      )
-        .bind(companyId)
-        .all(),
-      env.DB.prepare(
-        `SELECT * FROM expenses WHERE company_id = ? ORDER BY created_at DESC LIMIT 40`
-      )
+      env.DB.prepare('SELECT * FROM expenses WHERE company_id = ? ORDER BY created_at DESC LIMIT 40')
         .bind(companyId)
         .all(),
       env.DB.prepare(
         `SELECT a.*, u.username, u.full_name
          FROM audit_logs a
-         LEFT JOIN users u ON u.id = a.user_id
+         LEFT JOIN users u ON u.id = a.user_id AND u.company_id = a.company_id
          WHERE a.company_id = ?
          ORDER BY a.created_at DESC LIMIT 50`
       )
@@ -234,15 +265,6 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         detail: `Mayor atraso: ${severeOverdueClients[0].clientName} (${severeOverdueClients[0].overdueDays}d)`,
       });
     }
-    const closures = closuresRes.results || [];
-    const shortageClosures = closures.filter((c) => c.close_date === today && Number(c.difference) < -0.01);
-    if (shortageClosures.length > 0) {
-      alerts.push({
-        level: 'warning',
-        title: `${shortageClosures.length} cuadre(s) con faltante hoy`,
-        detail: shortageClosures.map((s) => `${s.collector_name || 'Cobrador'}: S/ ${Number(s.difference).toFixed(2)}`).join(' · '),
-      });
-    }
     const storageMb = Number(kpis?.storage_bytes || 0) / 1048576;
     const storageLimit = Number(company?.storage_limit_mb || 500);
     if (storageLimit > 0 && storageMb / storageLimit >= 0.8) {
@@ -254,7 +276,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     }
     const locations = (locsRes.results || []).map((l) => ({
       ...l,
-      is_live: now - Number(l.updated_at || 0) < 20 * 60 * 1000,
+      is_live: now - Number(l.updated_at || 0) <= LIVE_GPS_WINDOW_MS,
     }));
     const recentGpsIds = new Set(locations.filter((l) => l.is_live).map((l) => l.user_id));
     const offlineCols = byCollector.filter((c) => !recentGpsIds.has(c.id));
@@ -274,17 +296,17 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     }
     const collectedTodayVal = roundMoney(kpis?.collected_today || 0);
     const disbursedTodayVal = roundMoney(kpis?.disbursed_today || 0);
-    const expensesTodayVal = 0;
-    const netCashTodayVal = roundMoney(collectedTodayVal - disbursedTodayVal);
+    const expensesTodayVal = roundMoney(kpis?.expenses_today || 0);
+    const netCashTodayVal = roundMoney(collectedTodayVal - disbursedTodayVal - expensesTodayVal);
 
-    // Multi-period real profitability (Hoy / Semana / Mes) — pure Cobros vs. Préstamos
+    // Multi-period real profitability (Hoy / Semana 7 días / Mes) including real operating expenses
     let interestEarnedToday = 0;
     let principalRecoveredToday = 0;
     let profitability = null;
     try {
       const [ty, tm, td] = today.split('-').map(Number);
       const todayUtc = new Date(Date.UTC(ty, tm - 1, td));
-      const dow = todayUtc.getUTCDay(); // 0=Sun..6=Sat
+      const dow = todayUtc.getUTCDay();
       const diffToMon = dow === 0 ? -6 : 1 - dow;
       const monUtc = new Date(Date.UTC(ty, tm - 1, td + diffToMon));
       const fmtYmd = (d) =>
@@ -295,7 +317,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       const trendStart = fmtYmd(new Date(Date.UTC(ty, tm - 1, td - 10)));
       const queryStart = trendStart < earliestDate ? trendStart : earliestDate;
 
-      const [payDailyRes, loanDailyRes] = await Promise.all([
+      const [payDailyRes, loanDailyRes, expDailyRes] = await Promise.all([
         env.DB.prepare(
           `SELECT p.paid_date AS dt,
                   COALESCE(SUM(p.amount), 0) AS collected,
@@ -309,10 +331,21 @@ export async function handleAdminRoutes(path, method, request, env, session) {
           .bind(companyId, queryStart, today)
           .all(),
         env.DB.prepare(
-          `SELECT start_date AS dt, COALESCE(SUM(principal), 0) AS total
-           FROM loans
-           WHERE company_id = ? AND start_date >= ? AND start_date <= ? AND deleted_at IS NULL
-           GROUP BY start_date`
+          `SELECT l.start_date AS dt, COALESCE(SUM(l.principal), 0) AS total
+           FROM loans l
+           JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
+           WHERE l.company_id = ? AND l.start_date >= ? AND l.start_date <= ?
+             AND l.deleted_at IS NULL AND c.deleted_at IS NULL
+             AND COALESCE(l.approval_status, 'approved') = 'approved'
+           GROUP BY l.start_date`
+        )
+          .bind(companyId, queryStart, today)
+          .all(),
+        env.DB.prepare(
+          `SELECT expense_date AS dt, COALESCE(SUM(amount), 0) AS total
+           FROM expenses
+           WHERE company_id = ? AND expense_date >= ? AND expense_date <= ?
+           GROUP BY expense_date`
         )
           .bind(companyId, queryStart, today)
           .all(),
@@ -322,6 +355,8 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       for (const r of payDailyRes.results || []) payByDate.set(r.dt, r);
       const loanByDate = new Map();
       for (const r of loanDailyRes.results || []) loanByDate.set(r.dt, Number(r.total || 0));
+      const expByDate = new Map();
+      for (const r of expDailyRes.results || []) expByDate.set(r.dt, Number(r.total || 0));
 
       const dayNamesShort = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
       const buildDayBucket = (dtStr) => {
@@ -330,6 +365,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         const intr = roundMoney(pr?.int_earned || 0);
         const prin = roundMoney(pr?.prin_rec || 0);
         const lent = roundMoney(loanByDate.get(dtStr) || 0);
+        const exp = roundMoney(expByDate.get(dtStr) || 0);
         const [yy, mm, dd] = dtStr.split('-').map(Number);
         const dObj = new Date(Date.UTC(yy, mm - 1, dd));
         return {
@@ -339,8 +375,8 @@ export async function handleAdminRoutes(path, method, request, env, session) {
           collected: col,
           principalRecovered: prin,
           interestEarned: intr,
-          expenses: 0,
-          netProfit: intr,
+          expenses: exp,
+          netProfit: roundMoney(intr - exp),
           disbursed: lent,
         };
       };
@@ -358,8 +394,9 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         cursor = new Date(cursor.getTime() - 86400000);
       }
 
+      // Full 7-day week (Mon–Sun) so Sunday payments/expenses are never dropped
       const weekSeries = [];
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 7; i++) {
         const dStr = fmtYmd(new Date(monUtc.getTime() + i * 86400000));
         weekSeries.push(buildDayBucket(dStr));
       }
@@ -367,13 +404,14 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         const collected = roundMoney(arr.reduce((s, x) => s + x.collected, 0));
         const principalRecovered = roundMoney(arr.reduce((s, x) => s + x.principalRecovered, 0));
         const interestEarned = roundMoney(arr.reduce((s, x) => s + x.interestEarned, 0));
+        const expenses = roundMoney(arr.reduce((s, x) => s + x.expenses, 0));
         const disbursed = roundMoney(arr.reduce((s, x) => s + x.disbursed, 0));
         return {
           collected,
           principalRecovered,
           interestEarned,
-          expenses: 0,
-          netProfit: interestEarned,
+          expenses,
+          netProfit: roundMoney(interestEarned - expenses),
           disbursed,
           series: arr,
         };
@@ -385,7 +423,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         const dStart = w * 7 + 1;
         if (dStart > daysInMonth) break;
         const dEnd = Math.min(daysInMonth, dStart + 6);
-        let col = 0, prin = 0, intr = 0, lent = 0;
+        let col = 0, prin = 0, intr = 0, lent = 0, exp = 0;
         for (let dayNum = dStart; dayNum <= dEnd; dayNum++) {
           const dtStr = `${ty}-${String(tm).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
           const b = buildDayBucket(dtStr);
@@ -393,6 +431,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
           prin += b.principalRecovered;
           intr += b.interestEarned;
           lent += b.disbursed;
+          exp += b.expenses;
         }
         monthBuckets.push({
           date: `${ty}-${String(tm).padStart(2, '0')}-${String(dStart).padStart(2, '0')}`,
@@ -402,8 +441,8 @@ export async function handleAdminRoutes(path, method, request, env, session) {
           collected: roundMoney(col),
           principalRecovered: roundMoney(prin),
           interestEarned: roundMoney(intr),
-          expenses: 0,
-          netProfit: roundMoney(intr),
+          expenses: roundMoney(exp),
+          netProfit: roundMoney(intr - exp),
           disbursed: roundMoney(lent),
         });
       }
@@ -413,19 +452,21 @@ export async function handleAdminRoutes(path, method, request, env, session) {
           collected: todayBucket.collected,
           principalRecovered: todayBucket.principalRecovered,
           interestEarned: todayBucket.interestEarned,
-          expenses: 0,
-          netProfit: todayBucket.interestEarned,
+          expenses: todayBucket.expenses,
+          netProfit: todayBucket.netProfit,
           disbursed: todayBucket.disbursed,
           series: recent6,
         },
         week: sumSeries(weekSeries),
         month: sumSeries(monthBuckets),
       };
-    } catch {
-      interestEarnedToday = roundMoney(collectedTodayVal * 0.167);
-      principalRecoveredToday = roundMoney(collectedTodayVal - interestEarnedToday);
+    } catch (err) {
+      console.error('[Admin Overview] Profitability query error:', err);
+      interestEarnedToday = 0;
+      principalRecoveredToday = 0;
     }
-    const netProfitToday = roundMoney(interestEarnedToday);
+
+    const netProfitToday = roundMoney(interestEarnedToday - expensesTodayVal);
     const weeklyProjectedCollection = roundMoney(Number(kpis?.daily_goal_total || 0) * 6);
 
     let pendingLoans = [];
@@ -492,14 +533,13 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       byCollector,
       ranking: byCollector,
       methodsToday: methodsRes.results || [],
-      closures,
       expenses: expensesRes.results || [],
       audits: auditsRes.results || [],
       locations,
     });
   }
 
-  // GET /api/admin/gps-settings — Company GPS trail tracking configuration
+  // GET /api/admin/gps-settings (no runtime DDL on normal path)
   if (path === '/api/admin/gps-settings' && method === 'GET') {
     const defaults = {
       enabled: true,
@@ -510,18 +550,6 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       updatedAt: 0,
     };
     try {
-      await env.DB.prepare(
-        `CREATE TABLE IF NOT EXISTS company_gps_settings (
-           company_id TEXT PRIMARY KEY,
-           enabled INTEGER NOT NULL DEFAULT 1,
-           mode TEXT NOT NULL DEFAULT 'workhours',
-           work_start TEXT NOT NULL DEFAULT '07:00',
-           work_end TEXT NOT NULL DEFAULT '20:00',
-           retention_days INTEGER NOT NULL DEFAULT 2,
-           updated_at INTEGER NOT NULL,
-           updated_by TEXT
-         )`
-      ).run();
       const row = await env.DB.prepare(
         `SELECT enabled, mode, work_start, work_end, retention_days, updated_at
          FROM company_gps_settings WHERE company_id = ?`
@@ -534,8 +562,8 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         settings: {
           enabled: Number(row.enabled) !== 0,
           mode: row.mode === 'allday' ? 'allday' : 'workhours',
-          workStart: /^\d{2}:\d{2}$/.test(String(row.work_start || '')) ? row.work_start : '07:00',
-          workEnd: /^\d{2}:\d{2}$/.test(String(row.work_end || '')) ? row.work_end : '20:00',
+          workStart: isValidTimeStr(String(row.work_start || '')) ? row.work_start : '07:00',
+          workEnd: isValidTimeStr(String(row.work_end || '')) ? row.work_end : '20:00',
           retentionDays: Math.min(15, Math.max(1, Number(row.retention_days || 2))),
           updatedAt: Number(row.updated_at || 0),
         },
@@ -545,19 +573,36 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     }
   }
 
-  // PUT /api/admin/gps-settings — Save company GPS trail tracking schedule & retention
+  // PUT /api/admin/gps-settings — Fixed 5-arg logAudit signature
   if (path === '/api/admin/gps-settings' && method === 'PUT') {
     const body = await readJson(request);
     const enabled = body.enabled !== false && body.enabled !== 0;
     const mode = body.mode === 'allday' ? 'allday' : 'workhours';
-    const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
-    const workStart = timeRe.test(String(body.workStart || '')) ? String(body.workStart) : '07:00';
-    const workEnd = timeRe.test(String(body.workEnd || '')) ? String(body.workEnd) : '20:00';
+    const workStart = isValidTimeStr(String(body.workStart || '')) ? String(body.workStart) : '07:00';
+    const workEnd = isValidTimeStr(String(body.workEnd || '')) ? String(body.workEnd) : '20:00';
     const allowedDays = new Set([1, 2, 3, 7, 15]);
     const reqDays = Number(body.retentionDays || 2);
     const retentionDays = allowedDays.has(reqDays) ? reqDays : Math.min(15, Math.max(1, Math.round(reqDays) || 2));
 
+    const upsertSql = `INSERT INTO company_gps_settings (company_id, enabled, mode, work_start, work_end, retention_days, updated_at, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(company_id) DO UPDATE SET
+           enabled = excluded.enabled,
+           mode = excluded.mode,
+           work_start = excluded.work_start,
+           work_end = excluded.work_end,
+           retention_days = excluded.retention_days,
+           updated_at = excluded.updated_at,
+           updated_by = excluded.updated_by`;
+
     try {
+      await env.DB.prepare(upsertSql)
+        .bind(companyId, enabled ? 1 : 0, mode, workStart, workEnd, retentionDays, now, session.user_id)
+        .run();
+    } catch (err) {
+      if (!String(err?.message || '').includes('no such table')) {
+        return badRequest('No se pudo guardar la configuración de rastreo GPS.');
+      }
       await env.DB.prepare(
         `CREATE TABLE IF NOT EXISTS company_gps_settings (
            company_id TEXT PRIMARY KEY,
@@ -567,48 +612,36 @@ export async function handleAdminRoutes(path, method, request, env, session) {
            work_end TEXT NOT NULL DEFAULT '20:00',
            retention_days INTEGER NOT NULL DEFAULT 2,
            updated_at INTEGER NOT NULL,
-           updated_by TEXT
+           updated_by TEXT,
+           FOREIGN KEY (company_id) REFERENCES companies(id)
          )`
       ).run();
-      await env.DB.prepare(
-        `INSERT INTO company_gps_settings (company_id, enabled, mode, work_start, work_end, retention_days, updated_at, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(company_id) DO UPDATE SET
-           enabled = excluded.enabled,
-           mode = excluded.mode,
-           work_start = excluded.work_start,
-           work_end = excluded.work_end,
-           retention_days = excluded.retention_days,
-           updated_at = excluded.updated_at,
-           updated_by = excluded.updated_by`
-      )
+      await env.DB.prepare(upsertSql)
         .bind(companyId, enabled ? 1 : 0, mode, workStart, workEnd, retentionDays, now, session.user_id)
         .run();
-
-      // Immediately enforce new retention cutoff on existing trail history
-      const cutoff = now - retentionDays * 24 * 60 * 60 * 1000;
-      await env.DB.prepare(`DELETE FROM collector_location_history WHERE company_id = ? AND recorded_at < ?`)
-        .bind(companyId, cutoff)
-        .run();
-
-      await logAudit(env, session, companyId, 'gps_settings_updated', 'gps_settings', companyId, {
-        enabled,
-        mode,
-        workStart,
-        workEnd,
-        retentionDays,
-      });
-
-      return json({
-        ok: true,
-        settings: { enabled, mode, workStart, workEnd, retentionDays, updatedAt: now },
-      });
-    } catch {
-      return badRequest('No se pudo guardar la configuración de rastreo GPS.');
     }
+
+    const cutoff = now - retentionDays * 24 * 60 * 60 * 1000;
+    await env.DB.prepare('DELETE FROM collector_location_history WHERE company_id = ? AND recorded_at < ?')
+      .bind(companyId, cutoff)
+      .run()
+      .catch(() => {});
+
+    await logAudit(
+      env,
+      companyId,
+      session.user_id,
+      'ACTUALIZAR_GPS',
+      `enabled=${enabled}, mode=${mode}, horario=${workStart}-${workEnd}, retencion=${retentionDays}d`
+    );
+
+    return json({
+      ok: true,
+      settings: { enabled, mode, workStart, workEnd, retentionDays, updatedAt: now },
+    });
   }
 
-  // POST /api/admin/locations/live-request — Silent on-demand live GPS boost (30s, 60s, 300s, 600s; default 30s)
+  // POST /api/admin/locations/live-request
   if (path === '/api/admin/locations/live-request' && method === 'POST') {
     const body = await readJson(request);
     const allowedDurations = new Set([30, 60, 300, 600]);
@@ -616,90 +649,71 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     const durationSec = allowedDurations.has(reqSec) ? reqSec : 30;
     const requestedUntil = now + durationSec * 1000;
 
+    const upsertSql = `INSERT INTO live_tracking_requests (company_id, requested_until, requested_by, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(company_id) DO UPDATE SET
+         requested_until = excluded.requested_until,
+         requested_by = excluded.requested_by,
+         updated_at = excluded.updated_at`;
+
     try {
+      await env.DB.prepare(upsertSql).bind(companyId, requestedUntil, session.user_id, now).run();
+    } catch (err) {
+      if (!String(err?.message || '').includes('no such table')) {
+        return badRequest('No se pudo iniciar la solicitud de ubicación en vivo.');
+      }
       await env.DB.prepare(
         `CREATE TABLE IF NOT EXISTS live_tracking_requests (
            company_id TEXT PRIMARY KEY,
            requested_until INTEGER NOT NULL,
            requested_by TEXT,
-           updated_at INTEGER NOT NULL
+           updated_at INTEGER NOT NULL,
+           FOREIGN KEY (company_id) REFERENCES companies(id)
          )`
       ).run();
-      await env.DB.prepare(
-        `INSERT INTO live_tracking_requests (company_id, requested_until, requested_by, updated_at)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(company_id) DO UPDATE SET
-           requested_until = excluded.requested_until,
-           requested_by = excluded.requested_by,
-           updated_at = excluded.updated_at`
-      )
-        .bind(companyId, requestedUntil, session.user_id, now)
-        .run();
-    } catch (err) {
-      return badRequest('No se pudo iniciar la solicitud de ubicación en vivo.');
+      await env.DB.prepare(upsertSql).bind(companyId, requestedUntil, session.user_id, now).run();
     }
 
     return json({
       ok: true,
-      liveBoost: {
-        active: true,
-        durationSec,
-        requestedUntil,
-        remainingSec: durationSec,
-      },
+      liveBoost: { active: true, durationSec, requestedUntil, remainingSec: durationSec },
     });
   }
 
-  // GET /api/admin/locations — Real-time + last-known collector GPS positions + live boost status
+  // GET /api/admin/locations — Single ROW_NUMBER() CTE instead of 4 correlated subqueries
   if (path === '/api/admin/locations' && method === 'GET') {
-    const rows = await env.DB.prepare(
-      `SELECT u.id AS user_id, u.full_name, u.username, u.status AS user_status,
-              COALESCE(
-                l.lat,
-                (SELECT h.lat FROM collector_location_history h
-                 WHERE h.company_id = u.company_id AND h.user_id = u.id
-                 ORDER BY h.recorded_at DESC LIMIT 1)
-              ) AS lat,
-              COALESCE(
-                l.lng,
-                (SELECT h.lng FROM collector_location_history h
-                 WHERE h.company_id = u.company_id AND h.user_id = u.id
-                 ORDER BY h.recorded_at DESC LIMIT 1)
-              ) AS lng,
-              COALESCE(
-                l.accuracy,
-                (SELECT h.accuracy FROM collector_location_history h
-                 WHERE h.company_id = u.company_id AND h.user_id = u.id
-                 ORDER BY h.recorded_at DESC LIMIT 1)
-              ) AS accuracy,
-              COALESCE(
-                l.updated_at,
-                (SELECT h.recorded_at FROM collector_location_history h
-                 WHERE h.company_id = u.company_id AND h.user_id = u.id
-                 ORDER BY h.recorded_at DESC LIMIT 1)
-              ) AS updated_at
-       FROM users u
-       LEFT JOIN collector_locations l ON l.user_id = u.id AND l.company_id = u.company_id
-       WHERE u.company_id = ? AND u.role = 'collector' AND u.status = 'active'
-       ORDER BY updated_at DESC, u.full_name ASC`
-    )
-      .bind(companyId)
-      .all();
-
-    let liveBoost = { active: false, requestedUntil: 0, remainingSec: 0 };
-    try {
-      const lr = await env.DB.prepare('SELECT requested_until FROM live_tracking_requests WHERE company_id = ?')
+    const [rows, liveBoostRow] = await Promise.all([
+      env.DB.prepare(
+        `WITH latest_hist AS (
+           SELECT user_id, lat, lng, accuracy, recorded_at,
+                  ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY recorded_at DESC) AS rn
+           FROM collector_location_history
+           WHERE company_id = ?
+         )
+         SELECT u.id AS user_id, u.full_name, u.username, u.status AS user_status,
+                COALESCE(l.lat, lh.lat) AS lat,
+                COALESCE(l.lng, lh.lng) AS lng,
+                COALESCE(l.accuracy, lh.accuracy) AS accuracy,
+                COALESCE(l.updated_at, lh.recorded_at) AS updated_at
+         FROM users u
+         LEFT JOIN collector_locations l ON l.user_id = u.id AND l.company_id = u.company_id
+         LEFT JOIN latest_hist lh ON lh.user_id = u.id AND lh.rn = 1
+         WHERE u.company_id = ? AND u.role = 'collector' AND u.status = 'active'
+         ORDER BY updated_at DESC, u.full_name ASC`
+      )
+        .bind(companyId, companyId)
+        .all(),
+      env.DB.prepare('SELECT requested_until FROM live_tracking_requests WHERE company_id = ?')
         .bind(companyId)
-        .first();
-      const until = Number(lr?.requested_until || 0);
-      if (until > now) {
-        liveBoost = {
-          active: true,
-          requestedUntil: until,
-          remainingSec: Math.max(0, Math.ceil((until - now) / 1000)),
-        };
-      }
-    } catch {}
+        .first()
+        .catch(() => null),
+    ]);
+
+    const until = Number(liveBoostRow?.requested_until || 0);
+    const liveBoost =
+      until > now
+        ? { active: true, requestedUntil: until, remainingSec: Math.max(0, Math.ceil((until - now) / 1000)) }
+        : { active: false, requestedUntil: 0, remainingSec: 0 };
 
     const locations = (rows.results || []).map((r) => {
       const latNum = r.lat !== null && r.lat !== undefined ? Number(r.lat) : NaN;
@@ -708,7 +722,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       const updatedAt = r.updated_at ? Number(r.updated_at) : null;
       const minutesAgo = updatedAt ? Math.max(0, Math.round((now - updatedAt) / 60000)) : null;
       const secondsAgo = updatedAt ? Math.max(0, Math.round((now - updatedAt) / 1000)) : null;
-      const isLive = hasLoc && updatedAt !== null && now - updatedAt <= 15 * 60 * 1000;
+      const isLive = hasLoc && updatedAt !== null && now - updatedAt <= LIVE_GPS_WINDOW_MS;
       return {
         user_id: r.user_id,
         full_name: r.full_name,
@@ -726,14 +740,13 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     return json({ ok: true, serverTime: now, liveBoost, locations });
   }
 
-  // GET /api/admin/locations/history?collectorId=&date=YYYY-MM-DD&from=HH:MM&to=HH:MM
+  // GET /api/admin/locations/history
   if (path === '/api/admin/locations/history' && method === 'GET') {
-    const url = new URL(request.url);
     const collectorId = cleanText(url.searchParams.get('collectorId') || '', 64);
     const dateParam = url.searchParams.get('date') || today;
     const targetDate = isValidDateStr(dateParam) ? dateParam : today;
-    const fromTime = /^\d{2}:\d{2}$/.test(url.searchParams.get('from') || '') ? url.searchParams.get('from') : '00:00';
-    const toTime = /^\d{2}:\d{2}$/.test(url.searchParams.get('to') || '') ? url.searchParams.get('to') : '23:59';
+    const fromTime = isValidTimeStr(url.searchParams.get('from') || '') ? url.searchParams.get('from') : '00:00';
+    const toTime = isValidTimeStr(url.searchParams.get('to') || '') ? url.searchParams.get('to') : '23:59';
 
     if (!collectorId) return badRequest('Selecciona un cobrador para ver su recorrido.');
 
@@ -744,7 +757,6 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       .first();
     if (!collector) return notFound('Cobrador no encontrado en tu empresa.');
 
-    // Compute Peru (UTC-5) epoch range for the requested date and time window
     const startEpoch = Date.parse(`${targetDate}T${fromTime}:00-05:00`);
     const endEpoch = Date.parse(`${targetDate}T${toTime}:59-05:00`);
 
@@ -756,7 +768,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
          WHERE company_id = ? AND user_id = ? AND recorded_date = ?
            AND recorded_at >= ? AND recorded_at <= ?
          ORDER BY recorded_at ASC
-         LIMIT 500`
+         LIMIT 501`
       )
         .bind(companyId, collectorId, targetDate, startEpoch, endEpoch)
         .all();
@@ -765,14 +777,15 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       rawPoints = [];
     }
 
+    const truncated = rawPoints.length > 500;
+    const slicedPoints = truncated ? rawPoints.slice(0, 500) : rawPoints;
+
     const fmtPeruTime = (ts) => {
       const d = new Date(Number(ts) - 5 * 3600 * 1000);
-      const hh = String(d.getUTCHours()).padStart(2, '0');
-      const mm = String(d.getUTCMinutes()).padStart(2, '0');
-      return `${hh}:${mm}`;
+      return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
     };
 
-    const points = rawPoints.map((p) => ({
+    const points = slicedPoints.map((p) => ({
       lat: Number(p.lat),
       lng: Number(p.lng),
       accuracy: p.accuracy !== null && p.accuracy !== undefined ? Number(p.accuracy) : null,
@@ -780,7 +793,6 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       time: fmtPeruTime(p.recorded_at),
     }));
 
-    // Also compute total distance walked/driven (meters)
     let totalMeters = 0;
     const toRad = (deg) => (deg * Math.PI) / 180;
     for (let i = 1; i < points.length; i++) {
@@ -794,7 +806,6 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       totalMeters += 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
     }
 
-    // Payment stops made by this collector on that day inside the time window
     const payRes = await env.DB.prepare(
       `SELECT p.id, p.loan_id, p.amount, p.method, p.paid_time, p.created_at,
               c.id AS client_id, c.first_name, c.last_name, c.phone AS client_phone, c.dni AS client_dni, c.lat, c.lng
@@ -830,19 +841,20 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       from: fromTime,
       to: toTime,
       totalKm: Number((totalMeters / 1000).toFixed(2)),
+      truncated,
       points,
       stops,
     });
   }
 
-  // GET /api/admin/collectors — Includes PIN status ONLY (never pin_hash!) + phone & last password rotation
+  // GET /api/admin/collectors
   if (path === '/api/admin/collectors' && method === 'GET') {
     let rows;
     try {
       rows = await env.DB.prepare(
         `SELECT u.id, u.username, u.full_name, u.phone, u.status, u.created_at,
-                u.password_updated_at, u.pin_hash, u.pin_attempts, u.pin_locked_until, u.pin_updated_at,
-                u.max_auto_loan_amount,
+                u.password_updated_at, CASE WHEN u.pin_hash IS NOT NULL THEN 1 ELSE 0 END AS has_pin,
+                u.pin_attempts, u.pin_locked_until, u.pin_updated_at, u.max_auto_loan_amount,
                 (SELECT COUNT(*) FROM clients c WHERE c.company_id = u.company_id AND c.assigned_collector_id = u.id AND c.deleted_at IS NULL) AS client_count,
                 (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.company_id = u.company_id AND p.collector_id = u.id AND p.paid_date = ?) AS collected_today,
                 (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.company_id = u.company_id AND p.collector_id = u.id AND p.paid_date = ? AND p.method = 'Efectivo') AS cash_today,
@@ -854,10 +866,12 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       )
         .bind(today, today, today, today, companyId)
         .all();
-    } catch {
+    } catch (err) {
+      if (!String(err?.message || '').includes('no such column')) throw err;
       rows = await env.DB.prepare(
         `SELECT u.id, u.username, u.full_name, u.status, u.created_at,
-                u.pin_hash, u.pin_attempts, u.pin_locked_until, u.pin_updated_at,
+                CASE WHEN u.pin_hash IS NOT NULL THEN 1 ELSE 0 END AS has_pin,
+                u.pin_attempts, u.pin_locked_until, u.pin_updated_at,
                 (SELECT COUNT(*) FROM clients c WHERE c.company_id = u.company_id AND c.assigned_collector_id = u.id AND c.deleted_at IS NULL) AS client_count,
                 (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.company_id = u.company_id AND p.collector_id = u.id AND p.paid_date = ?) AS collected_today,
                 (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.company_id = u.company_id AND p.collector_id = u.id AND p.paid_date = ? AND p.method = 'Efectivo') AS cash_today,
@@ -894,27 +908,22 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     return json({ ok: true, collectors });
   }
 
-  // GET /api/admin/collectors/:id/detail — Full Collector Dossier for Company Admin
+  // GET /api/admin/collectors/:id/detail
   const colDetailMatch = path.match(/^\/api\/admin\/collectors\/([^/]+)\/detail$/);
   if (colDetailMatch && method === 'GET') {
-    const colId = colDetailMatch[1];
-    let col = null;
-    try {
-      col = await env.DB.prepare(
-        `SELECT id, username, full_name, phone, status, created_at, password_updated_at, max_auto_loan_amount, pin_hash, pin_attempts, pin_locked_until, pin_updated_at
-         FROM users WHERE id = ? AND company_id = ? AND role = 'collector'`
-      )
-        .bind(colId, companyId)
-        .first();
-    } catch {
-      col = await env.DB.prepare(
-        `SELECT id, username, full_name, status, created_at, pin_hash, pin_attempts, pin_locked_until, pin_updated_at
-         FROM users WHERE id = ? AND company_id = ? AND role = 'collector'`
-      )
-        .bind(colId, companyId)
-        .first();
-    }
+    const colId = decodePathParam(colDetailMatch[1]);
+    const col = await env.DB.prepare(
+      `SELECT id, username, full_name, phone, status, created_at, password_updated_at, max_auto_loan_amount,
+              CASE WHEN pin_hash IS NOT NULL THEN 1 ELSE 0 END AS has_pin,
+              pin_attempts, pin_locked_until, pin_updated_at
+       FROM users WHERE id = ? AND company_id = ? AND role = 'collector'`
+    )
+      .bind(colId, companyId)
+      .first();
     if (!col) return notFound('Cobrador no encontrado en tu empresa.');
+
+    const safeLikeUsername = `%${escapeSqlLike(col.username)}%`;
+    const safeLikeId = `%${escapeSqlLike(colId)}%`;
 
     const [clientsRes, loansRes, todayPayRow, recentPaysRes, locRow, auditsRes, mediaRes] = await Promise.all([
       env.DB.prepare(
@@ -948,19 +957,26 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       )
         .bind(companyId, colId)
         .all(),
-      env.DB.prepare(`SELECT * FROM collector_locations WHERE user_id = ? AND company_id = ?`)
+      env.DB.prepare('SELECT * FROM collector_locations WHERE user_id = ? AND company_id = ?')
         .bind(colId, companyId)
         .first(),
       env.DB.prepare(
         `SELECT a.*, u.username FROM audit_logs a
-         LEFT JOIN users u ON u.id = a.user_id
-         WHERE a.company_id = ? AND (a.user_id = ? OR a.detail LIKE ? OR a.detail LIKE ?)
+         LEFT JOIN users u ON u.id = a.user_id AND u.company_id = a.company_id
+         WHERE a.company_id = ? AND (a.user_id = ? OR a.detail LIKE ? ESCAPE '\\' OR a.detail LIKE ? ESCAPE '\\')
          ORDER BY a.created_at DESC LIMIT 25`
       )
-        .bind(companyId, colId, `%${col.username}%`, `%${colId}%`)
+        .bind(companyId, colId, safeLikeUsername, safeLikeId)
         .all(),
-      env.DB.prepare(`SELECT client_id, COUNT(*) AS cnt FROM media_files WHERE company_id = ? GROUP BY client_id`)
-        .bind(companyId)
+      // Scoped strictly to this collector's clients (instead of scanning entire company media_files)
+      env.DB.prepare(
+        `SELECT m.client_id, COUNT(*) AS cnt
+         FROM media_files m
+         JOIN clients c ON c.id = m.client_id AND c.company_id = m.company_id
+         WHERE m.company_id = ? AND c.assigned_collector_id = ? AND c.deleted_at IS NULL
+         GROUP BY m.client_id`
+      )
+        .bind(companyId, colId)
         .all(),
     ]);
 
@@ -972,7 +988,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     for (const l of loans) {
       if (!loansByClient.has(l.client_id)) loansByClient.set(l.client_id, []);
       loansByClient.get(l.client_id).push(l);
-      if (l.status === 'activo') {
+      if (l.status === 'activo' && (!l.approval_status || l.approval_status === 'approved')) {
         dailyGoal += Number(l.daily_quota || 0);
         streetBalance += Math.max(0, Number(l.total) - Number(l.paid_amount));
       }
@@ -980,7 +996,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
 
     const clients = (clientsRes.results || []).map((c) => {
       const cliLoans = loansByClient.get(c.id) || [];
-      const activeLoans = cliLoans.filter((l) => l.status === 'activo');
+      const activeLoans = cliLoans.filter((l) => l.status === 'activo' && (!l.approval_status || l.approval_status === 'approved'));
       const paidLoans = cliLoans.filter((l) => l.status === 'pagado');
       let maxOverdue = 0;
       let rem = 0;
@@ -992,13 +1008,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         if (info.overdueDays > maxOverdue) maxOverdue = info.overdueDays;
       }
       const loanStatus =
-        maxOverdue > 0
-          ? 'mora'
-          : activeLoans.length > 0
-            ? 'al_dia'
-            : paidLoans.length > 0
-              ? 'pagado'
-              : 'sin_credito';
+        maxOverdue > 0 ? 'mora' : activeLoans.length > 0 ? 'al_dia' : paidLoans.length > 0 ? 'pagado' : 'sin_credito';
       return {
         id: c.id,
         first_name: c.first_name,
@@ -1052,7 +1062,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
             lng: locRow.lng,
             accuracy: locRow.accuracy,
             updated_at: locRow.updated_at,
-            is_live: now - Number(locRow.updated_at || 0) < 20 * 60 * 1000,
+            is_live: now - Number(locRow.updated_at || 0) <= LIVE_GPS_WINDOW_MS,
           }
         : null,
       clients,
@@ -1061,10 +1071,10 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     });
   }
 
-  // POST /api/admin/collectors/:id/reset-pin — Admin resets collector's PIN & audits
+  // POST /api/admin/collectors/:id/reset-pin
   const colResetPinMatch = path.match(/^\/api\/admin\/collectors\/([^/]+)\/reset-pin$/);
   if (colResetPinMatch && method === 'POST') {
-    const colId = colResetPinMatch[1];
+    const colId = decodePathParam(colResetPinMatch[1]);
     const target = await env.DB.prepare(
       `SELECT id, username, full_name FROM users WHERE id = ? AND company_id = ? AND role = 'collector'`
     )
@@ -1094,8 +1104,8 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       rawCap !== undefined && rawCap !== null && String(rawCap).trim() !== '' && Number(rawCap) > 0
         ? roundMoney(Number(rawCap))
         : null;
-    if (!username || !fullName || password.length < 6) {
-      return badRequest('Nombre completo, usuario válido (3-32 chars) y clave (mín. 6) requeridos.');
+    if (!username || !fullName || password.length < 6 || password.length > MAX_PASSWORD_LENGTH) {
+      return badRequest('Nombre completo, usuario válido (3-32 chars) y clave (6–128 chars) requeridos.');
     }
 
     const [limitRow, dup] = await Promise.all([
@@ -1109,7 +1119,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(username).first(),
     ]);
 
-    if (dup) return badRequest('Ese usuario ya está registrado en la plataforma.');
+    if (dup) return conflict('Ese usuario ya está registrado en la plataforma.');
     if (limitRow && Number(limitRow.active_count) >= Number(limitRow.max_collectors)) {
       return forbidden(`Has alcanzado el límite de ${limitRow.max_collectors} cobradores activos de tu plan.`);
     }
@@ -1123,31 +1133,31 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       )
         .bind(id, companyId, username, hashed, fullName, phone || null, now, maxAutoLoanAmount, session.user_id, now)
         .run();
-    } catch {
-      try {
-        await env.DB.prepare(
-          `INSERT INTO users (id, company_id, username, password_hash, full_name, phone, role, status, password_updated_at, created_by, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, 'collector', 'active', ?, ?, ?)`
-        )
-          .bind(id, companyId, username, hashed, fullName, phone || null, now, session.user_id, now)
-          .run();
-      } catch {
-        await env.DB.prepare(
-          `INSERT INTO users (id, company_id, username, password_hash, full_name, role, status, created_by, created_at)
-           VALUES (?, ?, ?, ?, ?, 'collector', 'active', ?, ?)`
-        )
-          .bind(id, companyId, username, hashed, fullName, session.user_id, now)
-          .run();
-      }
+    } catch (err) {
+      const msg = String(err?.message || '');
+      if (msg.includes('UNIQUE')) return conflict('Ese usuario ya está registrado en la plataforma.');
+      if (!msg.includes('no such column')) throw err;
+      await env.DB.prepare(
+        `INSERT INTO users (id, company_id, username, password_hash, full_name, role, status, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, 'collector', 'active', ?, ?)`
+      )
+        .bind(id, companyId, username, hashed, fullName, session.user_id, now)
+        .run();
     }
-    await logAudit(env, companyId, session.user_id, 'CREAR_COBRADOR', `Alta de ${fullName} (${username})${maxAutoLoanAmount ? ` · Tope autónomo S/${maxAutoLoanAmount}` : ''}`);
+    await logAudit(
+      env,
+      companyId,
+      session.user_id,
+      'CREAR_COBRADOR',
+      `Alta de ${fullName} (${username})${maxAutoLoanAmount ? ` · Tope autónomo S/${maxAutoLoanAmount}` : ''}`
+    );
     return json({ ok: true, id }, 201);
   }
 
-  // PATCH / DELETE /api/admin/collectors/:id
+  // PATCH / DELETE /api/admin/collectors/:id — Single consolidated UPDATE inside atomic batch
   const colMatch = path.match(/^\/api\/admin\/collectors\/([^/]+)$/);
   if (colMatch && method === 'PATCH') {
-    const colId = colMatch[1];
+    const colId = decodePathParam(colMatch[1]);
     const target = await env.DB.prepare(
       `SELECT * FROM users WHERE id = ? AND company_id = ? AND role = 'collector'`
     )
@@ -1156,25 +1166,26 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     if (!target) return notFound('Cobrador no encontrado.');
 
     const body = await readJson(request);
-    const stmts = [];
+    const sets = [];
+    const binds = [];
     const logParts = [];
-    let passwordChanged = false;
-    let nextPhone = undefined;
-    let nextMaxAutoLoan = undefined;
+    let revokeSessions = false;
 
     if (body.newPassword !== undefined && String(body.newPassword).length > 0) {
       const np = String(body.newPassword);
-      if (np.length < 6) return badRequest('La nueva clave debe tener mínimo 6 caracteres.');
-      stmts.push(
-        env.DB.prepare(`UPDATE users SET password_hash = ? WHERE id = ? AND company_id = ? AND role = 'collector'`)
-          .bind(await hashPassword(np), colId, companyId),
-        env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND company_id = ?').bind(colId, companyId)
-      );
-      passwordChanged = true;
+      if (np.length < 6 || np.length > MAX_PASSWORD_LENGTH) {
+        return badRequest('La nueva clave debe tener entre 6 y 128 caracteres.');
+      }
+      sets.push('password_hash = ?', 'password_updated_at = ?');
+      binds.push(await hashPassword(np), now);
+      revokeSessions = true;
       logParts.push('clave cambiada (sesiones revocadas)');
     }
 
-    if (body.status !== undefined && ['active', 'disabled'].includes(body.status)) {
+    if (body.status !== undefined) {
+      if (body.status !== 'active' && body.status !== 'disabled') {
+        return badRequest('Estado inválido (active o disabled).');
+      }
       if (body.status === 'active' && target.status !== 'active') {
         const limitRow = await env.DB.prepare(
           `SELECT c.max_collectors,
@@ -1187,23 +1198,20 @@ export async function handleAdminRoutes(path, method, request, env, session) {
           return forbidden(`Límite de ${limitRow.max_collectors} cobradores activos alcanzado.`);
         }
       }
-      stmts.push(
-        env.DB.prepare(`UPDATE users SET status = ? WHERE id = ? AND company_id = ? AND role = 'collector'`)
-          .bind(body.status, colId, companyId)
-      );
-      if (body.status === 'disabled') {
-        stmts.push(env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND company_id = ?').bind(colId, companyId));
+      if (body.status !== target.status) {
+        sets.push('status = ?');
+        binds.push(body.status);
+        if (body.status === 'disabled') revokeSessions = true;
+        logParts.push(`estado=${body.status}`);
       }
-      logParts.push(`estado=${body.status}`);
     }
 
     if (body.fullName !== undefined) {
       const fn = cleanText(body.fullName, 80);
-      if (fn && fn !== target.full_name) {
-        stmts.push(
-          env.DB.prepare(`UPDATE users SET full_name = ? WHERE id = ? AND company_id = ? AND role = 'collector'`)
-            .bind(fn, colId, companyId)
-        );
+      if (!fn) return badRequest('El nombre no puede quedar vacío.');
+      if (fn !== target.full_name) {
+        sets.push('full_name = ?');
+        binds.push(fn);
         logParts.push(`nombre=${fn}`);
       }
     }
@@ -1211,7 +1219,8 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     if (body.phone !== undefined) {
       const ph = cleanText(body.phone, 24);
       if (ph !== (target.phone || '')) {
-        nextPhone = ph || null;
+        sets.push('phone = ?');
+        binds.push(ph || null);
         logParts.push(`tel=${ph || 'ninguno'}`);
       }
     }
@@ -1219,12 +1228,11 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     if (body.maxAutoLoanAmount !== undefined) {
       const rawCap = body.maxAutoLoanAmount;
       const parsedCap =
-        rawCap === null || String(rawCap).trim() === '' || Number(rawCap) <= 0
-          ? null
-          : roundMoney(Number(rawCap));
+        rawCap === null || String(rawCap).trim() === '' || Number(rawCap) <= 0 ? null : roundMoney(Number(rawCap));
       const curCap = target.max_auto_loan_amount != null ? Number(target.max_auto_loan_amount) : null;
       if (parsedCap !== curCap) {
-        nextMaxAutoLoan = parsedCap;
+        sets.push('max_auto_loan_amount = ?');
+        binds.push(parsedCap);
         logParts.push(`tope_prestamo=${parsedCap == null ? 'sin_limite' : 'S/' + parsedCap}`);
       }
     }
@@ -1235,64 +1243,52 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         return badRequest('Usuario inválido (usa 3–32 letras, números, puntos o guiones bajos).');
       }
       if (nextUser !== target.username) {
-        const dup = await env.DB.prepare('SELECT id FROM users WHERE username = ? AND id != ?').bind(nextUser, colId).first();
-        if (dup) return badRequest('Ese nombre de usuario ya está en uso.');
-        stmts.push(
-          env.DB.prepare(`UPDATE users SET username = ? WHERE id = ? AND company_id = ? AND role = 'collector'`)
-            .bind(nextUser, colId, companyId),
-          env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND company_id = ?').bind(colId, companyId)
-        );
+        const dup = await env.DB.prepare('SELECT id FROM users WHERE username = ? AND id != ?')
+          .bind(nextUser, colId)
+          .first();
+        if (dup) return conflict('Ese nombre de usuario ya está en uso.');
+        sets.push('username = ?');
+        binds.push(nextUser);
+        revokeSessions = true;
         logParts.push(`usuario=${target.username}->${nextUser}`);
       }
     }
 
     if (body.newPin !== undefined && String(body.newPin).trim().length > 0) {
       const npin = String(body.newPin).trim();
-      if (!/^\d{4,6}$/.test(npin)) {
-        return badRequest('El PIN debe tener entre 4 y 6 dígitos numéricos.');
-      }
-      stmts.push(
-        env.DB.prepare(
-          `UPDATE users SET pin_hash = ?, pin_attempts = 0, pin_locked_until = NULL, pin_updated_at = ?
-           WHERE id = ? AND company_id = ? AND role = 'collector'`
-        ).bind(await hashPassword(npin), now, colId, companyId)
-      );
-      logParts.push(`PIN (${npin.length} dígitos) actualizado`);
+      if (!/^\d{4,6}$/.test(npin)) return badRequest('El PIN debe tener entre 4 y 6 dígitos numéricos.');
+      sets.push('pin_hash = ?', 'pin_attempts = 0', 'pin_locked_until = NULL', 'pin_updated_at = ?');
+      binds.push(await hashPassword(npin), now);
+      logParts.push('PIN actualizado');
     } else if (body.resetPin === true) {
-      stmts.push(
-        env.DB.prepare(
-          `UPDATE users SET pin_hash = NULL, pin_attempts = 0, pin_locked_until = NULL, pin_updated_at = NULL
-           WHERE id = ? AND company_id = ? AND role = 'collector'`
-        ).bind(colId, companyId)
-      );
+      sets.push('pin_hash = NULL', 'pin_attempts = 0', 'pin_locked_until = NULL', 'pin_updated_at = NULL');
       logParts.push('PIN reseteado');
     }
 
-    if (!stmts.length && nextPhone === undefined && nextMaxAutoLoan === undefined) return badRequest('Sin cambios especificados.');
-    if (stmts.length) await env.DB.batch(stmts);
-    if (nextPhone !== undefined) {
-      try {
-        await env.DB.prepare(`UPDATE users SET phone = ? WHERE id = ? AND company_id = ?`).bind(nextPhone, colId, companyId).run();
-      } catch {}
+    if (!sets.length) return badRequest('Sin cambios especificados.');
+    const stmts = [
+      env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ? AND company_id = ? AND role = 'collector'`).bind(
+        ...binds,
+        colId,
+        companyId
+      ),
+    ];
+    if (revokeSessions) {
+      stmts.push(env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND company_id = ?').bind(colId, companyId));
     }
-    if (nextMaxAutoLoan !== undefined) {
-      try {
-        await env.DB.prepare(`UPDATE users SET max_auto_loan_amount = ? WHERE id = ? AND company_id = ?`)
-          .bind(nextMaxAutoLoan, colId, companyId)
-          .run();
-      } catch {}
+    try {
+      await env.DB.batch(stmts);
+    } catch (err) {
+      if (String(err?.message || '').includes('UNIQUE')) return conflict('Ese nombre de usuario ya está en uso.');
+      throw err;
     }
-    if (passwordChanged) {
-      try {
-        await env.DB.prepare(`UPDATE users SET password_updated_at = ? WHERE id = ? AND company_id = ?`).bind(now, colId, companyId).run();
-      } catch {}
-    }
+
     await logAudit(env, companyId, session.user_id, 'ACTUALIZAR_COBRADOR', `${target.full_name} (${target.username}): ${logParts.join(', ')}`);
     return json({ ok: true });
   }
 
   if (colMatch && method === 'DELETE') {
-    const colId = colMatch[1];
+    const colId = decodePathParam(colMatch[1]);
     const target = await env.DB.prepare(
       `SELECT id, username, full_name FROM users WHERE id = ? AND company_id = ? AND role = 'collector'`
     )
@@ -1309,7 +1305,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     return json({ ok: true });
   }
 
-  // POST /api/admin/reassign
+  // POST /api/admin/reassign — Uses chunked IN (...) updates & reports real meta.changes
   if (path === '/api/admin/reassign' && method === 'POST') {
     const body = await readJson(request);
     const collectorId = cleanText(body.collectorId || body.toCollectorId, 64);
@@ -1332,21 +1328,31 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         .bind(collectorId, now, companyId, fromId)
         .run();
       const changed = res.meta?.changes || 0;
+      await touchCompanySync(env, companyId, now);
       await logAudit(env, companyId, session.user_id, 'REASIGNAR_RUTA_MASIVA', `Transferencia completa -> ${targetCol.full_name || targetCol.username} (${changed} clientes)`);
       return json({ ok: true, updated: changed });
     }
 
     if (Array.isArray(body.clientIds) && body.clientIds.length > 0) {
-      const ids = [...new Set(body.clientIds.map((x) => cleanText(x, 64)).filter(Boolean))].slice(0, 200);
+      const uniqueIds = [...new Set(body.clientIds.map((x) => cleanText(x, 64)).filter(Boolean))];
+      const truncated = uniqueIds.length > 200;
+      const ids = uniqueIds.slice(0, 200);
       if (!ids.length) return badRequest('Selecciona al menos un cliente.');
-      const stmts = ids.map((cid) =>
-        env.DB.prepare(
-          `UPDATE clients SET assigned_collector_id = ?, updated_at = ? WHERE id = ? AND company_id = ? AND deleted_at IS NULL`
-        ).bind(collectorId, now, cid, companyId)
-      );
-      await env.DB.batch(stmts);
-      await logAudit(env, companyId, session.user_id, 'REASIGNAR_RUTA_MASIVA', `${ids.length} clientes -> ${targetCol.full_name || targetCol.username}`);
-      return json({ ok: true, updated: ids.length });
+      let totalChanged = 0;
+      for (let i = 0; i < ids.length; i += 80) {
+        const chunk = ids.slice(i, i + 80);
+        const placeholders = chunk.map(() => '?').join(',');
+        const r = await env.DB.prepare(
+          `UPDATE clients SET assigned_collector_id = ?, updated_at = ?
+           WHERE company_id = ? AND deleted_at IS NULL AND id IN (${placeholders})`
+        )
+          .bind(collectorId, now, companyId, ...chunk)
+          .run();
+        totalChanged += Number(r?.meta?.changes || 0);
+      }
+      await touchCompanySync(env, companyId, now);
+      await logAudit(env, companyId, session.user_id, 'REASIGNAR_RUTA_MASIVA', `${totalChanged} clientes -> ${targetCol.full_name || targetCol.username}`);
+      return json({ ok: true, updated: totalChanged, truncated });
     }
 
     const clientId = cleanText(body.clientId, 64);
@@ -1361,63 +1367,32 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     )
       .bind(collectorId, now, clientId, companyId)
       .run();
+    await touchCompanySync(env, companyId, now);
     await logAudit(env, companyId, session.user_id, 'REASIGNAR_RUTA', `${cli.first_name} ${cli.last_name} -> ${targetCol.full_name || targetCol.username}`);
     return json({ ok: true, updated: 1 });
   }
 
-  // POST /api/admin/closures
-  if (path === '/api/admin/closures' && method === 'POST') {
-    const body = await readJson(request);
-    const collectorId = cleanText(body.collectorId, 64);
-    const closeDate = isValidDateStr(body.closeDate) ? body.closeDate : today;
-    const delivered = roundMoney(body.deliveredAmount);
-    if (!collectorId) return badRequest('Cobrador requerido.');
-    if (!Number.isFinite(delivered) || delivered < 0 || delivered > 1000000) {
-      return badRequest('Monto entregado inválido (debe ser >= 0).');
+  // GET / POST / DELETE /api/admin/expenses
+  if (path === '/api/admin/expenses' && method === 'GET') {
+    const from = url.searchParams.get('from');
+    const to = url.searchParams.get('to');
+    const limit = Math.min(200, Math.max(10, parseInt(url.searchParams.get('limit') || '60', 10) || 60));
+    let where = 'WHERE company_id = ?';
+    const params = [companyId];
+    if (isValidDateStr(from)) {
+      where += ' AND expense_date >= ?';
+      params.push(from);
     }
-
-    const col = await env.DB.prepare(
-      `SELECT id, full_name FROM users WHERE id = ? AND company_id = ? AND role = 'collector'`
-    )
-      .bind(collectorId, companyId)
-      .first();
-    if (!col) return notFound('Cobrador no encontrado en tu empresa.');
-
-    const expRow = await env.DB.prepare(
-      `SELECT COALESCE(SUM(amount), 0) AS total,
-              COALESCE(SUM(CASE WHEN method = 'Efectivo' THEN amount ELSE 0 END), 0) AS cash_total,
-              COALESCE(SUM(CASE WHEN method = 'Yape' THEN amount ELSE 0 END), 0) AS yape_total,
-              COALESCE(SUM(CASE WHEN method = 'Plin' THEN amount ELSE 0 END), 0) AS plin_total
-       FROM payments
-       WHERE company_id = ? AND collector_id = ? AND paid_date = ?`
-    )
-      .bind(companyId, collectorId, closeDate)
-      .first();
-
-    const expected = roundMoney(expRow?.total || 0);
-    const diff = roundMoney(delivered - expected);
-    const userNote = cleanText(body.note, 250);
-    const breakdown = `Ef: S/${Number(expRow?.cash_total || 0).toFixed(2)} · Yape: S/${Number(expRow?.yape_total || 0).toFixed(2)} · Plin: S/${Number(expRow?.plin_total || 0).toFixed(2)}`;
-    const fullNote = userNote ? `${userNote} (${breakdown})` : breakdown;
-    const id = makeId('cls');
-
-    await env.DB.prepare(
-      `INSERT INTO cash_closures (id, company_id, collector_id, close_date, expected_amount, delivered_amount, difference, note, closed_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-      .bind(id, companyId, collectorId, closeDate, expected, delivered, diff, fullNote, session.user_id, now)
-      .run();
-    await logAudit(
-      env,
-      companyId,
-      session.user_id,
-      'CUADRE_CAJA',
-      `${col.full_name} (${closeDate}): Esp S/${expected.toFixed(2)} / Ent S/${delivered.toFixed(2)} / Dif S/${diff.toFixed(2)}`
-    );
-    return json({ ok: true, id, expected, delivered, diff }, 201);
+    if (isValidDateStr(to)) {
+      where += ' AND expense_date <= ?';
+      params.push(to);
+    }
+    const rows = await env.DB.prepare(`SELECT * FROM expenses ${where} ORDER BY expense_date DESC, created_at DESC LIMIT ?`)
+      .bind(...params, limit)
+      .all();
+    return json({ ok: true, expenses: rows.results || [] });
   }
 
-  // POST / DELETE /api/admin/expenses
   if (path === '/api/admin/expenses' && method === 'POST') {
     const body = await readJson(request);
     const category = cleanText(body.category || 'Operativo', 60);
@@ -1440,7 +1415,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
 
   const expMatch = path.match(/^\/api\/admin\/expenses\/([^/]+)$/);
   if (expMatch && method === 'DELETE') {
-    const expId = expMatch[1];
+    const expId = decodePathParam(expMatch[1]);
     const exp = await env.DB.prepare('SELECT * FROM expenses WHERE id = ? AND company_id = ?')
       .bind(expId, companyId)
       .first();
@@ -1450,7 +1425,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     return json({ ok: true });
   }
 
-  // GET /api/admin/activity — Company-wide or admin-only independent activity feed
+  // GET /api/admin/activity — Runs only queries matching typeFilter
   if (path === '/api/admin/activity' && method === 'GET') {
     const collectorId = cleanText(url.searchParams.get('collectorId') || '', 64);
     const typeFilter = cleanText(url.searchParams.get('type') || 'todos', 32);
@@ -1460,9 +1435,9 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       const adminAuditsRes = await env.DB.prepare(
         `SELECT a.id, a.action, a.detail, a.created_at, u.full_name AS actor_name, u.username AS actor_username
          FROM audit_logs a
-         JOIN users u ON u.id = a.user_id
+         JOIN users u ON u.id = a.user_id AND u.company_id = a.company_id
          WHERE a.company_id = ? AND u.role = 'admin'
-           AND UPPER(COALESCE(a.action, '')) NOT IN ('LOGIN', 'CUADRE_CAJA', 'CIERRE_CAJA', 'GASTO_OPERATIVO', 'ELIMINAR_GASTO')
+           AND UPPER(COALESCE(a.action, '')) NOT IN ('LOGIN', 'LOGOUT')
          ORDER BY a.created_at DESC LIMIT 120`
       )
         .bind(companyId)
@@ -1470,9 +1445,9 @@ export async function handleAdminRoutes(path, method, request, env, session) {
 
       const items = (adminAuditsRes.results || []).map((a) => {
         const act = String(a.action || '');
-        const category = /GASTO|CUADRE|CAJA|EXPORT/i.test(act)
-          ? 'caja'
-          : /COBRADOR|PIN|RUTA|IMPORT|CLAVE/i.test(act)
+        const category = /EXPORT|IMPORT/i.test(act)
+          ? 'exportacion'
+          : /COBRADOR|PIN|RUTA|CLAVE/i.test(act)
             ? 'equipo'
             : /PAPELERA|LISTA_NEGRA|APROBAR|RECHAZAR|PRESTAMO|CLIENTE/i.test(act)
               ? 'cartera'
@@ -1491,148 +1466,162 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       return json({ ok: true, scope: 'admin_only', items });
     }
 
+    const wantPay = typeFilter === 'todos' || typeFilter === 'pago';
+    const wantLoan = typeFilter === 'todos' || typeFilter === 'prestamo';
+    const wantCli = typeFilter === 'todos' || typeFilter === 'cliente';
+    const wantAud = typeFilter === 'todos' || typeFilter === 'auditoria';
+
     const [paysRes, loansRes, clientsRes, auditsRes] = await Promise.all([
-      collectorId
-        ? env.DB.prepare(
-            `SELECT p.id, p.amount, p.method, p.paid_date, p.paid_time, p.created_at,
-                    c.first_name || ' ' || c.last_name AS client_name, u.full_name AS actor_name
-             FROM payments p
-             LEFT JOIN clients c ON c.id = p.client_id AND c.company_id = p.company_id
-             LEFT JOIN users u ON u.id = p.collector_id
-             WHERE p.company_id = ? AND p.collector_id = ?
-             ORDER BY p.created_at DESC LIMIT 30`
-          ).bind(companyId, collectorId).all()
-        : env.DB.prepare(
-            `SELECT p.id, p.amount, p.method, p.paid_date, p.paid_time, p.created_at,
-                    c.first_name || ' ' || c.last_name AS client_name, u.full_name AS actor_name
-             FROM payments p
-             LEFT JOIN clients c ON c.id = p.client_id AND c.company_id = p.company_id
-             LEFT JOIN users u ON u.id = p.collector_id
-             WHERE p.company_id = ?
-             ORDER BY p.created_at DESC LIMIT 30`
-          ).bind(companyId).all(),
-      collectorId
-        ? env.DB.prepare(
-            `SELECT l.id, l.principal, l.total, l.status, l.created_at,
-                    c.first_name || ' ' || c.last_name AS client_name, u.full_name AS actor_name
-             FROM loans l
-             LEFT JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
-             LEFT JOIN users u ON u.id = l.created_by
-             WHERE l.company_id = ? AND l.created_by = ? AND l.deleted_at IS NULL
-             ORDER BY l.created_at DESC LIMIT 20`
-          ).bind(companyId, collectorId).all()
-        : env.DB.prepare(
-            `SELECT l.id, l.principal, l.total, l.status, l.created_at,
-                    c.first_name || ' ' || c.last_name AS client_name, u.full_name AS actor_name
-             FROM loans l
-             LEFT JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
-             LEFT JOIN users u ON u.id = l.created_by
-             WHERE l.company_id = ? AND l.deleted_at IS NULL
-             ORDER BY l.created_at DESC LIMIT 20`
-          ).bind(companyId).all(),
-      collectorId
-        ? env.DB.prepare(
-            `SELECT c.id, c.first_name || ' ' || c.last_name AS client_name, c.dni, c.created_at,
-                    u.full_name AS actor_name
-             FROM clients c
-             LEFT JOIN users u ON u.id = c.assigned_collector_id
-             WHERE c.company_id = ? AND c.assigned_collector_id = ? AND c.deleted_at IS NULL
-             ORDER BY c.created_at DESC LIMIT 20`
-          ).bind(companyId, collectorId).all()
-        : env.DB.prepare(
-            `SELECT c.id, c.first_name || ' ' || c.last_name AS client_name, c.dni, c.created_at,
-                    u.full_name AS actor_name
-             FROM clients c
-             LEFT JOIN users u ON u.id = c.assigned_collector_id
-             WHERE c.company_id = ? AND c.deleted_at IS NULL
-             ORDER BY c.created_at DESC LIMIT 20`
-          ).bind(companyId).all(),
-      collectorId
-        ? env.DB.prepare(
-            `SELECT a.id, a.action, a.detail, a.created_at, u.full_name AS actor_name
-             FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id
-             WHERE a.company_id = ? AND a.user_id = ?
-               AND UPPER(COALESCE(a.action, '')) NOT IN ('LOGIN', 'CUADRE_CAJA', 'CIERRE_CAJA', 'GASTO_OPERATIVO', 'ELIMINAR_GASTO')
-             ORDER BY a.created_at DESC LIMIT 20`
-          ).bind(companyId, collectorId).all()
-        : env.DB.prepare(
-            `SELECT a.id, a.action, a.detail, a.created_at, u.full_name AS actor_name
-             FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id
-             WHERE a.company_id = ?
-               AND UPPER(COALESCE(a.action, '')) NOT IN ('LOGIN', 'CUADRE_CAJA', 'CIERRE_CAJA', 'GASTO_OPERATIVO', 'ELIMINAR_GASTO')
-             ORDER BY a.created_at DESC LIMIT 20`
-          ).bind(companyId).all(),
+      wantPay
+        ? (collectorId
+            ? env.DB.prepare(
+                `SELECT p.id, p.amount, p.method, p.paid_date, p.paid_time, p.created_at,
+                        c.first_name || ' ' || c.last_name AS client_name, u.full_name AS actor_name
+                 FROM payments p
+                 LEFT JOIN clients c ON c.id = p.client_id AND c.company_id = p.company_id
+                 LEFT JOIN users u ON u.id = p.collector_id AND u.company_id = p.company_id
+                 WHERE p.company_id = ? AND p.collector_id = ?
+                 ORDER BY p.created_at DESC LIMIT 30`
+              ).bind(companyId, collectorId)
+            : env.DB.prepare(
+                `SELECT p.id, p.amount, p.method, p.paid_date, p.paid_time, p.created_at,
+                        c.first_name || ' ' || c.last_name AS client_name, u.full_name AS actor_name
+                 FROM payments p
+                 LEFT JOIN clients c ON c.id = p.client_id AND c.company_id = p.company_id
+                 LEFT JOIN users u ON u.id = p.collector_id AND u.company_id = p.company_id
+                 WHERE p.company_id = ?
+                 ORDER BY p.created_at DESC LIMIT 30`
+              ).bind(companyId)
+          ).all()
+        : Promise.resolve({ results: [] }),
+      wantLoan
+        ? (collectorId
+            ? env.DB.prepare(
+                `SELECT l.id, l.principal, l.total, l.status, l.created_at,
+                        c.first_name || ' ' || c.last_name AS client_name, u.full_name AS actor_name
+                 FROM loans l
+                 LEFT JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
+                 LEFT JOIN users u ON u.id = l.created_by AND u.company_id = l.company_id
+                 WHERE l.company_id = ? AND l.created_by = ? AND l.deleted_at IS NULL
+                 ORDER BY l.created_at DESC LIMIT 20`
+              ).bind(companyId, collectorId)
+            : env.DB.prepare(
+                `SELECT l.id, l.principal, l.total, l.status, l.created_at,
+                        c.first_name || ' ' || c.last_name AS client_name, u.full_name AS actor_name
+                 FROM loans l
+                 LEFT JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
+                 LEFT JOIN users u ON u.id = l.created_by AND u.company_id = l.company_id
+                 WHERE l.company_id = ? AND l.deleted_at IS NULL
+                 ORDER BY l.created_at DESC LIMIT 20`
+              ).bind(companyId)
+          ).all()
+        : Promise.resolve({ results: [] }),
+      wantCli
+        ? (collectorId
+            ? env.DB.prepare(
+                `SELECT c.id, c.first_name || ' ' || c.last_name AS client_name, c.dni, c.created_at,
+                        u.full_name AS actor_name
+                 FROM clients c
+                 LEFT JOIN users u ON u.id = c.assigned_collector_id AND u.company_id = c.company_id
+                 WHERE c.company_id = ? AND c.assigned_collector_id = ? AND c.deleted_at IS NULL
+                 ORDER BY c.created_at DESC LIMIT 20`
+              ).bind(companyId, collectorId)
+            : env.DB.prepare(
+                `SELECT c.id, c.first_name || ' ' || c.last_name AS client_name, c.dni, c.created_at,
+                        u.full_name AS actor_name
+                 FROM clients c
+                 LEFT JOIN users u ON u.id = c.assigned_collector_id AND u.company_id = c.company_id
+                 WHERE c.company_id = ? AND c.deleted_at IS NULL
+                 ORDER BY c.created_at DESC LIMIT 20`
+              ).bind(companyId)
+          ).all()
+        : Promise.resolve({ results: [] }),
+      wantAud
+        ? (collectorId
+            ? env.DB.prepare(
+                `SELECT a.id, a.action, a.detail, a.created_at, u.full_name AS actor_name
+                 FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id AND u.company_id = a.company_id
+                 WHERE a.company_id = ? AND a.user_id = ?
+                   AND UPPER(COALESCE(a.action, '')) NOT IN ('LOGIN', 'LOGOUT')
+                 ORDER BY a.created_at DESC LIMIT 20`
+              ).bind(companyId, collectorId)
+            : env.DB.prepare(
+                `SELECT a.id, a.action, a.detail, a.created_at, u.full_name AS actor_name
+                 FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id AND u.company_id = a.company_id
+                 WHERE a.company_id = ?
+                   AND UPPER(COALESCE(a.action, '')) NOT IN ('LOGIN', 'LOGOUT')
+                 ORDER BY a.created_at DESC LIMIT 20`
+              ).bind(companyId)
+          ).all()
+        : Promise.resolve({ results: [] }),
     ]);
 
     const feed = [];
-    if (typeFilter === 'todos' || typeFilter === 'pago') {
-      for (const p of paysRes.results || []) {
-        feed.push({
-          type: 'pago',
-          id: p.id,
-          title: `Cobro S/ ${Number(p.amount).toFixed(2)} (${p.method})`,
-          subtitle: `${p.client_name || 'Cliente'} · ${p.actor_name || 'Cobrador'}`,
-          created_at: p.created_at,
-        });
-      }
+    for (const p of paysRes.results || []) {
+      feed.push({
+        type: 'pago',
+        id: p.id,
+        title: `Cobro S/ ${Number(p.amount).toFixed(2)} (${p.method})`,
+        subtitle: `${p.client_name || 'Cliente'} · ${p.actor_name || 'Cobrador'}`,
+        created_at: p.created_at,
+      });
     }
-    if (typeFilter === 'todos' || typeFilter === 'prestamo') {
-      for (const l of loansRes.results || []) {
-        feed.push({
-          type: 'prestamo',
-          id: l.id,
-          title: `Préstamo S/ ${Number(l.principal).toFixed(2)} (Total S/ ${Number(l.total).toFixed(2)})`,
-          subtitle: `${l.client_name || 'Cliente'} · ${l.actor_name || 'Equipo'}`,
-          created_at: l.created_at,
-        });
-      }
+    for (const l of loansRes.results || []) {
+      feed.push({
+        type: 'prestamo',
+        id: l.id,
+        title: `Préstamo S/ ${Number(l.principal).toFixed(2)} (Total S/ ${Number(l.total).toFixed(2)})`,
+        subtitle: `${l.client_name || 'Cliente'} · ${l.actor_name || 'Equipo'}`,
+        created_at: l.created_at,
+      });
     }
-    if (typeFilter === 'todos' || typeFilter === 'cliente') {
-      for (const c of clientsRes.results || []) {
-        feed.push({
-          type: 'cliente',
-          id: c.id,
-          title: `Nuevo cliente: ${c.client_name}`,
-          subtitle: `DNI ${c.dni || '—'} · Ruta: ${c.actor_name || 'Sin asignar'}`,
-          created_at: c.created_at,
-        });
-      }
+    for (const c of clientsRes.results || []) {
+      feed.push({
+        type: 'cliente',
+        id: c.id,
+        title: `Nuevo cliente: ${c.client_name}`,
+        subtitle: `DNI ${c.dni || '—'} · Ruta: ${c.actor_name || 'Sin asignar'}`,
+        created_at: c.created_at,
+      });
     }
-    if (typeFilter === 'todos' || typeFilter === 'auditoria') {
-      for (const a of auditsRes.results || []) {
-        feed.push({
-          type: 'auditoria',
-          id: a.id,
-          title: a.action,
-          subtitle: `${a.detail || '—'} · ${a.actor_name || 'Sistema'}`,
-          created_at: a.created_at,
-        });
-      }
+    for (const a of auditsRes.results || []) {
+      feed.push({
+        type: 'auditoria',
+        id: a.id,
+        title: a.action,
+        subtitle: `${a.detail || '—'} · ${a.actor_name || 'Sistema'}`,
+        created_at: a.created_at,
+      });
     }
 
     feed.sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
     return json({ ok: true, items: feed.slice(0, 50) });
   }
 
-  // GET /api/admin/trash & POST /api/admin/trash/restore
+  // GET /api/admin/trash & POST /api/admin/trash/restore (excludes rejected loans & blocks orphaned restores)
   if (path === '/api/admin/trash' && method === 'GET') {
     const [clientsRes, loansRes] = await Promise.all([
       env.DB.prepare(
         `SELECT c.id, c.first_name, c.last_name, c.dni, c.deleted_at, u.username AS deleted_by_user
          FROM clients c
-         LEFT JOIN users u ON u.id = c.deleted_by
+         LEFT JOIN users u ON u.id = c.deleted_by AND u.company_id = c.company_id
          WHERE c.company_id = ? AND c.deleted_at IS NOT NULL
          ORDER BY c.deleted_at DESC LIMIT 50`
-      ).bind(companyId).all(),
+      )
+        .bind(companyId)
+        .all(),
       env.DB.prepare(
         `SELECT l.id, l.principal, l.total, l.status, l.deleted_at,
                 c.first_name || ' ' || c.last_name AS client_name, u.username AS deleted_by_user
          FROM loans l
          LEFT JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
-         LEFT JOIN users u ON u.id = l.deleted_by
+         LEFT JOIN users u ON u.id = l.deleted_by AND u.company_id = l.company_id
          WHERE l.company_id = ? AND l.deleted_at IS NOT NULL
+           AND COALESCE(l.approval_status, 'approved') != 'rejected'
          ORDER BY l.deleted_at DESC LIMIT 50`
-      ).bind(companyId).all(),
+      )
+        .bind(companyId)
+        .all(),
     ]);
 
     return json({
@@ -1658,15 +1647,26 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       await env.DB.prepare('UPDATE clients SET deleted_at = NULL, deleted_by = NULL, updated_at = ? WHERE id = ? AND company_id = ?')
         .bind(now, entityId, companyId)
         .run();
+      await touchCompanySync(env, companyId, now);
       await logAudit(env, companyId, session.user_id, 'RESTAURAR_PAPELERA', `Cliente restaurado: ${cli.first_name} ${cli.last_name}`);
     } else {
-      const ln = await env.DB.prepare('SELECT id, principal FROM loans WHERE id = ? AND company_id = ? AND deleted_at IS NOT NULL')
+      const ln = await env.DB.prepare('SELECT id, client_id, principal, approval_status FROM loans WHERE id = ? AND company_id = ? AND deleted_at IS NOT NULL')
         .bind(entityId, companyId)
         .first();
       if (!ln) return notFound('Préstamo no encontrado en papelera.');
+      if (ln.approval_status === 'rejected') {
+        return forbidden('Un préstamo rechazado no puede restaurarse desde papelera.');
+      }
+      const parentCli = await env.DB.prepare('SELECT id FROM clients WHERE id = ? AND company_id = ? AND deleted_at IS NULL')
+        .bind(ln.client_id, companyId)
+        .first();
+      if (!parentCli) {
+        return badRequest('Primero restaura el cliente asociado antes de restaurar este préstamo.');
+      }
       await env.DB.prepare('UPDATE loans SET deleted_at = NULL, deleted_by = NULL, updated_at = ? WHERE id = ? AND company_id = ?')
         .bind(now, entityId, companyId)
         .run();
+      await touchCompanySync(env, companyId, now);
       await logAudit(env, companyId, session.user_id, 'RESTAURAR_PAPELERA', `Préstamo restaurado: ${ln.id} (S/ ${Number(ln.principal).toFixed(2)})`);
     }
     return json({ ok: true });
@@ -1691,7 +1691,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       env.DB.prepare(
         `SELECT a.*, u.username, u.full_name
          FROM audit_logs a
-         LEFT JOIN users u ON u.id = a.user_id
+         LEFT JOIN users u ON u.id = a.user_id AND u.company_id = a.company_id
          ${where}
          ORDER BY a.created_at DESC
          LIMIT ? OFFSET ?`
@@ -1709,7 +1709,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     });
   }
 
-  // GET /api/admin/export/payments.csv
+  // GET /api/admin/export/payments.csv (Formula-injection safe + truncation header)
   if (path === '/api/admin/export/payments.csv' && method === 'GET') {
     const from = url.searchParams.get('from');
     const to = url.searchParams.get('to');
@@ -1733,13 +1733,17 @@ export async function handleAdminRoutes(path, method, request, env, session) {
        LEFT JOIN clients c ON c.id = p.client_id AND c.company_id = p.company_id
        ${where}
        ORDER BY p.paid_date DESC, p.created_at DESC
-       LIMIT 5000`
+       LIMIT 5001`
     )
       .bind(...params)
       .all();
 
+    const list = rows.results || [];
+    const truncated = list.length > 5000;
+    const exportRows = truncated ? list.slice(0, 5000) : list;
+
     const header = '\uFEFFFecha,Hora,Recibo,Cobrador,Usuario,Cliente,DNI,Monto,Metodo,Nota\n';
-    const csvBody = (rows.results || [])
+    const csvBody = exportRows
       .map((r) =>
         [
           r.paid_date,
@@ -1758,22 +1762,23 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       )
       .join('\n');
 
-    await logAudit(env, companyId, session.user_id, 'EXPORTAR_CSV', `Exportó ${(rows.results || []).length} pagos`);
+    await logAudit(env, companyId, session.user_id, 'EXPORTAR_CSV', `Exportó ${exportRows.length} pagos`);
 
     return new Response(header + csvBody, {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
         'Content-Disposition': `attachment; filename="prestafacil-pagos-${today}.csv"`,
+        'X-Export-Truncated': truncated ? 'true' : 'false',
         'Cache-Control': 'no-store',
         ...SECURITY_HEADERS,
       },
     });
   }
 
-  // PATCH /api/admin/clients/:id/blacklist — Company-scoped blacklist toggle
+  // PATCH /api/admin/clients/:id/blacklist
   const blMatch = path.match(/^\/api\/admin\/clients\/([^/]+)\/blacklist$/);
   if (blMatch && method === 'PATCH') {
-    const clientId = blMatch[1];
+    const clientId = decodePathParam(blMatch[1]);
     const cli = await env.DB.prepare(
       `SELECT id, first_name, last_name, dni FROM clients WHERE id = ? AND company_id = ? AND deleted_at IS NULL`
     )
@@ -1792,8 +1797,9 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         .bind(blacklisted ? 1 : 0, reason, blacklisted ? now : null, now, clientId, companyId)
         .run();
     } catch {
-      return badRequest('Ejecuta la migración SQL v1.0.0.6 en Cloudflare D1 para activar la Lista Negra.');
+      return badRequest('Ejecuta la migración SQL v1.0.0.7 en Cloudflare D1 para activar la Lista Negra.');
     }
+    await touchCompanySync(env, companyId, now);
     await logAudit(
       env,
       companyId,
@@ -1804,10 +1810,10 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     return json({ ok: true, isBlacklisted: blacklisted, blacklistReason: reason });
   }
 
-  // POST /api/admin/loans/:id/approval — Approve or reject pending collector loans
+  // POST /api/admin/loans/:id/approval — Strictly guards pending state & prevents rejecting paid loans
   const loanApprMatch = path.match(/^\/api\/admin\/loans\/([^/]+)\/approval$/);
   if (loanApprMatch && method === 'POST') {
-    const loanId = loanApprMatch[1];
+    const loanId = decodePathParam(loanApprMatch[1]);
     let loan = null;
     try {
       loan = await env.DB.prepare(
@@ -1819,21 +1825,26 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         .bind(loanId, companyId)
         .first();
     } catch {
-      return badRequest('Ejecuta la migración SQL v1.0.0.6 en Cloudflare D1 para activar aprobaciones.');
+      return badRequest('Ejecuta la migración SQL v1.0.0.7 en Cloudflare D1 para activar aprobaciones.');
     }
     if (!loan) return notFound('Préstamo no encontrado en tu empresa.');
+    if (loan.approval_status !== 'pending') {
+      return conflict(`Este préstamo ya fue procesado (estado actual: ${loan.approval_status}).`);
+    }
 
     const body = await readJson(request);
     const decision = body.decision === 'approved' ? 'approved' : body.decision === 'rejected' ? 'rejected' : '';
     if (!decision) return badRequest('decision debe ser "approved" o "rejected".');
 
     if (decision === 'approved') {
-      await env.DB.prepare(
+      const res = await env.DB.prepare(
         `UPDATE loans SET approval_status = 'approved', approved_by = ?, approved_at = ?, updated_at = ?
-         WHERE id = ? AND company_id = ?`
+         WHERE id = ? AND company_id = ? AND approval_status = 'pending'`
       )
         .bind(session.user_id, now, now, loanId, companyId)
         .run();
+      if (!res?.meta?.changes) return conflict('Este préstamo ya fue procesado.');
+      await touchCompanySync(env, companyId, now);
       await logAudit(
         env,
         companyId,
@@ -1843,12 +1854,20 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       );
       return json({ ok: true, approvalStatus: 'approved' });
     } else {
-      await env.DB.prepare(
+      const payCnt = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM payments WHERE company_id = ? AND loan_id = ?')
+        .bind(companyId, loanId)
+        .first();
+      if (Number(payCnt?.cnt || 0) > 0) {
+        return conflict('No se puede rechazar un préstamo que ya tiene pagos registrados.');
+      }
+      const res = await env.DB.prepare(
         `UPDATE loans SET approval_status = 'rejected', approved_by = ?, approved_at = ?, deleted_at = ?, deleted_by = ?, updated_at = ?
-         WHERE id = ? AND company_id = ?`
+         WHERE id = ? AND company_id = ? AND approval_status = 'pending'`
       )
         .bind(session.user_id, now, now, session.user_id, now, loanId, companyId)
         .run();
+      if (!res?.meta?.changes) return conflict('Este préstamo ya fue procesado.');
+      await touchCompanySync(env, companyId, now);
       await logAudit(
         env,
         companyId,
