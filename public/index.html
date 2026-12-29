@@ -2114,15 +2114,16 @@
       height: calc(env(safe-area-inset-top) + 74px);
       pointer-events: none;
       z-index: 34;
-      background: linear-gradient(to bottom, rgba(244, 246, 249, 0.88) 0%, rgba(244, 246, 249, 0.45) 62%, rgba(244, 246, 249, 0) 100%);
-      backdrop-filter: blur(14px) saturate(165%);
-      -webkit-backdrop-filter: blur(14px) saturate(165%);
+      /* v1.0.0.10: difuminado reducido 40% (blur 14→8.4px, opacidad ×0.6) */
+      background: linear-gradient(to bottom, rgba(244, 246, 249, 0.53) 0%, rgba(244, 246, 249, 0.27) 62%, rgba(244, 246, 249, 0) 100%);
+      backdrop-filter: blur(8.4px) saturate(140%);
+      -webkit-backdrop-filter: blur(8.4px) saturate(140%);
       mask-image: linear-gradient(to bottom, black 54%, transparent 100%);
       -webkit-mask-image: linear-gradient(to bottom, black 54%, transparent 100%);
       transition: opacity 0.25s ease;
     }
     html.dark .pf-top-edge-blur {
-      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.90) 0%, rgba(0, 0, 0, 0.48) 62%, rgba(0, 0, 0, 0) 100%);
+      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.54) 0%, rgba(0, 0, 0, 0.29) 62%, rgba(0, 0, 0, 0) 100%);
     }
     .pf-bottom-edge-blur {
       position: fixed;
@@ -2132,15 +2133,15 @@
       height: calc(env(safe-area-inset-bottom) + 84px);
       pointer-events: none;
       z-index: 25;
-      background: linear-gradient(to top, rgba(244, 246, 249, 0.90) 0%, rgba(244, 246, 249, 0.45) 58%, rgba(244, 246, 249, 0) 100%);
-      backdrop-filter: blur(14px) saturate(165%);
-      -webkit-backdrop-filter: blur(14px) saturate(165%);
+      background: linear-gradient(to top, rgba(244, 246, 249, 0.54) 0%, rgba(244, 246, 249, 0.27) 58%, rgba(244, 246, 249, 0) 100%);
+      backdrop-filter: blur(8.4px) saturate(140%);
+      -webkit-backdrop-filter: blur(8.4px) saturate(140%);
       mask-image: linear-gradient(to top, black 50%, transparent 100%);
       -webkit-mask-image: linear-gradient(to top, black 50%, transparent 100%);
       transition: opacity 0.25s ease;
     }
     html.dark .pf-bottom-edge-blur {
-      background: linear-gradient(to top, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.50) 58%, rgba(0, 0, 0, 0) 100%);
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.30) 58%, rgba(0, 0, 0, 0) 100%);
     }
     body.tab-mapa-active .pf-top-edge-blur,
     body.tab-mapa-active .pf-bottom-edge-blur {
@@ -2159,6 +2160,8 @@
         0 8px 24px -6px rgba(15, 23, 42, 0.14),
         0 2px 6px rgba(15, 23, 42, 0.06);
       transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.22s ease, opacity 0.22s ease;
+      /* v1.0.0.10: las cabeceras Empresa/Superadmin son pointer-events:none; las cápsulas deben recibir toques */
+      pointer-events: auto !important;
     }
     html.dark .pf-glass-pill,
     html.dark .pf-glass-pill-icon,
@@ -3084,7 +3087,7 @@
                     <i data-lucide="download-cloud" class="w-4 h-4 text-sky-500 shrink-0"></i> Versión y Actualizaciones
                   </p>
                   <div class="flex items-center gap-2 shrink-0">
-                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.9</span>
+                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.10</span>
                     <i id="actChev-appUpdate" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
                   </div>
                 </button>
@@ -12075,7 +12078,7 @@
     };
 
     /* ==================== ACTUALIZAR APLICACIÓN (VERIFICACIÓN REAL POR SEMVER + AUTO-ACTUALIZACIÓN) ==================== */
-    const APP_VERSION = 'v1.0.0.9';
+    const APP_VERSION = 'v1.0.0.10';
     const AUTO_UPDATE_PREF_KEY = 'pf_auto_update_enabled';
     let pendingRemoteVersion = null;
     let lastAutoUpdateCheckTs = 0;

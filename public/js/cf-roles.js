@@ -181,6 +181,14 @@ function cleanWaPhone(phone) {
   if (digits.length === 9 && digits.startsWith('9')) return '51' + digits;
   return digits;
 }
+// v1.0.0.10: alias defensivo (versiones previas llamaban cleanPhoneWa y rompían Resumen/Mapa/Recorrido)
+const cleanPhoneWa = cleanWaPhone;
+
+// v1.0.0.10: #tab-nube vive dentro del layout del Cobrador; en Empresa/Superadmin lo subimos a <body>
+// para que su z-index (92) quede SIEMPRE por encima de #adminEmpresaShell (45) y #superadminOverlay (80).
+function hoistActivityDrawerToBody(el) {
+  if (el && el.parentElement !== document.body) document.body.appendChild(el);
+}
 
 function formatMinutesAgo(minutesAgo, updatedAt) {
   if (!updatedAt || minutesAgo === null || minutesAgo === undefined) return 'Sin señal GPS';
@@ -396,7 +404,7 @@ function injectRoleStyles() {
       margin-right: auto;
       bottom: max(12px, calc(env(safe-area-inset-bottom) - 10px));
       width: min(calc(100% - 24px), 54rem);
-      z-index: 25;
+      z-index: 35;
       pointer-events: none;
     }
     #adminEmpresaShell .adm-dock-nav {
@@ -1027,7 +1035,7 @@ function injectOverlaysHtml() {
       <div id="admBottomEdgeBlur" class="pf-bottom-edge-blur" aria-hidden="true"></div>
 
       <!-- Fixed 3-Capsule Floating Liquid Glass Header (always visible, identical to Cobrador) -->
-      <header id="admGlassHeader" class="fixed top-0 left-0 right-0 z-[26] px-3 pt-[calc(env(safe-area-inset-top)+8px)] pb-1.5 pointer-events-none">
+      <header id="admGlassHeader" class="fixed top-0 left-0 right-0 z-[42] px-3 pt-[calc(env(safe-area-inset-top)+8px)] pb-1.5 pointer-events-none">
         <div class="max-w-4xl mx-auto flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
             <button type="button" id="btnAdmOpenSettings" aria-label="Actividad y Configuración"
@@ -1415,11 +1423,11 @@ function injectOverlaysHtml() {
     </div>
 
     <!-- 6. SUPERADMIN OVERLAY (UNIFIED 3-CAPSULE LIQUID GLASS HEADER + EDGE BLUR SCRIMS) -->
-    <div id="superadminOverlay" class="hidden fixed inset-0 z-[80] bg-[#F4F6F9] dark:bg-black overflow-y-auto">
-      <div id="supTopEdgeBlur" class="pf-top-edge-blur" aria-hidden="true"></div>
-      <div id="supBottomEdgeBlur" class="pf-bottom-edge-blur" aria-hidden="true"></div>
+    <div id="superadminOverlay" class="hidden fixed inset-0 z-[80] bg-[#F4F6F9] dark:bg-black flex flex-col overflow-hidden">
+      <div id="supTopEdgeBlur" class="pf-top-edge-blur" style="z-index:82" aria-hidden="true"></div>
+      <div id="supBottomEdgeBlur" class="pf-bottom-edge-blur" style="z-index:82" aria-hidden="true"></div>
 
-      <header id="supGlassHeader" class="fixed top-0 left-0 right-0 z-[82] px-3 pt-[calc(env(safe-area-inset-top)+8px)] pb-1.5 pointer-events-none">
+      <header id="supGlassHeader" class="fixed top-0 left-0 right-0 z-[84] px-3 pt-[calc(env(safe-area-inset-top)+8px)] pb-1.5 pointer-events-none">
         <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
             <button type="button" id="btnSupOpenActivity" aria-label="Actividad y Configuración"
@@ -1446,6 +1454,7 @@ function injectOverlaysHtml() {
         </div>
       </header>
 
+      <div id="supViewport" class="flex-1 overflow-y-auto overscroll-contain">
       <div class="max-w-3xl mx-auto px-4 pt-[calc(68px+env(safe-area-inset-top))] pb-16 space-y-4">
         <div id="supHealthGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
 
@@ -1646,6 +1655,7 @@ function injectOverlaysHtml() {
             <div id="supActivityList" class="space-y-2 max-h-[55vh] overflow-y-auto pr-0.5"></div>
           </div>
         </div>
+      </div>
       </div>
     </div>
 
@@ -2511,8 +2521,32 @@ function renderAdminProfitabilityCard() {
 }
 
 function renderAdminOverviewFromCache() {
+  try {
+    renderAdminOverviewFromCacheUnsafe();
+  } catch (err) {
+    console.error('[PrestaFacil] Resumen Empresa:', err);
+    // Nunca dejar tarjetas vacías: mostrar estado de recuperación en las cajas sin contenido
+    ['admCierreCajaCard', 'admProfitabilityCard'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el && !el.innerHTML.trim()) {
+        el.innerHTML = `<p class="text-xs text-slate-400 text-center py-3">No se pudo mostrar esta sección. Toca <b>Sinc.</b> para reintentar.</p>`;
+      }
+    });
+    icons();
+  }
+}
+
+function renderAdminOverviewFromCacheUnsafe() {
   const ov = adminOverviewCache;
-  if (!ov) return;
+  if (!ov) {
+    ['admCierreCajaCard', 'admProfitabilityCard'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el && !el.innerHTML.trim()) {
+        el.innerHTML = `<div class="animate-pulse space-y-2"><div class="h-3 w-1/3 rounded-full bg-slate-200 dark:bg-white/10"></div><div class="h-2 w-full rounded-full bg-slate-200 dark:bg-white/10"></div><div class="h-2 w-2/3 rounded-full bg-slate-200 dark:bg-white/10"></div></div>`;
+      }
+    });
+    return;
+  }
   const k = ov.kpis || {};
   const todayStr = ov.today || ov.date || todayPeruYmd();
   const isSunday = new Date().getDay() === 0;
@@ -2843,7 +2877,7 @@ function renderAdminOverviewFromCache() {
             criticalOverdue.length
               ? criticalOverdue
                   .map(({ c, fin }) => {
-                    const waDigits = cleanPhoneWa(c.phone);
+                    const waDigits = cleanWaPhone(c.phone);
                     const waUrl = waDigits ? `https://wa.me/${waDigits}?text=${encodeURIComponent(`Hola ${c.name}, le recordamos regularizar sus ${fin.overdueDays} cuotas pendientes (saldo ${money(fin.remaining)}).`)}` : '';
                     return `
                       <div onclick="window.openClientDetail && window.openClientDetail('${esc(c.id)}')" class="cursor-pointer bg-rose-500/[0.06] border border-rose-500/20 rounded-2xl px-3 py-2 flex items-center justify-between gap-2 active:scale-[0.99] transition">
@@ -3051,7 +3085,7 @@ function openAdminKpiFloatingModal(key, ev = null) {
             ? overdueClients
                 .slice(0, 25)
                 .map(({ c, fin }) => {
-                  const waDigits = cleanPhoneWa(c.phone);
+                  const waDigits = cleanWaPhone(c.phone);
                   const waUrl = waDigits
                     ? `https://wa.me/${waDigits}?text=${encodeURIComponent(`Hola ${c.name}, le recordamos regularizar sus ${fin.overdueDays} cuota(s) vencidas (saldo ${money(fin.remaining)}).`)}`
                     : '';
@@ -3627,6 +3661,10 @@ function applyAdminMapThemeStyle() {
   const isDark = document.documentElement.classList.contains('dark');
   adminMapCurrentTheme = isDark;
   adminMapInstance.setStyle(getAdminMapStyleUrl());
+  // v1.0.0.10: setStyle borra fuentes/capas; redibuja el trazo del Recorrido al terminar
+  adminMapInstance.once('idle', () => {
+    if (adminMapMode === 'history' && typeof adminPendingTrailDraw === 'function') adminPendingTrailDraw();
+  });
 }
 
 let adminMapSheetCollapsed = false;
@@ -3733,7 +3771,7 @@ function drawAdminClientMarkers() {
     const colLabel = c.assignedCollectorId
       ? colNameById.get(c.assignedCollectorId) || window.getAdminCollectorNameById?.(c.assignedCollectorId) || 'Asignado'
       : 'Sin cobrador';
-    const waDigits = cleanPhoneWa(c.phone);
+    const waDigits = cleanWaPhone(c.phone);
 
     // Build real DOM popup so touch/click events ALWAYS fire reliably on iOS Safari & Android
     const wrap = document.createElement('div');
@@ -3961,6 +3999,9 @@ function centerAdminOnOwnGps(flyTo = true) {
       renderAdminSelfMarker();
       if (flyTo && adminMapInstance) {
         adminMapInstance.flyTo({ center: [lng, lat], zoom: 15, essential: true });
+      } else if (!flyTo && adminMapInstance && adminMapMode === 'live' && !adminMapHasAutoFitted && !adminCollectorMarkers.length && !adminClientMarkers.length) {
+        // Sin cobradores ni clientes con GPS: centra en tu ubicación en vez de quedar en el centro por defecto
+        adminMapInstance.jumpTo({ center: [lng, lat], zoom: 14 });
       }
     },
     () => {
@@ -4080,6 +4121,8 @@ async function requestAdminLiveBoost(customDurationSec = null) {
   }
 }
 
+let adminPendingTrailDraw = null;
+
 function initOrResizeAdminMap() {
   const container = document.getElementById('adminLiveMapCanvas');
   const maplibregl = window.maplibregl;
@@ -4115,7 +4158,10 @@ function initOrResizeAdminMap() {
       try {
         adminMapInstance.resize();
       } catch {}
-      if (adminMapMode === 'live') {
+      if (adminMapMode === 'history') {
+        renderAdminSelfMarker();
+        if (typeof adminPendingTrailDraw === 'function') adminPendingTrailDraw();
+      } else if (adminMapMode === 'live') {
         drawAdminLiveMarkers(null, !adminMapHasAutoFitted);
       } else {
         renderAdminSelfMarker();
@@ -4489,7 +4535,7 @@ window.openRecorridoStopQuickSheet = function (stopIndex) {
         ? `<span class="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">Al día</span>`
         : `<span class="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300">Pagado</span>`;
 
-  const phoneDigits = cleanPhoneWa(client.phone || stop.client_phone);
+  const phoneDigits = cleanWaPhone(client.phone || stop.client_phone);
   const waMsg = `Hola ${client.name || stop.client_name}, confirmamos su abono de ${money(stop.amount)} (${stop.method}, ${stop.paid_time}). Saldo actual: ${money(fin.remaining)}.`;
   const waHref = phoneDigits ? `https://wa.me/${phoneDigits}?text=${encodeURIComponent(waMsg)}` : '';
 
@@ -4593,7 +4639,7 @@ async function loadAdminHistoryTrail() {
     const res = await cfRequest(
       `/api/admin/locations/history?collectorId=${encodeURIComponent(collectorId)}&date=${encodeURIComponent(date)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
     );
-    const pts = res.points || [];
+    const pts = (res.points || []).filter((p) => isValidMapCoord(p.lat, p.lng)).map((p) => ({ ...p, lat: Number(p.lat), lng: Number(p.lng) }));
     const collectorName = res.collector?.full_name || 'Cobrador';
     const stops = (res.stops || []).map((s) => ({
       ...s,
@@ -4656,6 +4702,7 @@ async function loadAdminHistoryTrail() {
     let hasBounds = false;
 
     const drawTrailLayer = () => {
+      if (!map.isStyleLoaded()) return false;
       if (pts.length >= 2) {
         const coords = pts.map((p) => [p.lng, p.lat]);
         if (map.getLayer('adm-trail-line')) map.removeLayer('adm-trail-line');
@@ -4672,9 +4719,23 @@ async function loadAdminHistoryTrail() {
           paint: { 'line-color': '#10b981', 'line-width': 4.5, 'line-opacity': 0.9 },
         });
       }
+      return true;
     };
-    if (map.isStyleLoaded()) drawTrailLayer();
-    else map.once('styledata', drawTrailLayer);
+    // v1.0.0.10: dibujar la línea aunque el estilo cargue tarde (o cambie el tema) sin perder el trazo
+    adminPendingTrailDraw = () => {
+      try {
+        if (adminMapMode !== 'history') return;
+        if (pts.length >= 2 && !map.getSource('adm-trail-src')) drawTrailLayer();
+      } catch {}
+    };
+    try {
+      if (!drawTrailLayer()) {
+        map.once('load', adminPendingTrailDraw);
+        map.once('idle', adminPendingTrailDraw);
+      }
+    } catch {
+      map.once('idle', adminPendingTrailDraw);
+    }
 
     if (pts.length > 0) {
       pts.forEach((p) => {
@@ -4695,7 +4756,8 @@ async function loadAdminHistoryTrail() {
     }
 
     stops.forEach((s, idx) => {
-      if (s.lat === null || s.lng === null) return;
+      if (!isValidMapCoord(s.lat, s.lng)) return;
+      s = { ...s, lat: Number(s.lat), lng: Number(s.lng) };
       bounds.extend([s.lng, s.lat]);
       hasBounds = true;
       const dot = document.createElement('div');
@@ -4740,8 +4802,18 @@ async function loadAdminHistoryTrail() {
       adminTrailMarkers.push(new maplibregl.Marker({ element: dot }).setLngLat([s.lng, s.lat]).setPopup(popup).addTo(map));
     });
 
-    if (hasBounds) map.fitBounds(bounds, { padding: 50, maxZoom: 16, animate: true });
-    else toast('No hay puntos GPS registrados en ese periodo.', 'info');
+    adminMapHasAutoFitted = true;
+    if (hasBounds) {
+      const fit = () => {
+        try {
+          map.resize();
+          map.fitBounds(bounds, { padding: 50, maxZoom: 16, animate: true });
+        } catch {}
+      };
+      fit();
+      // Re-ajusta tras el layout del panel (evita quedar centrado solo en "Tú")
+      setTimeout(fit, 350);
+    } else toast('No hay puntos GPS registrados en ese periodo.', 'info');
   } catch (err) {
     toast(err.message || 'Error consultando recorrido.', 'error');
   } finally {
@@ -5174,7 +5246,7 @@ function renderCollectorDetailBody(animateTab = true) {
     });
   });
 
-  document.getElementById('btnColEditAll')?.addEventListener('click', () => openEditCollectorSheet(c.id));
+  document.getElementById('btnColEditAll')?.addEventListener('click', () => window.openEditCollectorSheet?.(c.id));
 
   document.getElementById('btnColToggleStatus')?.addEventListener('click', () => {
     const nextStatus = c.status === 'active' ? 'disabled' : 'active';
@@ -5793,6 +5865,7 @@ window.renderSuperadminActivityInUnifiedDrawer = function (filter = 'todo', quer
 
 function openUnifiedActivityDrawer() {
   const nubeSec = document.getElementById('tab-nube');
+  hoistActivityDrawerToBody(nubeSec);
   const mainV = document.getElementById('activityMainView');
   const setV = document.getElementById('activitySettingsView');
   if (setV) setV.classList.add('hidden');
@@ -5822,6 +5895,7 @@ function openUnifiedActivityDrawer() {
 
 function openUnifiedSettingsDrawer() {
   const nubeSec = document.getElementById('tab-nube');
+  hoistActivityDrawerToBody(nubeSec);
   if (nubeSec) {
     nubeSec.classList.remove('hidden', 'activity-closing');
     void nubeSec.offsetWidth;

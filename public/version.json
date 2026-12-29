@@ -1,5 +1,5 @@
 {
-  "version": "v1.0.0.9",
+  "version": "v1.0.0.10",
   "releasedAt": "2026-12-29",
-  "notes": "Cabecera Liquid Glass 3 cápsulas estilo WhatsApp con difuminado superior/inferior en los 3 roles, eliminación total de Gastos, corrección de pines GPS en En Vivo y Cobrador, Ficha de Cobrador alineada arriba con animación suave, Buscador unificado, Actividad agrupada, login con modo oscuro y sin @."
+  "notes": "Corrige cabecera Empresa tapada por el difuminado, botones Actividad/Sinc. que no respondían en Empresa y Superadmin, cabecera Superadmin fija al hacer scroll, Resumen vacío, clientes/cobradores/recorrido invisibles en el mapa (error cleanPhoneWa) y difuminado superior/inferior reducido 40%."
 }
