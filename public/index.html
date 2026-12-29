@@ -2104,6 +2104,184 @@
       to { opacity: 1; transform: translateY(0); }
     }
     .animate-fade-in { animation: fadeIn calc(0.24s * var(--lg-speed-mult)) var(--lg-spring) forwards; }
+
+    /* ==================== UNIFIED WHATSAPP iOS 26 LIQUID GLASS HEADER + TOP/BOTTOM EDGE BLUR ==================== */
+    .pf-top-edge-blur {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: calc(env(safe-area-inset-top) + 74px);
+      pointer-events: none;
+      z-index: 34;
+      background: linear-gradient(to bottom, rgba(244, 246, 249, 0.88) 0%, rgba(244, 246, 249, 0.45) 62%, rgba(244, 246, 249, 0) 100%);
+      backdrop-filter: blur(14px) saturate(165%);
+      -webkit-backdrop-filter: blur(14px) saturate(165%);
+      mask-image: linear-gradient(to bottom, black 54%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to bottom, black 54%, transparent 100%);
+      transition: opacity 0.25s ease;
+    }
+    html.dark .pf-top-edge-blur {
+      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.90) 0%, rgba(0, 0, 0, 0.48) 62%, rgba(0, 0, 0, 0) 100%);
+    }
+    .pf-bottom-edge-blur {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: calc(env(safe-area-inset-bottom) + 84px);
+      pointer-events: none;
+      z-index: 25;
+      background: linear-gradient(to top, rgba(244, 246, 249, 0.90) 0%, rgba(244, 246, 249, 0.45) 58%, rgba(244, 246, 249, 0) 100%);
+      backdrop-filter: blur(14px) saturate(165%);
+      -webkit-backdrop-filter: blur(14px) saturate(165%);
+      mask-image: linear-gradient(to top, black 50%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to top, black 50%, transparent 100%);
+      transition: opacity 0.25s ease;
+    }
+    html.dark .pf-bottom-edge-blur {
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.50) 58%, rgba(0, 0, 0, 0) 100%);
+    }
+    body.tab-mapa-active .pf-top-edge-blur,
+    body.tab-mapa-active .pf-bottom-edge-blur {
+      opacity: 0;
+    }
+
+    .pf-glass-pill,
+    .pf-glass-pill-icon,
+    .pf-glass-brand-capsule {
+      background: rgba(255, 255, 255, 0.76);
+      backdrop-filter: blur(22px) saturate(195%);
+      -webkit-backdrop-filter: blur(22px) saturate(195%);
+      border: 1px solid rgba(255, 255, 255, 0.84);
+      box-shadow:
+        inset 0 1.5px 1px rgba(255, 255, 255, 0.92),
+        0 8px 24px -6px rgba(15, 23, 42, 0.14),
+        0 2px 6px rgba(15, 23, 42, 0.06);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.22s ease, opacity 0.22s ease;
+    }
+    html.dark .pf-glass-pill,
+    html.dark .pf-glass-pill-icon,
+    html.dark .pf-glass-brand-capsule {
+      background: rgba(28, 30, 36, 0.72);
+      border-color: rgba(255, 255, 255, 0.22);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.26),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+        0 10px 28px -6px rgba(0, 0, 0, 0.72);
+    }
+    .pf-glass-pill-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 9999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .pf-glass-pill-icon:active,
+    .pf-glass-pill:active {
+      transform: scale(0.94);
+    }
+    .pf-glass-brand-capsule {
+      height: 40px;
+      border-radius: 9999px;
+      padding: 0 12px 0 5px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      max-width: 100%;
+    }
+    .pf-glass-header-bar.is-scrolled .pf-glass-brand-capsule {
+      transform: scale(0.975);
+    }
+    .pf-glass-pill {
+      height: 40px;
+      border-radius: 9999px;
+      padding: 0 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    /* Cobrador fixed brand capsule centered-left between Activity & Sync pills (always visible like WhatsApp iOS 26!) */
+    #mainAppHeader {
+      position: fixed !important;
+      top: 0 !important;
+      left: 0 !important;
+      right: 0 !important;
+      z-index: 42 !important;
+      pointer-events: none !important;
+      padding-top: calc(12px + env(safe-area-inset-top)) !important;
+      padding-bottom: 4px !important;
+    }
+    #mainAppHeader .pf-glass-brand-capsule,
+    #mainAppHeader #offlineBanner,
+    #mainAppHeader button {
+      pointer-events: auto;
+    }
+    body.tab-mapa-active #mainAppHeader {
+      opacity: 0;
+      pointer-events: none !important;
+    }
+    #mainAppMain {
+      padding-top: calc(64px + env(safe-area-inset-top)) !important;
+    }
+
+    /* Smooth sliding lens for Ficha de Cobrador subtabs (matching Client Detail det-seg-wrap!) */
+    .col-seg-wrap {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      padding: 3px;
+      border-radius: 9999px;
+      background: rgba(15, 23, 42, 0.06);
+    }
+    html.dark .col-seg-wrap {
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .col-seg-lens {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      left: 3px;
+      width: calc((100% - 6px) / 3);
+      border-radius: 9999px;
+      background: #ffffff;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
+    html.dark .col-seg-lens {
+      background: #27272a;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+    }
+    .col-seg-btn {
+      position: relative;
+      z-index: 1;
+      padding: 6px 8px;
+      border-radius: 9999px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #64748b;
+      transition: color 0.2s ease;
+    }
+    html.dark .col-seg-btn {
+      color: #94a3b8;
+    }
+    .col-seg-btn.active {
+      color: #0f172a;
+    }
+    html.dark .col-seg-btn.active {
+      color: #ffffff;
+    }
+    @keyframes colPanelEnter {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .col-panel-anim {
+      animation: colPanelEnter 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
   </style>
   <script>
     if (localStorage.getItem('prestafacil_theme') === 'dark') {
@@ -2112,6 +2290,10 @@
   </script>
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 pb-24 select-none transition-colors duration-200">
+
+  <!-- DIFUMINADO PROGRESIVO SUPERIOR E INFERIOR (ESTILO iOS 26 / WHATSAPP) -->
+  <div id="cobradorTopEdgeBlur" class="pf-top-edge-blur" aria-hidden="true"></div>
+  <div id="cobradorBottomEdgeBlur" class="pf-bottom-edge-blur" aria-hidden="true"></div>
 
   <!-- TOASTS -->
   <div id="toastContainer"></div>
@@ -2132,16 +2314,16 @@
     </button>
   </div>
 
-  <!-- HEADER SUPERIOR DESPLAZABLE -->
-  <header id="mainAppHeader" class="px-3 pb-1">
-    <div class="max-w-4xl mx-auto min-h-[40px] flex items-center justify-between gap-2 pl-[52px] pr-[112px]">
-      <div class="flex items-center gap-2.5 min-w-0">
-        <img src="./icon-192.png" alt="Prestafácil" class="w-9 h-9 rounded-xl object-cover shadow-sm shrink-0" />
-        <div class="min-w-0">
-          <h1 class="font-extrabold text-[17px] leading-tight tracking-tight text-slate-900 dark:text-white truncate">
+  <!-- CABECERA FLOTANTE LIQUID GLASS UNIFICADA (SIEMPRE VISIBLE COMO WHATSAPP) -->
+  <header id="mainAppHeader" class="pf-glass-header-bar px-3">
+    <div class="max-w-4xl mx-auto min-h-[40px] flex items-center justify-between gap-2 pl-[48px] pr-[106px]">
+      <div class="pf-glass-brand-capsule min-w-0">
+        <img src="./icon-192.png" alt="Prestafácil" class="w-7 h-7 rounded-full object-cover shadow-xs shrink-0" />
+        <div class="min-w-0 leading-none">
+          <h1 class="font-extrabold text-[14px] leading-tight tracking-tight text-slate-900 dark:text-white truncate">
             Presta<span class="text-[#a3e635]">fácil</span>
           </h1>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400 capitalize truncate" id="headerDateLabel">Hoy</p>
+          <p class="text-[9.5px] font-semibold text-slate-500 dark:text-slate-400 capitalize truncate mt-0.5" id="headerDateLabel">Hoy</p>
         </div>
       </div>
 
@@ -2159,7 +2341,7 @@
       </div>
     </div>
 
-    <div id="offlineBanner" class="hidden max-w-4xl mx-auto mt-2 bg-rose-600 text-white text-xs px-3 py-1.5 rounded-lg flex items-center justify-between">
+    <div id="offlineBanner" class="hidden max-w-4xl mx-auto mt-2 bg-rose-600 text-white text-xs px-3 py-1.5 rounded-xl shadow-md flex items-center justify-between">
       <span class="flex items-center gap-1.5 font-medium">
         <i data-lucide="wifi-off" class="w-3.5 h-3.5"></i> Sin conexión a internet — Guardado seguro en dispositivo (se sincronizará al volver la señal)
       </span>
@@ -2167,7 +2349,7 @@
   </header>
 
   <!-- CONTENEDOR PRINCIPAL -->
-  <main class="max-w-4xl mx-auto px-3.5 pt-4">
+  <main id="mainAppMain" class="max-w-4xl mx-auto px-3.5">
 
     <!-- ==================== PESTAÑA 1: INICIO ==================== -->
     <section id="tab-inicio" class="space-y-4 lg-tab-enter">
@@ -2902,7 +3084,7 @@
                     <i data-lucide="download-cloud" class="w-4 h-4 text-sky-500 shrink-0"></i> Versión y Actualizaciones
                   </p>
                   <div class="flex items-center gap-2 shrink-0">
-                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.8</span>
+                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.9</span>
                     <i id="actChev-appUpdate" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
                   </div>
                 </button>
@@ -3181,7 +3363,7 @@
     </div>
   </div>
 
-  <div id="modalUniversalSearch" class="hidden fixed inset-0 z-50 flex flex-col">
+  <div id="modalUniversalSearch" class="hidden fixed inset-0 z-[95] flex flex-col">
     <div class="flex flex-col h-full w-full">
       <!-- Resultados desplazables de arriba hacia abajo -->
       <div class="flex-1 overflow-y-auto px-4 space-y-3" style="padding-top: calc(16px + env(safe-area-inset-top)); padding-bottom: 14px;">
@@ -6339,16 +6521,22 @@
       toggleVoiceInput('universalSearchInput', 'voiceSearchBtn', renderUniversalSearchResults, true);
     };
 
-    window.openUniversalSearchModal = function() {
+    window.openUniversalSearchModal = function(originBtnEl = null) {
+      const isAdmin = getStoredUser()?.role === 'admin';
       const navEl = document.getElementById('mainGlassNav');
-      const searchSlotBtn = document.getElementById('nav-buscar');
-      positionNavGlassLens('buscar', true);
-      triggerDockHeartbeat('buscar');
+      const searchSlotBtn = originBtnEl || document.getElementById('nav-buscar');
+      if (!isAdmin) {
+        positionNavGlassLens('buscar', true);
+        triggerDockHeartbeat('buscar');
+      }
       const inp = document.getElementById('universalSearchInput');
-      inp.value = '';
+      if (inp) {
+        inp.value = '';
+        inp.placeholder = isAdmin ? 'Buscar cliente, cobrador, préstamo o pago...' : 'Buscar cliente, DNI, préstamo o pago...';
+      }
       renderUniversalSearchResults();
       openModalAtOrigin('modalUniversalSearch', searchSlotBtn || navEl);
-      inp.focus();
+      if (inp) inp.focus();
       refreshIcons();
     };
 
@@ -6377,6 +6565,14 @@
           histBar.classList.add('hidden');
         }
       }
+
+      const isAdmin = getStoredUser()?.role === 'admin';
+      const adminCols = isAdmin && typeof window.getAdminCollectorsListForSearch === 'function'
+        ? window.getAdminCollectorsListForSearch()
+        : [];
+      const collectorHits = isAdmin
+        ? adminCols.filter(col => !q || `${col.full_name || ''} ${col.username || ''} ${col.phone || ''}`.toLowerCase().includes(q)).slice(0, 6)
+        : [];
 
       const clientHits = appData.clients.filter(c => {
         const fullName = getClientNameParts(c).fullName.toLowerCase();
@@ -6413,12 +6609,25 @@
         );
       }).slice(0, 6);
 
-      if (!clientHits.length && !loanHits.length && !paymentHits.length) {
+      if (!collectorHits.length && !clientHits.length && !loanHits.length && !paymentHits.length) {
         container.innerHTML = '<p class="text-slate-400 text-center py-6">No se encontraron resultados.</p>';
         return;
       }
 
       let html = '';
+      if (collectorHits.length) {
+        html += `<p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Cobradores (${collectorHits.length})</p>`;
+        html += collectorHits.map(col => `
+          <div onclick="saveSearchHistoryTerm(document.getElementById('universalSearchInput')?.value || ''); closeModal('modalUniversalSearch'); window.openAdminCollectorDetail && window.openAdminCollectorDetail('${escapeHTML(col.id)}')"
+            class="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-emerald-400">
+            <div class="min-w-0">
+              <p class="font-bold text-slate-800 dark:text-slate-100 truncate">${escapeHTML(col.full_name)}</p>
+              <p class="text-[10px] text-slate-500 dark:text-slate-400 truncate">${escapeHTML(col.username)} • ${col.client_count || 0} clientes</p>
+            </div>
+            <span class="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">Ver ficha</span>
+          </div>
+        `).join('');
+      }
       if (clientHits.length) {
         html += `<p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Clientes (${clientHits.length})</p>`;
         html += clientHits.map(c => `
@@ -9981,9 +10190,14 @@
     }
 
     function getSafeCoords(client) {
-      const lat = Number(client?.lat);
-      const lng = Number(client?.lng);
-      if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+      const rawLat = client?.lat;
+      const rawLng = client?.lng;
+      if (rawLat === null || rawLat === undefined || rawLat === '' || rawLng === null || rawLng === undefined || rawLng === '') {
+        return { lat: DEFAULT_LAT, lng: DEFAULT_LNG, valid: false };
+      }
+      const lat = Number(rawLat);
+      const lng = Number(rawLng);
+      if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (Math.abs(lat) > 0.001 || Math.abs(lng) > 0.001)) {
         return { lat, lng, valid: true };
       }
       return { lat: DEFAULT_LAT, lng: DEFAULT_LNG, valid: false };
@@ -10970,6 +11184,48 @@
         maplibreMarkers.push(marker);
       });
 
+      // Also render any remaining assigned clients with valid GPS (e.g. paid today or Sunday) so the map never looks empty
+      const orderedIds = new Set(ordered.map(x => x.client?.id).filter(Boolean));
+      const extraClientLatLngs = [];
+      (appData.clients || []).forEach(c => {
+        if (!c || orderedIds.has(c.id)) return;
+        const sc = getSafeCoords(c);
+        if (!sc.valid) return;
+        const dot = document.createElement('div');
+        dot.style.cssText = 'width:15px;height:15px;border-radius:9999px;background:#64748b;border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.35);cursor:pointer;';
+        dot.title = c.name || 'Cliente';
+        dot.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          closeActiveMapPopup();
+          const fullName = getClientNameParts(c).fullName;
+          const wrapHtml = `
+            <div class="min-w-[185px] space-y-2 text-xs">
+              <p class="font-extrabold leading-tight truncate">${escapeHTML(fullName)}</p>
+              <p class="text-[10.5px] opacity-75 truncate">${escapeHTML(c.address || 'Sin dirección')}</p>
+              <button type="button" onclick="closeActiveMapPopup(); openClientDetail('${escapeHTML(c.id)}')"
+                class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-1.5 px-3 rounded-full text-[11px]">Ver ficha</button>
+            </div>`;
+          activeMapPopup = new maplibregl.Popup({ offset: 12, closeButton: false, className: 'lg-map-popup' })
+            .setLngLat([sc.lng, sc.lat])
+            .setHTML(wrapHtml)
+            .addTo(mapInstance);
+        });
+        const m = new maplibregl.Marker({ element: dot }).setLngLat([sc.lng, sc.lat]).addTo(mapInstance);
+        maplibreMarkers.push(m);
+        extraClientLatLngs.push([sc.lng, sc.lat]);
+      });
+
+      if (ordered.length === 0 && extraClientLatLngs.length > 0 && !isRouteActive) {
+        const b = new maplibregl.LngLatBounds();
+        extraClientLatLngs.forEach(ll => b.extend(ll));
+        if (lastUserCoords) b.extend([lastUserCoords[1], lastUserCoords[0]]);
+        if (extraClientLatLngs.length >= 2 || lastUserCoords) {
+          mapInstance.fitBounds(b, { padding: 50, maxZoom: 15, animate: true });
+        } else {
+          mapInstance.flyTo({ center: extraClientLatLngs[0], zoom: 15, essential: true });
+        }
+      }
+
       if (getStoredUser()?.role === 'admin') {
         refreshAdminCollectorPins(null);
       }
@@ -11819,7 +12075,7 @@
     };
 
     /* ==================== ACTUALIZAR APLICACIÓN (VERIFICACIÓN REAL POR SEMVER + AUTO-ACTUALIZACIÓN) ==================== */
-    const APP_VERSION = 'v1.0.0.8';
+    const APP_VERSION = 'v1.0.0.9';
     const AUTO_UPDATE_PREF_KEY = 'pf_auto_update_enabled';
     let pendingRemoteVersion = null;
     let lastAutoUpdateCheckTs = 0;

@@ -54,7 +54,7 @@ export function cleanText(val, maxLen = 200) {
 }
 
 export function validateUsername(raw) {
-  const u = String(raw || '').trim().toLowerCase();
+  const u = String(raw || '').trim().replace(/^@+/, '').toLowerCase();
   if (!/^[a-z0-9._-]{3,32}$/.test(u)) return null;
   return u;
 }

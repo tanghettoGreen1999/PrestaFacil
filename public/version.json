@@ -1,5 +1,5 @@
 {
-  "version": "v1.0.0.8",
+  "version": "v1.0.0.9",
   "releasedAt": "2026-12-29",
-  "notes": "Resumen Empresa con Cierre de Caja interactivo y Rentabilidad con gráficos, Ver en vivo silencioso (30s–10m), GPS 15s, mapa minimalista (2 tarjetas), filtros Hoy/Ayer/Esta semana/Este mes y actualización automática."
+  "notes": "Cabecera Liquid Glass 3 cápsulas estilo WhatsApp con difuminado superior/inferior en los 3 roles, eliminación total de Gastos, corrección de pines GPS en En Vivo y Cobrador, Ficha de Cobrador alineada arriba con animación suave, Buscador unificado, Actividad agrupada, login con modo oscuro y sin @."
 }

@@ -274,10 +274,10 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     }
     const collectedTodayVal = roundMoney(kpis?.collected_today || 0);
     const disbursedTodayVal = roundMoney(kpis?.disbursed_today || 0);
-    const expensesTodayVal = roundMoney(kpis?.expenses_today || 0);
-    const netCashTodayVal = roundMoney(collectedTodayVal - disbursedTodayVal - expensesTodayVal);
+    const expensesTodayVal = 0;
+    const netCashTodayVal = roundMoney(collectedTodayVal - disbursedTodayVal);
 
-    // Multi-period real profitability (Hoy / Semana / Mes) with chart series
+    // Multi-period real profitability (Hoy / Semana / Mes) — pure Cobros vs. Préstamos
     let interestEarnedToday = 0;
     let principalRecoveredToday = 0;
     let profitability = null;
@@ -292,11 +292,10 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       const weekStart = fmtYmd(monUtc);
       const monthStart = `${ty}-${String(tm).padStart(2, '0')}-01`;
       const earliestDate = weekStart < monthStart ? weekStart : monthStart;
-      // Also look back at least 10 days for "Hoy" 6-day mini-trend
       const trendStart = fmtYmd(new Date(Date.UTC(ty, tm - 1, td - 10)));
       const queryStart = trendStart < earliestDate ? trendStart : earliestDate;
 
-      const [payDailyRes, expDailyRes, loanDailyRes] = await Promise.all([
+      const [payDailyRes, loanDailyRes] = await Promise.all([
         env.DB.prepare(
           `SELECT p.paid_date AS dt,
                   COALESCE(SUM(p.amount), 0) AS collected,
@@ -306,14 +305,6 @@ export async function handleAdminRoutes(path, method, request, env, session) {
            LEFT JOIN loans l ON l.id = p.loan_id AND l.company_id = p.company_id
            WHERE p.company_id = ? AND p.paid_date >= ? AND p.paid_date <= ?
            GROUP BY p.paid_date`
-        )
-          .bind(companyId, queryStart, today)
-          .all(),
-        env.DB.prepare(
-          `SELECT expense_date AS dt, COALESCE(SUM(amount), 0) AS total
-           FROM expenses
-           WHERE company_id = ? AND expense_date >= ? AND expense_date <= ?
-           GROUP BY expense_date`
         )
           .bind(companyId, queryStart, today)
           .all(),
@@ -329,8 +320,6 @@ export async function handleAdminRoutes(path, method, request, env, session) {
 
       const payByDate = new Map();
       for (const r of payDailyRes.results || []) payByDate.set(r.dt, r);
-      const expByDate = new Map();
-      for (const r of expDailyRes.results || []) expByDate.set(r.dt, Number(r.total || 0));
       const loanByDate = new Map();
       for (const r of loanDailyRes.results || []) loanByDate.set(r.dt, Number(r.total || 0));
 
@@ -340,7 +329,6 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         const col = roundMoney(pr?.collected || 0);
         const intr = roundMoney(pr?.int_earned || 0);
         const prin = roundMoney(pr?.prin_rec || 0);
-        const exp = roundMoney(expByDate.get(dtStr) || 0);
         const lent = roundMoney(loanByDate.get(dtStr) || 0);
         const [yy, mm, dd] = dtStr.split('-').map(Number);
         const dObj = new Date(Date.UTC(yy, mm - 1, dd));
@@ -351,8 +339,8 @@ export async function handleAdminRoutes(path, method, request, env, session) {
           collected: col,
           principalRecovered: prin,
           interestEarned: intr,
-          expenses: exp,
-          netProfit: roundMoney(intr - exp),
+          expenses: 0,
+          netProfit: intr,
           disbursed: lent,
         };
       };
@@ -361,7 +349,6 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       interestEarnedToday = todayBucket.interestEarned;
       principalRecoveredToday = todayBucket.principalRecovered;
 
-      // Last 6 working days (skipping Sundays) for "Hoy" trend
       const recent6 = [];
       let cursor = new Date(Date.UTC(ty, tm - 1, td));
       while (recent6.length < 6) {
@@ -371,7 +358,6 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         cursor = new Date(cursor.getTime() - 86400000);
       }
 
-      // Current Week Mon–Sat (6 working days)
       const weekSeries = [];
       for (let i = 0; i < 6; i++) {
         const dStr = fmtYmd(new Date(monUtc.getTime() + i * 86400000));
@@ -381,34 +367,31 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         const collected = roundMoney(arr.reduce((s, x) => s + x.collected, 0));
         const principalRecovered = roundMoney(arr.reduce((s, x) => s + x.principalRecovered, 0));
         const interestEarned = roundMoney(arr.reduce((s, x) => s + x.interestEarned, 0));
-        const expenses = roundMoney(arr.reduce((s, x) => s + x.expenses, 0));
         const disbursed = roundMoney(arr.reduce((s, x) => s + x.disbursed, 0));
         return {
           collected,
           principalRecovered,
           interestEarned,
-          expenses,
-          netProfit: roundMoney(interestEarned - expenses),
+          expenses: 0,
+          netProfit: interestEarned,
           disbursed,
           series: arr,
         };
       };
 
-      // Current Month grouped into 4-5 weeks (Sem 1 .. Sem 5)
       const daysInMonth = new Date(Date.UTC(ty, tm, 0)).getUTCDate();
       const monthBuckets = [];
       for (let w = 0; w < 5; w++) {
         const dStart = w * 7 + 1;
         if (dStart > daysInMonth) break;
         const dEnd = Math.min(daysInMonth, dStart + 6);
-        let col = 0, prin = 0, intr = 0, exp = 0, lent = 0;
+        let col = 0, prin = 0, intr = 0, lent = 0;
         for (let dayNum = dStart; dayNum <= dEnd; dayNum++) {
           const dtStr = `${ty}-${String(tm).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
           const b = buildDayBucket(dtStr);
           col += b.collected;
           prin += b.principalRecovered;
           intr += b.interestEarned;
-          exp += b.expenses;
           lent += b.disbursed;
         }
         monthBuckets.push({
@@ -419,8 +402,8 @@ export async function handleAdminRoutes(path, method, request, env, session) {
           collected: roundMoney(col),
           principalRecovered: roundMoney(prin),
           interestEarned: roundMoney(intr),
-          expenses: roundMoney(exp),
-          netProfit: roundMoney(intr - exp),
+          expenses: 0,
+          netProfit: roundMoney(intr),
           disbursed: roundMoney(lent),
         });
       }
@@ -430,8 +413,8 @@ export async function handleAdminRoutes(path, method, request, env, session) {
           collected: todayBucket.collected,
           principalRecovered: todayBucket.principalRecovered,
           interestEarned: todayBucket.interestEarned,
-          expenses: todayBucket.expenses,
-          netProfit: todayBucket.netProfit,
+          expenses: 0,
+          netProfit: todayBucket.interestEarned,
           disbursed: todayBucket.disbursed,
           series: recent6,
         },
@@ -442,7 +425,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       interestEarnedToday = roundMoney(collectedTodayVal * 0.167);
       principalRecoveredToday = roundMoney(collectedTodayVal - interestEarnedToday);
     }
-    const netProfitToday = roundMoney(interestEarnedToday - expensesTodayVal);
+    const netProfitToday = roundMoney(interestEarnedToday);
     const weeklyProjectedCollection = roundMoney(Number(kpis?.daily_goal_total || 0) * 6);
 
     let pendingLoans = [];
@@ -558,15 +541,38 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     });
   }
 
-  // GET /api/admin/locations — Real-time collector GPS positions + live boost status
+  // GET /api/admin/locations — Real-time + last-known collector GPS positions + live boost status
   if (path === '/api/admin/locations' && method === 'GET') {
     const rows = await env.DB.prepare(
       `SELECT u.id AS user_id, u.full_name, u.username, u.status AS user_status,
-              l.lat, l.lng, l.accuracy, l.updated_at
+              COALESCE(
+                l.lat,
+                (SELECT h.lat FROM collector_location_history h
+                 WHERE h.company_id = u.company_id AND h.user_id = u.id
+                 ORDER BY h.recorded_at DESC LIMIT 1)
+              ) AS lat,
+              COALESCE(
+                l.lng,
+                (SELECT h.lng FROM collector_location_history h
+                 WHERE h.company_id = u.company_id AND h.user_id = u.id
+                 ORDER BY h.recorded_at DESC LIMIT 1)
+              ) AS lng,
+              COALESCE(
+                l.accuracy,
+                (SELECT h.accuracy FROM collector_location_history h
+                 WHERE h.company_id = u.company_id AND h.user_id = u.id
+                 ORDER BY h.recorded_at DESC LIMIT 1)
+              ) AS accuracy,
+              COALESCE(
+                l.updated_at,
+                (SELECT h.recorded_at FROM collector_location_history h
+                 WHERE h.company_id = u.company_id AND h.user_id = u.id
+                 ORDER BY h.recorded_at DESC LIMIT 1)
+              ) AS updated_at
        FROM users u
        LEFT JOIN collector_locations l ON l.user_id = u.id AND l.company_id = u.company_id
        WHERE u.company_id = ? AND u.role = 'collector' AND u.status = 'active'
-       ORDER BY l.updated_at DESC, u.full_name ASC`
+       ORDER BY updated_at DESC, u.full_name ASC`
     )
       .bind(companyId)
       .all();
@@ -587,17 +593,19 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     } catch {}
 
     const locations = (rows.results || []).map((r) => {
-      const hasLoc = Number.isFinite(Number(r.lat)) && Number.isFinite(Number(r.lng)) && r.lat !== null && r.lng !== null;
+      const latNum = r.lat !== null && r.lat !== undefined ? Number(r.lat) : NaN;
+      const lngNum = r.lng !== null && r.lng !== undefined ? Number(r.lng) : NaN;
+      const hasLoc = Number.isFinite(latNum) && Number.isFinite(lngNum) && (Math.abs(latNum) > 0.001 || Math.abs(lngNum) > 0.001);
       const updatedAt = r.updated_at ? Number(r.updated_at) : null;
       const minutesAgo = updatedAt ? Math.max(0, Math.round((now - updatedAt) / 60000)) : null;
       const secondsAgo = updatedAt ? Math.max(0, Math.round((now - updatedAt) / 1000)) : null;
-      const isLive = updatedAt !== null && now - updatedAt <= 15 * 60 * 1000;
+      const isLive = hasLoc && updatedAt !== null && now - updatedAt <= 15 * 60 * 1000;
       return {
         user_id: r.user_id,
         full_name: r.full_name,
         username: r.username,
-        lat: hasLoc ? Number(r.lat) : null,
-        lng: hasLoc ? Number(r.lng) : null,
+        lat: hasLoc ? latNum : null,
+        lng: hasLoc ? lngNum : null,
         accuracy: r.accuracy !== null && r.accuracy !== undefined ? Number(r.accuracy) : null,
         updated_at: updatedAt,
         minutes_ago: minutesAgo,
@@ -961,7 +969,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     )
       .bind(colId, companyId)
       .run();
-    await logAudit(env, companyId, session.user_id, 'RESETEAR_PIN', `PIN reseteado para ${target.full_name} (@${target.username})`);
+    await logAudit(env, companyId, session.user_id, 'RESETEAR_PIN', `PIN reseteado para ${target.full_name} (${target.username})`);
     return json({ ok: true, pinStatus: 'none' });
   }
 
@@ -1023,7 +1031,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
           .run();
       }
     }
-    await logAudit(env, companyId, session.user_id, 'CREAR_COBRADOR', `Alta de ${fullName} (@${username})${maxAutoLoanAmount ? ` · Tope autónomo S/${maxAutoLoanAmount}` : ''}`);
+    await logAudit(env, companyId, session.user_id, 'CREAR_COBRADOR', `Alta de ${fullName} (${username})${maxAutoLoanAmount ? ` · Tope autónomo S/${maxAutoLoanAmount}` : ''}`);
     return json({ ok: true, id }, 201);
   }
 
@@ -1125,7 +1133,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
             .bind(nextUser, colId, companyId),
           env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND company_id = ?').bind(colId, companyId)
         );
-        logParts.push(`usuario=@${target.username}->@${nextUser}`);
+        logParts.push(`usuario=${target.username}->${nextUser}`);
       }
     }
 
@@ -1170,14 +1178,14 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         await env.DB.prepare(`UPDATE users SET password_updated_at = ? WHERE id = ? AND company_id = ?`).bind(now, colId, companyId).run();
       } catch {}
     }
-    await logAudit(env, companyId, session.user_id, 'ACTUALIZAR_COBRADOR', `@${target.username}: ${logParts.join(', ')}`);
+    await logAudit(env, companyId, session.user_id, 'ACTUALIZAR_COBRADOR', `${target.full_name} (${target.username}): ${logParts.join(', ')}`);
     return json({ ok: true });
   }
 
   if (colMatch && method === 'DELETE') {
     const colId = colMatch[1];
     const target = await env.DB.prepare(
-      `SELECT id, username FROM users WHERE id = ? AND company_id = ? AND role = 'collector'`
+      `SELECT id, username, full_name FROM users WHERE id = ? AND company_id = ? AND role = 'collector'`
     )
       .bind(colId, companyId)
       .first();
@@ -1188,7 +1196,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         .bind(colId, companyId),
       env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND company_id = ?').bind(colId, companyId),
     ]);
-    await logAudit(env, companyId, session.user_id, 'DESACTIVAR_COBRADOR', `@${target.username} desactivado sin borrar historial`);
+    await logAudit(env, companyId, session.user_id, 'DESACTIVAR_COBRADOR', `${target.full_name || target.username} (${target.username}) desactivado sin borrar historial`);
     return json({ ok: true });
   }
 
@@ -1215,7 +1223,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         .bind(collectorId, now, companyId, fromId)
         .run();
       const changed = res.meta?.changes || 0;
-      await logAudit(env, companyId, session.user_id, 'REASIGNAR_RUTA_MASIVA', `Transferencia completa ${fromId} -> @${targetCol.username} (${changed} clientes)`);
+      await logAudit(env, companyId, session.user_id, 'REASIGNAR_RUTA_MASIVA', `Transferencia completa -> ${targetCol.full_name || targetCol.username} (${changed} clientes)`);
       return json({ ok: true, updated: changed });
     }
 
@@ -1228,7 +1236,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
         ).bind(collectorId, now, cid, companyId)
       );
       await env.DB.batch(stmts);
-      await logAudit(env, companyId, session.user_id, 'REASIGNAR_RUTA_MASIVA', `${ids.length} clientes -> @${targetCol.username}`);
+      await logAudit(env, companyId, session.user_id, 'REASIGNAR_RUTA_MASIVA', `${ids.length} clientes -> ${targetCol.full_name || targetCol.username}`);
       return json({ ok: true, updated: ids.length });
     }
 
@@ -1244,7 +1252,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     )
       .bind(collectorId, now, clientId, companyId)
       .run();
-    await logAudit(env, companyId, session.user_id, 'REASIGNAR_RUTA', `${cli.first_name} ${cli.last_name} -> @${targetCol.username}`);
+    await logAudit(env, companyId, session.user_id, 'REASIGNAR_RUTA', `${cli.first_name} ${cli.last_name} -> ${targetCol.full_name || targetCol.username}`);
     return json({ ok: true, updated: 1 });
   }
 
@@ -1345,7 +1353,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
          FROM audit_logs a
          JOIN users u ON u.id = a.user_id
          WHERE a.company_id = ? AND u.role = 'admin'
-           AND UPPER(COALESCE(a.action, '')) NOT IN ('LOGIN', 'CUADRE_CAJA', 'CIERRE_CAJA')
+           AND UPPER(COALESCE(a.action, '')) NOT IN ('LOGIN', 'CUADRE_CAJA', 'CIERRE_CAJA', 'GASTO_OPERATIVO', 'ELIMINAR_GASTO')
          ORDER BY a.created_at DESC LIMIT 120`
       )
         .bind(companyId)
@@ -1435,14 +1443,14 @@ export async function handleAdminRoutes(path, method, request, env, session) {
             `SELECT a.id, a.action, a.detail, a.created_at, u.full_name AS actor_name
              FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id
              WHERE a.company_id = ? AND a.user_id = ?
-               AND UPPER(COALESCE(a.action, '')) NOT IN ('LOGIN', 'CUADRE_CAJA', 'CIERRE_CAJA')
+               AND UPPER(COALESCE(a.action, '')) NOT IN ('LOGIN', 'CUADRE_CAJA', 'CIERRE_CAJA', 'GASTO_OPERATIVO', 'ELIMINAR_GASTO')
              ORDER BY a.created_at DESC LIMIT 20`
           ).bind(companyId, collectorId).all()
         : env.DB.prepare(
             `SELECT a.id, a.action, a.detail, a.created_at, u.full_name AS actor_name
              FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id
              WHERE a.company_id = ?
-               AND UPPER(COALESCE(a.action, '')) NOT IN ('LOGIN', 'CUADRE_CAJA', 'CIERRE_CAJA')
+               AND UPPER(COALESCE(a.action, '')) NOT IN ('LOGIN', 'CUADRE_CAJA', 'CIERRE_CAJA', 'GASTO_OPERATIVO', 'ELIMINAR_GASTO')
              ORDER BY a.created_at DESC LIMIT 20`
           ).bind(companyId).all(),
     ]);

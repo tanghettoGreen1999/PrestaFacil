@@ -173,7 +173,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
         ).bind(adminId, companyId, adminUsername, hashed, adminFullName, session.user_id, now),
       ]);
     }
-    await logAudit(env, companyId, session.user_id, 'CREAR_EMPRESA', `Empresa "${name}" (${city}) con admin @${adminUsername} (lím. ${maxCollectors} cob., ${storageLimitMb} MB R2)`);
+    await logAudit(env, companyId, session.user_id, 'CREAR_EMPRESA', `Empresa "${name}" (${city}) con admin ${adminUsername} (lím. ${maxCollectors} cob., ${storageLimitMb} MB R2)`);
     return json({ ok: true, companyId, adminId }, 201);
   }
 
@@ -351,7 +351,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
          VALUES (?, ?, ?, ?, ?, 'admin', 'active', ?, ?)`
       ).bind(id, companyId, username, hashed, fullName, session.user_id, now).run();
     }
-    await logAudit(env, companyId, session.user_id, 'CREAR_ADMIN', `Admin @${username} en ${cmp.name}`);
+    await logAudit(env, companyId, session.user_id, 'CREAR_ADMIN', `Admin ${username} en ${cmp.name}`);
     return json({ ok: true, id }, 201);
   }
 
@@ -421,7 +421,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
         if (dup) return badRequest('Ese nombre de usuario ya existe.');
         stmts.push(env.DB.prepare(`UPDATE users SET username = ? WHERE id = ? AND role = 'admin'`).bind(nextUser, adminId));
         revokeSessions = true;
-        actions.push(`usuario=@${target.username}->@${nextUser}`);
+        actions.push(`usuario=${target.username}->${nextUser}`);
       }
     }
 
@@ -471,7 +471,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
         await env.DB.prepare(`UPDATE users SET password_updated_at = ? WHERE id = ?`).bind(now, adminId).run();
       } catch {}
     }
-    await logAudit(env, target.company_id, session.user_id, 'EDITAR_ADMIN', `@${target.username}: ${actions.join(', ')}`);
+    await logAudit(env, target.company_id, session.user_id, 'EDITAR_ADMIN', `${target.full_name || target.username} (${target.username}): ${actions.join(', ')}`);
     return json({ ok: true });
   }
 
@@ -517,7 +517,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
     )
       .bind(id, username, await hashPassword(password), fullName, session.user_id, Date.now())
       .run();
-    await logAudit(env, null, session.user_id, 'CREAR_SUPERADMIN', `Nuevo superadmin @${username}`);
+    await logAudit(env, null, session.user_id, 'CREAR_SUPERADMIN', `Nuevo superadmin ${username}`);
     return json({ ok: true, id }, 201);
   }
 
@@ -550,7 +550,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
         if (dup) return badRequest('Ese nombre de usuario ya está en uso.');
         stmts.push(env.DB.prepare(`UPDATE users SET username = ? WHERE id = ? AND role = 'superadmin'`).bind(nextUser, targetId));
         if (targetId !== session.user_id) revokeSessions = true;
-        actions.push(`usuario=@${target.username}->@${nextUser}`);
+        actions.push(`usuario=${target.username}->${nextUser}`);
       }
     }
 
@@ -591,7 +591,7 @@ export async function handleSuperRoutes(path, method, request, env, session) {
       stmts.push(env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(targetId));
     }
     await env.DB.batch(stmts);
-    await logAudit(env, null, session.user_id, 'EDITAR_SUPERADMIN', `@${target.username}: ${actions.join(', ')}`);
+    await logAudit(env, null, session.user_id, 'EDITAR_SUPERADMIN', `${target.full_name || target.username} (${target.username}): ${actions.join(', ')}`);
     return json({ ok: true });
   }
 

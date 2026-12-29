@@ -74,14 +74,14 @@ export async function handlePublicAuthRoutes(path, method, request, env) {
       `INSERT INTO users (id, company_id, username, password_hash, full_name, role, status, created_by, created_at)
        VALUES (?, NULL, ?, ?, ?, 'superadmin', 'active', 'system', ?)`
     ).bind(id, username, await hashPassword(password), fullName, now).run();
-    await logAudit(env, null, id, 'BOOTSTRAP_SUPERADMIN', `Superadmin inicial @${username}`);
+    await logAudit(env, null, id, 'BOOTSTRAP_SUPERADMIN', `Superadmin inicial ${username}`);
     return json({ ok: true, id, username, role: 'superadmin' }, 201);
   }
 
   // POST /api/auth/login
   if (path === '/api/auth/login' && method === 'POST') {
     const body = await readJson(request);
-    const username = String(body.username || '').trim().toLowerCase();
+    const username = String(body.username || '').trim().replace(/^@+/, '').toLowerCase();
     const password = String(body.password || '');
     if (!username || !password) {
       return badRequest('Ingresa usuario y contraseña.');

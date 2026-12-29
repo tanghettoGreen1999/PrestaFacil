@@ -548,15 +548,38 @@ function injectRoleStyles() {
       transition: opacity 0.15s ease, background-color 0.15s ease;
     }
     #activitySettingsView .settings-action-block {
-      min-height: 42px;
-      padding: 0 14px;
-      border-radius: 14px;
-      font-size: 12px;
+      min-height: 38px;
+      padding: 0 12px;
+      border-radius: 9999px;
+      font-size: 11.5px;
       font-weight: 700;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 6px;
+      transition: transform 0.16s ease, opacity 0.16s ease;
+    }
+    #activitySettingsView .settings-action-block:active {
+      transform: scale(0.97);
+    }
+    #activitySettingsView .settings-list-nav-btn {
+      width: 100%;
+      min-height: 44px;
+      padding: 9px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      text-align: left;
+      transition: background-color 0.16s ease;
+    }
+    #activitySettingsView .settings-list-nav-btn:active {
+      background: rgba(148, 163, 184, 0.12);
+    }
+    #adminEmpresaShell.adm-fs-active .pf-top-edge-blur,
+    #adminEmpresaShell.adm-fs-active .pf-bottom-edge-blur,
+    #adminEmpresaShell.adm-fs-active #admGlassHeader {
+      display: none !important;
     }
     /* Fixed top map + floating Liquid Glass overlay panel when expanded (matching Collector GPS photo-1!) */
     @keyframes admSheetSpring {
@@ -649,82 +672,103 @@ function injectSecuritySettingsCard() {
 
   const wrapper = document.createElement('div');
   wrapper.id = 'settingsAccountSecurityCard';
-  wrapper.className = 'space-y-1.5';
+  wrapper.className = 'space-y-3';
   wrapper.innerHTML = `
-    <p class="settings-group-title">Cuenta y Seguridad</p>
-    <div class="settings-ios-group">
-      <div class="settings-ios-row flex items-center justify-between gap-2.5">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <div id="secUserAvatar" class="w-10 h-10 rounded-full bg-emerald-600 text-white font-black text-sm flex items-center justify-center shrink-0">PF</div>
+    <div class="space-y-1.5">
+      <p class="settings-group-title">Cuenta y Seguridad</p>
+      <div class="settings-ios-group">
+        <div class="settings-ios-row flex items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div id="secUserAvatar" class="w-9 h-9 rounded-full bg-emerald-600 text-white font-black text-xs flex items-center justify-center shrink-0">PF</div>
+            <div class="min-w-0">
+              <p id="secUserFullName" class="text-[13px] font-bold text-slate-900 dark:text-white truncate">Usuario</p>
+              <p id="secUserRoleMeta" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">usuario · Empresa</p>
+            </div>
+          </div>
+          <div id="secUserPinBadge" class="shrink-0"></div>
+        </div>
+
+        <div class="settings-ios-row flex items-center justify-between gap-2">
           <div class="min-w-0">
-            <p id="secUserFullName" class="text-[13.5px] font-bold text-slate-900 dark:text-white truncate">Usuario</p>
-            <p id="secUserRoleMeta" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">@usuario · Empresa</p>
+            <p class="text-[12.5px] font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <i data-lucide="key-round" class="w-3.5 h-3.5 text-emerald-500 shrink-0"></i> PIN (4–6 dígitos)
+            </p>
+            <p id="secPinHint" class="text-[10.5px] text-slate-500 dark:text-slate-400">Desbloqueo rápido protegido en el servidor</p>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" id="btnConfigPin" class="settings-action-pill bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">Crear PIN</button>
+            <button type="button" id="btnDisablePin" class="hidden settings-action-pill bg-rose-500/15 text-rose-600 dark:text-rose-300">Quitar</button>
           </div>
         </div>
-        <div id="secUserPinBadge" class="shrink-0"></div>
-      </div>
 
-      <div class="settings-ios-row flex items-center justify-between gap-2">
-        <div class="min-w-0">
-          <p class="text-[13px] font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <i data-lucide="key-round" class="w-4 h-4 text-emerald-500 shrink-0"></i> PIN (4 a 6 dígitos)
-          </p>
-          <p id="secPinHint" class="text-[10.5px] text-slate-500 dark:text-slate-400">Desbloqueo rápido protegido en el servidor</p>
+        <div id="secBiometryRow" class="hidden settings-ios-row flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-[12.5px] font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <i data-lucide="fingerprint" class="w-3.5 h-3.5 text-sky-500 shrink-0"></i> Face ID / Huella
+            </p>
+            <p id="secBioHint" class="text-[10.5px] text-slate-500 dark:text-slate-400">Respaldo automático con PIN o contraseña</p>
+          </div>
+          <button type="button" id="btnToggleBiometry" class="settings-action-pill bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100 shrink-0">Activar</button>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <button type="button" id="btnConfigPin" class="settings-action-pill bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">Crear PIN</button>
-          <button type="button" id="btnDisablePin" class="hidden settings-action-pill bg-rose-500/15 text-rose-600 dark:text-rose-300">Quitar</button>
-        </div>
-      </div>
 
-      <div id="secBiometryRow" class="hidden settings-ios-row flex items-center justify-between gap-2">
-        <div class="min-w-0">
-          <p class="text-[13px] font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <i data-lucide="fingerprint" class="w-4 h-4 text-sky-500 shrink-0"></i> Biometría (Face ID / Huella)
-          </p>
-          <p id="secBioHint" class="text-[10.5px] text-slate-500 dark:text-slate-400">Fallback automático a PIN o contraseña</p>
+        <div class="settings-ios-row flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-[12.5px] font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <i data-lucide="timer" class="w-3.5 h-3.5 text-amber-500 shrink-0"></i> Bloqueo automático
+            </p>
+            <p class="text-[10.5px] text-slate-500 dark:text-slate-400">Requiere PIN activo</p>
+          </div>
+          <select id="secLockTimeoutSelect"
+            class="h-8 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full px-2.5 text-[11px] font-bold text-slate-800 dark:text-slate-100 outline-none shrink-0">
+            <option value="0">Desactivado</option>
+            <option value="1">1 min</option>
+            <option value="3">3 min</option>
+            <option value="5">5 min</option>
+            <option value="15">15 min</option>
+          </select>
         </div>
-        <button type="button" id="btnToggleBiometry" class="settings-action-pill bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100 shrink-0">Activar</button>
-      </div>
 
-      <div class="settings-ios-row flex items-center justify-between gap-2">
-        <div class="min-w-0">
-          <p class="text-[13px] font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <i data-lucide="timer" class="w-4 h-4 text-amber-500 shrink-0"></i> Bloqueo automático
-          </p>
-          <p class="text-[10.5px] text-slate-500 dark:text-slate-400">Requiere PIN activo</p>
-        </div>
-        <select id="secLockTimeoutSelect"
-          class="min-h-[36px] bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full px-3 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none shrink-0">
-          <option value="0">Desactivado</option>
-          <option value="1">1 min</option>
-          <option value="3">3 min</option>
-          <option value="5">5 min</option>
-          <option value="15">15 min</option>
-        </select>
-      </div>
-
-      <!-- Admin-only Enterprise Tools inside Settings (Expenses, Cash Closure, Import .json, CSV) -->
-      <div id="secAdminToolsRow" class="hidden settings-ios-row space-y-2">
-        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Herramientas de Empresa</p>
-        <div class="grid grid-cols-2 gap-2">
-          <button type="button" id="btnSettingsAdminImport" class="settings-action-block bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">
-            <i data-lucide="file-json" class="w-4 h-4 text-emerald-500"></i> Importar .json
+        <div class="settings-ios-row grid grid-cols-2 gap-2">
+          <button type="button" id="btnLockAppNow"
+            class="settings-action-block bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">
+            <i data-lucide="lock" class="w-3.5 h-3.5 text-amber-500"></i> Bloquear
           </button>
-          <button type="button" id="btnSettingsAdminCsv" class="settings-action-block bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">
-            <i data-lucide="download" class="w-4 h-4 text-sky-500"></i> Exportar CSV
+          <button type="button" id="btnLogoutNow"
+            class="settings-action-block bg-rose-500/15 text-rose-600 dark:text-rose-300">
+            <i data-lucide="log-out" class="w-3.5 h-3.5"></i> Cerrar sesión
           </button>
         </div>
       </div>
+    </div>
 
-      <div class="settings-ios-row grid grid-cols-2 gap-2">
-        <button type="button" id="btnLockAppNow"
-          class="settings-action-block bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">
-          <i data-lucide="lock" class="w-4 h-4 text-amber-500"></i> Bloquear
+    <!-- Admin-only Enterprise Tools as sleek proportional iOS Settings list rows -->
+    <div id="secAdminToolsRow" class="hidden space-y-1.5">
+      <p class="settings-group-title">Herramientas de Empresa</p>
+      <div class="settings-ios-group">
+        <button type="button" id="btnSettingsAdminImport" class="settings-list-nav-btn">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <i data-lucide="file-json" class="w-3.5 h-3.5"></i>
+            </span>
+            <div class="min-w-0">
+              <p class="text-[12.5px] font-semibold text-slate-900 dark:text-slate-100 truncate">Importar respaldo (.json)</p>
+              <p class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">Vista previa segura e importación en D1</p>
+            </div>
+          </div>
+          <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400 shrink-0"></i>
         </button>
-        <button type="button" id="btnLogoutNow"
-          class="settings-action-block bg-rose-500/15 text-rose-600 dark:text-rose-300">
-          <i data-lucide="log-out" class="w-4 h-4"></i> Cerrar sesión
+
+        <button type="button" id="btnSettingsAdminCsv" class="settings-list-nav-btn border-t border-slate-200/70 dark:border-white/10">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="w-7 h-7 rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            </span>
+            <div class="min-w-0">
+              <p class="text-[12.5px] font-semibold text-slate-900 dark:text-slate-100 truncate">Exportar pagos (CSV)</p>
+              <p class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">Descarga historial en hoja de cálculo</p>
+            </div>
+          </div>
+          <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400 shrink-0"></i>
         </button>
       </div>
     </div>
@@ -745,11 +789,11 @@ function injectOfflineMapsSettingsCard() {
     <div class="settings-ios-group">
       <div class="settings-ios-row flex items-center justify-between gap-3">
         <div class="min-w-0">
-          <p class="text-[13px] font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <i data-lucide="sparkles" class="w-4 h-4 text-emerald-500 shrink-0"></i> Descarga inteligente
+          <p class="text-[12.5px] font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5 text-emerald-500 shrink-0"></i> Descarga inteligente
           </p>
           <p class="text-[10.5px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
-            Descarga automáticamente mapas de tus rutas frecuentes y ciudad base para usar sin datos, respetando límites del proveedor de mapas.
+            Guarda mapas de rutas frecuentes y ciudad base para trabajar sin señal.
           </p>
         </div>
         <label class="relative inline-flex items-center cursor-pointer shrink-0">
@@ -758,26 +802,24 @@ function injectOfflineMapsSettingsCard() {
         </label>
       </div>
 
-      <div class="settings-ios-row space-y-2.5">
-        <div class="space-y-1.5">
-          <div class="flex items-center justify-between gap-2">
-            <label for="settingsOfflineCitySelect" class="text-[12.5px] font-bold text-slate-800 dark:text-slate-100">Ciudad predeterminada</label>
-            <button type="button" id="btnSettingsDetectCityGps" class="px-2.5 py-1 rounded-full bg-sky-500/15 text-sky-700 dark:text-sky-300 text-[10.5px] font-bold flex items-center gap-1 active:scale-95 transition">
-              <i data-lucide="locate-fixed" class="w-3 h-3"></i> Detectar GPS
-            </button>
-          </div>
-          <select id="settingsOfflineCitySelect"
-            class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/10 border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-800 dark:text-white outline-none">
-            ${cityOptionsHtml(storage.getPreferredMapCity(getStoredUser()))}
-          </select>
-          <p id="settingsOfflineMapStats" class="text-[10.5px] text-slate-500 dark:text-slate-400">Calculando caché de mapas...</p>
+      <div class="settings-ios-row space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <label for="settingsOfflineCitySelect" class="text-[12px] font-bold text-slate-800 dark:text-slate-100">Ciudad predeterminada</label>
+          <button type="button" id="btnSettingsDetectCityGps" class="px-2.5 py-1 rounded-full bg-sky-500/15 text-sky-700 dark:text-sky-300 text-[10.5px] font-bold flex items-center gap-1 active:scale-95 transition">
+            <i data-lucide="locate-fixed" class="w-3 h-3"></i> Detectar GPS
+          </button>
         </div>
-        <div class="grid grid-cols-2 gap-2">
+        <select id="settingsOfflineCitySelect"
+          class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/10 border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-800 dark:text-white outline-none">
+          ${cityOptionsHtml(storage.getPreferredMapCity(getStoredUser()))}
+        </select>
+        <p id="settingsOfflineMapStats" class="text-[10.5px] text-slate-500 dark:text-slate-400">Calculando caché de mapas...</p>
+        <div class="grid grid-cols-2 gap-2 pt-0.5">
           <button type="button" id="btnSettingsDownloadCityMap" class="settings-action-block bg-emerald-600 hover:bg-emerald-700 text-white">
-            <i data-lucide="download-cloud" class="w-4 h-4"></i> Descargar ciudad
+            <i data-lucide="download-cloud" class="w-3.5 h-3.5"></i> Descargar ciudad
           </button>
           <button type="button" id="btnSettingsClearCityMap" class="settings-action-block bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100">
-            <i data-lucide="trash-2" class="w-4 h-4 text-rose-500"></i> Limpiar mapas
+            <i data-lucide="trash-2" class="w-3.5 h-3.5 text-rose-500"></i> Limpiar mapas
           </button>
         </div>
       </div>
@@ -795,10 +837,17 @@ function injectOverlaysHtml() {
   const wrap = document.createElement('div');
   wrap.id = 'cfOverlaysRoot';
   wrap.innerHTML = `
-    <!-- 1. AUTH OVERLAY (LOGIN + PROGRESSIVE LOCKOUT + CONTACT) -->
+    <!-- 1. AUTH OVERLAY (LOGIN + PROGRESSIVE LOCKOUT + DARK MODE TOGGLE + CONTACT) -->
     <div id="authOverlay" class="hidden fixed inset-0 z-[120] bg-slate-100/95 dark:bg-black/95 backdrop-blur-xl flex items-center justify-center p-4 overflow-y-auto">
-      <div class="glass-panel bg-white dark:bg-[#121214] w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-white/10 space-y-5">
-        <div class="flex flex-col items-center text-center space-y-2">
+      <div class="relative glass-panel bg-white dark:bg-[#121214] w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-white/10 space-y-5">
+        <!-- Interactive Dark/Light Mode Toggle -->
+        <button type="button" id="btnLoginToggleTheme" aria-label="Cambiar modo oscuro" title="Cambiar modo claro / oscuro"
+          class="absolute top-4 right-4 h-9 px-3 rounded-full bg-slate-100/90 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 text-slate-700 dark:text-slate-200 text-[11px] font-bold flex items-center gap-1.5 active:scale-95 transition shadow-2xs">
+          <i id="loginThemeIcon" data-lucide="moon" class="w-3.5 h-3.5 text-amber-500"></i>
+          <span id="loginThemeLabel">Oscuro</span>
+        </button>
+
+        <div class="flex flex-col items-center text-center space-y-2 pt-2">
           <img src="./icon-192.png" alt="Prestafácil" class="w-16 h-16 rounded-2xl shadow-md" />
           <div>
             <h1 class="text-2xl font-black tracking-tight text-slate-900 dark:text-white">Presta<span class="text-[#a3e635]">fácil</span></h1>
@@ -809,7 +858,7 @@ function injectOverlaysHtml() {
         <form id="cfLoginForm" class="space-y-3">
           <div class="space-y-1">
             <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Usuario</label>
-            <input id="cfLoginUser" type="text" autocomplete="username" required placeholder="Ej: admin o cobrador1"
+            <input id="cfLoginUser" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="Ej: admin o cobrador1"
               class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-white/10 text-sm outline-none focus:border-emerald-500 dark:text-white" />
           </div>
           <div class="space-y-1">
@@ -971,41 +1020,45 @@ function injectOverlaysHtml() {
       </div>
     </div>
 
-    <!-- 4. DEDICATED ADMIN EMPRESA INTERFACE (UNIFIED LIQUID GLASS SHELL WITH COBRADOR) -->
+    <!-- 4. DEDICATED ADMIN EMPRESA INTERFACE (UNIFIED 3-CAPSULE LIQUID GLASS + PROGRESSIVE BLUR SCRIMS) -->
     <div id="adminEmpresaShell" class="hidden fixed inset-0 z-[45] bg-[#F4F6F9] dark:bg-black flex flex-col">
-      <!-- Top Bar Empresa (emblema P + badge Empresa + indicador de sincronización unificado) -->
-      <header class="shrink-0 px-3 pt-[calc(env(safe-area-inset-top)+8px)] pb-2 bg-white/80 dark:bg-black/80 backdrop-blur-xl border-b border-slate-200/70 dark:border-white/10">
-        <div class="max-w-4xl mx-auto min-h-[42px] flex items-center justify-between gap-2">
+      <!-- Progressive Top & Bottom Edge Blur Scrims (always softly fading cards under floating pills) -->
+      <div id="admTopEdgeBlur" class="pf-top-edge-blur" aria-hidden="true"></div>
+      <div id="admBottomEdgeBlur" class="pf-bottom-edge-blur" aria-hidden="true"></div>
+
+      <!-- Fixed 3-Capsule Floating Liquid Glass Header (always visible, identical to Cobrador) -->
+      <header id="admGlassHeader" class="fixed top-0 left-0 right-0 z-[26] px-3 pt-[calc(env(safe-area-inset-top)+8px)] pb-1.5 pointer-events-none">
+        <div class="max-w-4xl mx-auto flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
             <button type="button" id="btnAdmOpenSettings" aria-label="Actividad y Configuración"
-              class="w-10 h-10 rounded-full bg-white/80 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 flex items-center justify-center text-slate-800 dark:text-white active:scale-95 transition shrink-0 shadow-xs">
+              class="pf-glass-pill pf-glass-pill-icon text-slate-800 dark:text-white shrink-0">
               <i data-lucide="activity" class="w-[18px] h-[18px]"></i>
             </button>
-            <img src="./icon-192.png" alt="Prestafácil" class="w-9 h-9 rounded-xl object-cover shadow-sm shrink-0" />
-            <div class="min-w-0">
-              <div class="flex items-center gap-1.5">
-                <h1 class="font-extrabold text-[17px] leading-tight tracking-tight text-slate-900 dark:text-white truncate">
-                  Presta<span class="text-[#a3e635]">fácil</span>
-                </h1>
-                <span class="px-2 py-0.5 rounded-full text-[9.5px] font-extrabold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 shrink-0">Empresa</span>
+            <div class="pf-glass-pill pf-glass-brand-capsule min-w-0">
+              <img src="./icon-192.png" alt="Prestafácil" class="w-7 h-7 rounded-xl object-cover shadow-xs shrink-0" />
+              <div class="min-w-0 leading-tight">
+                <div class="flex items-center gap-1.5">
+                  <h1 class="font-extrabold text-[15px] tracking-tight text-slate-900 dark:text-white truncate">
+                    Presta<span class="text-[#a3e635]">fácil</span>
+                  </h1>
+                  <span class="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 shrink-0">Empresa</span>
+                </div>
+                <p id="admHeaderCompanyName" class="text-[10px] font-semibold text-slate-500 dark:text-slate-400 truncate leading-tight">Panel de Administración</p>
               </div>
-              <p id="admHeaderCompanyName" class="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">Panel de Administración</p>
             </div>
           </div>
 
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button type="button" id="btnAdmRefreshAll" aria-label="Estado de sincronización e historial"
-              class="px-2.5 py-1.5 rounded-full bg-white/85 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5 active:scale-95 transition shadow-xs">
-              <span id="admSyncDot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
-              <span id="admSyncText">Sinc. OK</span>
-            </button>
-          </div>
+          <button type="button" id="btnAdmRefreshAll" aria-label="Estado de sincronización"
+            class="pf-glass-pill h-10 px-3 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 gap-1.5 shrink-0">
+            <span id="admSyncDot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            <span id="admSyncText">Sinc. OK</span>
+          </button>
         </div>
       </header>
 
-      <!-- Main Viewport for Admin Tabs -->
+      <!-- Main Viewport for Admin Tabs (scrolls smoothly under top & bottom blur scrims) -->
       <div id="admViewport" class="flex-1 overflow-y-auto overscroll-contain">
-        <div class="max-w-4xl mx-auto px-3.5 pt-3.5 pb-28">
+        <div class="max-w-4xl mx-auto px-3.5 pt-[calc(66px+env(safe-area-inset-top))] pb-28">
           <!-- TAB 1: RESUMEN EJECUTIVO (LIMPIO Y UNIFICADO) -->
           <section id="admPanel-resumen" class="space-y-3.5">
             <!-- 4 KPI Cards Interactivos (abren ventana flotante con animación spring estilo Cobrador) -->
@@ -1282,7 +1335,7 @@ function injectOverlaysHtml() {
             <div class="relative flex items-center gap-2">
               <div class="relative flex-1">
                 <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-                <input id="admUniversalSearchInput" type="text" placeholder="Nombre, DNI, @usuario, monto o método..."
+                <input id="admUniversalSearchInput" type="text" placeholder="Nombre, DNI, usuario, monto o método..."
                   class="w-full pl-10 pr-10 py-3 rounded-2xl bg-white dark:bg-[#121214] border border-slate-200/90 dark:border-white/10 text-xs outline-none focus:border-emerald-500 dark:text-white" />
                 <button type="button" id="btnAdmSearchClear" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-slate-100 dark:bg-white/10 text-slate-500 flex items-center justify-center">
                   <i data-lucide="x" class="w-3.5 h-3.5"></i>
@@ -1337,53 +1390,63 @@ function injectOverlaysHtml() {
       </div>
     </div>
 
-    <!-- 5. MODAL FICHA DE COBRADOR (JERARQUÍA VISUAL + AUDITAR INTEGRADO) -->
-    <div id="modalAdminCollectorDetail" onclick="if(event.target===this){ this.classList.add('hidden'); window.unlockBodyIfNoModals?.(); }" class="hidden fixed inset-0 z-[85] bg-slate-900/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div class="bg-white dark:bg-[#121214] w-full max-w-xl rounded-t-3xl sm:rounded-3xl max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 dark:border-white/15 overflow-hidden">
-        <div class="shrink-0 p-4 border-b border-slate-100 dark:border-white/10 flex items-center justify-between gap-2">
-          <div class="min-w-0">
-            <h3 id="colDetName" class="font-extrabold text-base text-slate-900 dark:text-white truncate">Ficha de Cobrador</h3>
-            <p id="colDetMeta" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">@usuario</p>
+    <!-- 5. MODAL FICHA DE COBRADOR (TOP-ALIGNED LIKE CLIENT DETAIL + SLIDING LENS SEGMENTED BAR) -->
+    <div id="modalAdminCollectorDetail" onclick="if(event.target===this){ this.classList.add('hidden'); window.unlockBodyIfNoModals?.(); }"
+      class="hidden fixed inset-0 z-[85] bg-slate-900/65 backdrop-blur-sm flex items-start justify-center p-3 sm:p-4 pt-[calc(env(safe-area-inset-top)+14px)] overflow-y-auto">
+      <div class="bg-white dark:bg-[#121214] w-full max-w-xl rounded-[26px] max-h-[86vh] flex flex-col shadow-2xl border border-slate-200 dark:border-white/15 overflow-hidden">
+        <div class="shrink-0 px-4 pt-3.5 pb-3 border-b border-slate-100 dark:border-white/10 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <h3 id="colDetName" class="font-extrabold text-base text-slate-900 dark:text-white truncate">Ficha de Cobrador</h3>
+              <p id="colDetMeta" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">usuario</p>
+            </div>
+            <button type="button" onclick="document.getElementById('modalAdminCollectorDetail').classList.add('hidden'); window.unlockBodyIfNoModals?.();" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
           </div>
-          <button type="button" onclick="document.getElementById('modalAdminCollectorDetail').classList.add('hidden'); window.unlockBodyIfNoModals?.();" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
+          <!-- Fixed Sliding-Lens 3-Tab Bar (identical smooth transition to Client Detail) -->
+          <div id="colSegWrap" class="col-seg-wrap">
+            <div id="colSegLens" class="col-seg-lens"></div>
+            <button type="button" data-coldet-tab="resumen" id="colSegBtn-resumen" class="col-seg-btn active">Resumen</button>
+            <button type="button" data-coldet-tab="clientes" id="colSegBtn-clientes" class="col-seg-btn">Clientes</button>
+            <button type="button" data-coldet-tab="auditar" id="colSegBtn-auditar" class="col-seg-btn">Auditar</button>
+          </div>
         </div>
-        <div id="colDetBody" class="flex-1 overflow-y-auto p-4 space-y-3.5 text-xs"></div>
+        <div id="colDetBody" class="flex-1 overflow-y-auto p-4 space-y-3 text-xs"></div>
       </div>
     </div>
 
-    <!-- 6. SUPERADMIN OVERLAY (EMPRESAS + ADMINS + SUPERADMINS + ACTIVIDAD & CONFIGURACIÓN) -->
+    <!-- 6. SUPERADMIN OVERLAY (UNIFIED 3-CAPSULE LIQUID GLASS HEADER + EDGE BLUR SCRIMS) -->
     <div id="superadminOverlay" class="hidden fixed inset-0 z-[80] bg-[#F4F6F9] dark:bg-black overflow-y-auto">
-      <div class="max-w-3xl mx-auto px-4 pt-[calc(env(safe-area-inset-top)+14px)] pb-14 space-y-4">
-        <div class="bg-white dark:bg-[#121214] p-3.5 rounded-3xl border border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2.5 shadow-sm">
+      <div id="supTopEdgeBlur" class="pf-top-edge-blur" aria-hidden="true"></div>
+      <div id="supBottomEdgeBlur" class="pf-bottom-edge-blur" aria-hidden="true"></div>
+
+      <header id="supGlassHeader" class="fixed top-0 left-0 right-0 z-[82] px-3 pt-[calc(env(safe-area-inset-top)+8px)] pb-1.5 pointer-events-none">
+        <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
             <button type="button" id="btnSupOpenActivity" aria-label="Actividad y Configuración"
-              class="w-10 h-10 rounded-full bg-slate-100/90 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 flex items-center justify-center text-slate-800 dark:text-white active:scale-95 transition shrink-0 shadow-xs">
+              class="pf-glass-pill pf-glass-pill-icon text-slate-800 dark:text-white shrink-0">
               <i data-lucide="activity" class="w-[18px] h-[18px]"></i>
             </button>
-            <img src="./icon-192.png" alt="Prestafácil" class="w-10 h-10 rounded-2xl shadow-sm shrink-0" />
-            <div class="min-w-0">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <h1 class="font-extrabold text-[17px] text-slate-900 dark:text-white leading-tight">Presta<span class="text-[#a3e635]">fácil</span></h1>
-                <span class="px-2 py-0.5 rounded-full text-[9.5px] font-extrabold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/20">Superadmin</span>
+            <div class="pf-glass-pill pf-glass-brand-capsule min-w-0">
+              <img src="./icon-192.png" alt="Prestafácil" class="w-7 h-7 rounded-xl shadow-xs shrink-0" />
+              <div class="min-w-0 leading-tight">
+                <div class="flex items-center gap-1.5">
+                  <h1 class="font-extrabold text-[15px] text-slate-900 dark:text-white tracking-tight truncate">Presta<span class="text-[#a3e635]">fácil</span></h1>
+                  <span class="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/20 shrink-0">Super</span>
+                </div>
+                <p id="supUserMeta" class="text-[10px] font-semibold text-slate-500 dark:text-slate-400 truncate leading-tight">superadmin · Control Global</p>
               </div>
-              <p id="supUserMeta" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">@superadmin · Control Global</p>
             </div>
           </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button type="button" id="btnSupRefreshAll" title="Estado de sincronización e historial"
-              class="px-2.5 py-1.5 rounded-full bg-slate-100 dark:bg-white/10 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5 active:scale-95 transition">
-              <span id="supSyncDot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
-              <span id="supSyncText">Sinc. OK</span>
-            </button>
-            <button type="button" id="btnSupPin" class="hidden sm:flex px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-white active:scale-95 transition items-center gap-1">
-              <i data-lucide="key-round" class="w-3.5 h-3.5 text-emerald-500"></i> PIN
-            </button>
-            <button type="button" id="btnSupLogout" class="px-3 py-1.5 rounded-full text-xs font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300 active:scale-95 transition">
-              Salir
-            </button>
-          </div>
-        </div>
 
+          <button type="button" id="btnSupRefreshAll" title="Estado de sincronización"
+            class="pf-glass-pill h-10 px-3 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 gap-1.5 shrink-0">
+            <span id="supSyncDot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            <span id="supSyncText">Sinc. OK</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="max-w-3xl mx-auto px-4 pt-[calc(68px+env(safe-area-inset-top))] pb-16 space-y-4">
         <div id="supHealthGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
 
         <div class="wa-chip-row no-scrollbar">
@@ -1616,12 +1679,26 @@ export function showAuthOverlay(errorMsg = '') {
   unlockBodySafe();
   const overlay = document.getElementById('authOverlay');
   if (overlay) overlay.classList.remove('hidden');
+  syncLoginThemeToggleUI();
   const errEl = document.getElementById('cfLoginError');
   if (errEl) {
     errEl.textContent = errorMsg || '';
     errEl.classList.toggle('hidden', !errorMsg);
   }
   syncLoginLockCountdownUI();
+  icons();
+}
+
+function syncLoginThemeToggleUI() {
+  const isDark = document.documentElement.classList.contains('dark');
+  const ico = document.getElementById('loginThemeIcon');
+  const lbl = document.getElementById('loginThemeLabel');
+  if (ico) {
+    ico.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+    ico.className = isDark ? 'w-3.5 h-3.5 text-amber-400' : 'w-3.5 h-3.5 text-indigo-500';
+  }
+  if (lbl) lbl.textContent = isDark ? 'Claro' : 'Oscuro';
+  icons();
 }
 
 export function hideAuthOverlay() {
@@ -1637,7 +1714,7 @@ export async function refreshSecuritySettingsUI() {
   if (fn) fn.textContent = user.fullName || user.username;
   const rm = document.getElementById('secUserRoleMeta');
   const roleLabel = user.role === 'superadmin' ? 'Superadmin' : user.role === 'admin' ? 'Administrador' : 'Cobrador';
-  if (rm) rm.textContent = `@${user.username} · ${roleLabel} · ${user.companyName || 'Plataforma'}`;
+  if (rm) rm.textContent = `${user.username} · ${roleLabel} · ${user.companyName || 'Plataforma'}`;
 
   const badge = document.getElementById('secUserPinBadge');
   if (badge) badge.innerHTML = pinBadgeHtml(user.pinStatus || (user.hasPin ? 'active' : 'none'));
@@ -2046,7 +2123,14 @@ function initAdminDockGesture() {
     lens.classList.remove('lens-dragging');
     document.querySelectorAll('.adm-nav-btn.adm-hover-loupe').forEach((b) => b.classList.remove('adm-hover-loupe'));
     if (moved && hoverIdx >= 0 && ADM_TAB_ORDER[hoverIdx]) {
-      switchAdminTab(ADM_TAB_ORDER[hoverIdx]);
+      const targetTab = ADM_TAB_ORDER[hoverIdx];
+      if (targetTab === 'buscar' && typeof window.openUniversalSearchModal === 'function') {
+        positionAdminNavLens(adminActiveTab, true);
+        const searchBtn = document.querySelector('.adm-nav-btn[data-adm-tab="buscar"]');
+        window.openUniversalSearchModal(searchBtn);
+      } else {
+        switchAdminEmpresaTab(targetTab, true);
+      }
     } else {
       positionAdminNavLens(adminActiveTab, true);
     }
@@ -2070,15 +2154,15 @@ function syncAdminSyncBadge(syncing = false) {
     if (!online) {
       dot.className = 'w-2 h-2 rounded-full bg-rose-500 animate-pulse';
       txt.textContent = pending > 0 ? `Offline (${pending})` : 'Offline';
-      if (btn) btn.className = 'px-2.5 py-1.5 rounded-full bg-rose-500/12 border border-rose-500/25 text-[11px] font-bold text-rose-600 dark:text-rose-300 flex items-center gap-1.5 active:scale-95 transition shadow-xs';
+      if (btn) btn.className = 'pf-glass-pill h-10 px-3 text-[11px] font-bold text-rose-600 dark:text-rose-300 gap-1.5 shrink-0';
     } else if (syncing || pending > 0) {
       dot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
       txt.textContent = syncing ? 'Sinc...' : `Cola (${pending})`;
-      if (btn) btn.className = 'px-2.5 py-1.5 rounded-full bg-amber-500/12 border border-amber-500/25 text-[11px] font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1.5 active:scale-95 transition shadow-xs';
+      if (btn) btn.className = 'pf-glass-pill h-10 px-3 text-[11px] font-bold text-amber-700 dark:text-amber-300 gap-1.5 shrink-0';
     } else {
       dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
       txt.textContent = 'Sinc. OK';
-      if (btn) btn.className = 'px-2.5 py-1.5 rounded-full bg-white/85 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5 active:scale-95 transition shadow-xs';
+      if (btn) btn.className = 'pf-glass-pill h-10 px-3 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 gap-1.5 shrink-0';
     }
   }
   if (supDot && supTxt) {
@@ -2135,6 +2219,7 @@ export function exitAdminEmpresaMode() {
   stopAdminLivePolling();
   adminMapExpanded = false;
   document.getElementById('admPanel-mapa')?.classList.remove('adm-map-fullscreen');
+  document.getElementById('adminEmpresaShell')?.classList.remove('adm-fs-active');
   document.body.classList.remove('role-admin-mode');
   document.getElementById('adminEmpresaShell')?.classList.add('hidden');
 }
@@ -2143,6 +2228,7 @@ function syncAdminThemeIcon() {
   const isDark = document.documentElement.classList.contains('dark');
   const ico = document.getElementById('admThemeIcon');
   if (ico) ico.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+  syncLoginThemeToggleUI();
   if (adminMapInstance && adminMapCurrentTheme !== isDark) {
     applyAdminMapThemeStyle();
   }
@@ -2158,17 +2244,24 @@ export async function refreshAdminEmpresaViews() {
   }
   renderAdminCarteraList();
   if (adminCarteraSubtab === 'calendario') renderAdminCarteraCalendar();
-  if (adminActiveTab === 'mapa' && adminMapMode === 'live' && navigator.onLine) {
-    await refreshAdminLiveMap(false);
+  if (adminMapInstance) {
+    drawAdminClientMarkers();
   }
-  if (adminActiveTab === 'buscar') {
-    renderAdminUniversalSearch();
+  if (adminActiveTab === 'mapa' && adminMapMode === 'live') {
+    if (navigator.onLine) await refreshAdminLiveMap(false);
+    else drawAdminLiveMarkers(null, false);
   }
   syncAdminSyncBadge(false);
   icons();
 }
 
-function switchAdminEmpresaTab(tabName, animate = true) {
+function switchAdminEmpresaTab(tabName, animate = true, originBtnEl = null) {
+  if (tabName === 'buscar' && typeof window.openUniversalSearchModal === 'function') {
+    const btn = originBtnEl || document.querySelector('.adm-nav-btn[data-adm-tab="buscar"]');
+    window.openUniversalSearchModal(btn);
+    return;
+  }
+
   const prevTab = adminActiveTab;
   if (prevTab === tabName && animate) {
     document.getElementById('admViewport')?.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2222,12 +2315,9 @@ function switchAdminEmpresaTab(tabName, animate = true) {
       populateAdminHistoryCollectors();
       if (adminMapMode === 'live') {
         if (navigator.onLine) refreshAdminLiveMap(false);
+        else drawAdminLiveMarkers(null, true);
         startAdminLivePolling();
       }
-    }
-    if (tabName === 'buscar') {
-      renderAdminUniversalSearch();
-      setTimeout(() => document.getElementById('admUniversalSearchInput')?.focus(), 140);
     }
     icons();
   };
@@ -2274,6 +2364,10 @@ async function loadAdminOverviewData() {
 
 let adminProfitPeriod = 'today'; // 'today' | 'week' | 'month'
 
+window.getAdminCollectorsListForSearch = function () {
+  return adminCollectorsCache || [];
+};
+
 window.getAdminCollectorNameById = function (collectorId) {
   if (!collectorId) return '';
   const fromList = (adminCollectorsCache || []).find((c) => c.id === collectorId);
@@ -2296,7 +2390,7 @@ function renderAdminProfitabilityChartSvg(series = []) {
   const chartH = H - padTop - padBottom;
   const maxVal = Math.max(
     10,
-    ...series.map((s) => Math.max(Number(s.interestEarned || 0), Math.abs(Number(s.netProfit || 0)), Number(s.collected || 0) * 0.25))
+    ...series.map((s) => Math.max(Number(s.collected || 0), Number(s.interestEarned || 0)))
   );
   const count = series.length;
   const slotW = W / count;
@@ -2305,22 +2399,21 @@ function renderAdminProfitabilityChartSvg(series = []) {
   const barsHtml = series
     .map((s, idx) => {
       const cx = slotW * idx + slotW / 2;
+      const col = Math.max(0, Number(s.collected || 0));
       const intr = Math.max(0, Number(s.interestEarned || 0));
-      const net = Number(s.netProfit || 0);
+      const hCol = Math.max(col > 0 ? 4 : 2, Math.round((col / maxVal) * chartH));
       const hIntr = Math.max(intr > 0 ? 4 : 2, Math.round((intr / maxVal) * chartH));
-      const hNet = Math.max(Math.abs(net) > 0 ? 4 : 2, Math.round((Math.abs(net) / maxVal) * chartH));
+      const yCol = padTop + (chartH - hCol);
       const yIntr = padTop + (chartH - hIntr);
-      const yNet = padTop + (chartH - hNet);
-      const netColor = net >= 0 ? '#0ea5e9' : '#f43f5e';
       const valShort = intr >= 1000 ? `${(intr / 1000).toFixed(1)}k` : intr > 0 ? `${Math.round(intr)}` : '';
       const x1 = cx - barW - 1.5;
       const x2 = cx + 1.5;
       const lbl = esc(s.shortLabel || s.label || '');
       return `
         <g>
-          <rect x="${x1.toFixed(1)}" y="${yIntr.toFixed(1)}" width="${barW}" height="${hIntr}" rx="4" fill="#10b981" fill-opacity="${intr > 0 ? '0.88' : '0.18'}"></rect>
-          <rect x="${x2.toFixed(1)}" y="${yNet.toFixed(1)}" width="${barW}" height="${hNet}" rx="4" fill="${netColor}" fill-opacity="${Math.abs(net) > 0 ? '0.85' : '0.18'}"></rect>
-          ${valShort ? `<text x="${cx.toFixed(1)}" y="${Math.max(10, Math.min(yIntr, yNet) - 4).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.62">${valShort}</text>` : ''}
+          <rect x="${x1.toFixed(1)}" y="${yCol.toFixed(1)}" width="${barW}" height="${hCol}" rx="4" fill="#0ea5e9" fill-opacity="${col > 0 ? '0.78' : '0.16'}"></rect>
+          <rect x="${x2.toFixed(1)}" y="${yIntr.toFixed(1)}" width="${barW}" height="${hIntr}" rx="4" fill="#10b981" fill-opacity="${intr > 0 ? '0.92' : '0.18'}"></rect>
+          ${valShort ? `<text x="${cx.toFixed(1)}" y="${Math.max(10, Math.min(yCol, yIntr) - 4).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="700" fill="currentColor" opacity="0.62">+${valShort}</text>` : ''}
           <text x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9.5" font-weight="700" fill="currentColor" opacity="0.65">${lbl}</text>
         </g>`;
     })
@@ -2345,15 +2438,13 @@ function renderAdminProfitabilityCard() {
     collected: Number(k.collected_today || 0),
     principalRecovered: Number(k.principal_recovered_today || 0),
     interestEarned: Number(k.interest_earned_today || 0),
-    expenses: Number(k.expenses_today || 0),
-    netProfit: Number(k.net_profit_today ?? (Number(k.interest_earned_today || 0) - Number(k.expenses_today || 0))),
+    netProfit: Number(k.interest_earned_today || 0),
     series: [],
   };
   const active = profData[adminProfitPeriod] || fallbackBucket;
+  const collected = Number(active.collected || 0);
   const capRec = Number(active.principalRecovered || 0);
   const intEarn = Number(active.interestEarned || 0);
-  const expenses = Number(active.expenses || 0);
-  const netProf = Number(active.netProfit ?? (intEarn - expenses));
   const series = Array.isArray(active.series) ? active.series : [];
 
   const tabBtn = (key, label) => {
@@ -2381,12 +2472,12 @@ function renderAdminProfitabilityCard() {
 
     <div class="flex items-baseline justify-between gap-2 px-0.5">
       <div>
-        <p class="text-[10px] font-semibold text-slate-400">Ganancia neta ${adminProfitPeriod === 'today' ? 'de hoy' : adminProfitPeriod === 'week' ? 'de la semana' : 'del mes'}</p>
-        <p class="text-xl font-black tracking-tight tabular-nums ${netProf >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}">${netProf >= 0 ? '+' : ''}${money(netProf)}</p>
+        <p class="text-[10px] font-semibold text-slate-400">Interés ganado ${adminProfitPeriod === 'today' ? 'hoy' : adminProfitPeriod === 'week' ? 'esta semana' : 'este mes'}</p>
+        <p class="text-xl font-black tracking-tight tabular-nums text-emerald-600 dark:text-emerald-400">+${money(intEarn)}</p>
       </div>
       <div class="flex items-center gap-2.5 text-[10px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-500 inline-block"></span>Cobrado</span>
         <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>Interés</span>
-        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-500 inline-block"></span>Neta</span>
       </div>
     </div>
 
@@ -2396,16 +2487,16 @@ function renderAdminProfitabilityCard() {
 
     <div class="grid grid-cols-3 gap-2 text-center">
       <div class="bg-slate-50 dark:bg-white/[0.04] rounded-xl py-2 px-1.5 border border-slate-200/60 dark:border-white/5">
+        <p class="text-[9.5px] font-semibold text-sky-600 dark:text-sky-400">Cobrado</p>
+        <p class="text-xs font-black text-slate-900 dark:text-white mt-0.5 tabular-nums">${money(collected)}</p>
+      </div>
+      <div class="bg-slate-50 dark:bg-white/[0.04] rounded-xl py-2 px-1.5 border border-slate-200/60 dark:border-white/5">
         <p class="text-[9.5px] font-semibold text-slate-400">Capital recup.</p>
         <p class="text-xs font-black text-slate-900 dark:text-white mt-0.5 tabular-nums">${money(capRec)}</p>
       </div>
       <div class="bg-slate-50 dark:bg-white/[0.04] rounded-xl py-2 px-1.5 border border-slate-200/60 dark:border-white/5">
         <p class="text-[9.5px] font-semibold text-emerald-600 dark:text-emerald-400">Interés</p>
         <p class="text-xs font-black text-emerald-600 dark:text-emerald-400 mt-0.5 tabular-nums">+${money(intEarn)}</p>
-      </div>
-      <div class="bg-slate-50 dark:bg-white/[0.04] rounded-xl py-2 px-1.5 border border-slate-200/60 dark:border-white/5">
-        <p class="text-[9.5px] font-semibold text-rose-500">Gastos</p>
-        <p class="text-xs font-black text-rose-600 dark:text-rose-400 mt-0.5 tabular-nums">-${money(expenses)}</p>
       </div>
     </div>
   `;
@@ -2427,9 +2518,8 @@ function renderAdminOverviewFromCache() {
   const isSunday = new Date().getDay() === 0;
   const collectedToday = Number(k.collected_today || 0);
   const lentToday = Number(k.lent_today ?? k.disbursed_today ?? 0);
-  const expensesToday = Number(k.expenses_today || 0);
   const netCashToday =
-    k.net_cash_today !== undefined ? Number(k.net_cash_today) : collectedToday - lentToday - expensesToday;
+    k.net_cash_today !== undefined ? Number(k.net_cash_today) : collectedToday - lentToday;
   const paymentsCount = Number(k.payments_count_today ?? k.payments_today ?? 0);
   const goalTotal = Number(k.daily_goal_total || 0);
   const goalPct = goalTotal > 0 ? Math.min(100, Math.round((collectedToday / goalTotal) * 100)) : collectedToday > 0 ? 100 : 0;
@@ -2445,7 +2535,7 @@ function renderAdminOverviewFromCache() {
     const cards = [
       { key: 'collected', label: 'Cobrado hoy', val: money(collectedToday), icon: 'check-circle-2', iconBg: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400', hint: `${paymentsCount} cobros · Ver` },
       { key: 'lent', label: 'Prestado hoy', val: money(lentToday), icon: 'wallet', iconBg: 'bg-amber-500/12 text-amber-600 dark:text-amber-400', hint: `En calle ${money(k.street_balance || 0)}` },
-      { key: 'cash', label: 'Caja neta hoy', val: money(netCashToday), icon: 'calculator', iconBg: 'bg-sky-500/12 text-sky-600 dark:text-sky-400', hint: 'Gastos y cuadre' },
+      { key: 'cash', label: 'Caja neta hoy', val: money(netCashToday), icon: 'calculator', iconBg: 'bg-sky-500/12 text-sky-600 dark:text-sky-400', hint: 'Cobros − Préstamos' },
       { key: 'mora', label: 'Morosidad', val: `${Number(k.delinquency_rate || 0).toFixed(1)}%`, icon: 'alert-triangle', iconBg: 'bg-rose-500/12 text-rose-600 dark:text-rose-400', hint: `${k.overdue_loans_count || 0} en mora · Ver` },
     ];
     grid.innerHTML = cards
@@ -2887,55 +2977,59 @@ function openAdminKpiFloatingModal(key, ev = null) {
       </div>
     `;
   } else if (key === 'cash') {
-    const exps = ov.expenses || [];
-    titleEl.textContent = 'Gastos y Caja Neta de Hoy';
+    const colToday = Number(ov.kpis?.collected_today || 0);
+    const lentTodayVal = Number(ov.kpis?.lent_today ?? ov.kpis?.disbursed_today ?? 0);
+    const netVal = Number(ov.kpis?.net_cash_today ?? (colToday - lentTodayVal));
+    const teamRows = ov.byCollector || ov.ranking || [];
+    titleEl.textContent = 'Caja Neta de Hoy';
     bodyEl.innerHTML = `
-      <div class="flex items-center justify-between gap-2 pb-1">
-        <span class="text-xs font-bold text-slate-500">Caja neta: <b class="text-sky-600 dark:text-sky-400 tabular-nums">${money(ov.kpis?.net_cash_today || 0)}</b></span>
-        <button type="button" id="btnKpiOpenClosure" class="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">Cuadrar caja</button>
+      <div class="grid grid-cols-3 gap-2 text-center pb-1">
+        <div class="bg-emerald-500/10 border border-emerald-500/20 rounded-2xl p-2.5">
+          <p class="text-[9.5px] font-bold text-emerald-700 dark:text-emerald-300">Cobrado</p>
+          <p class="text-xs font-black text-slate-900 dark:text-white mt-0.5 tabular-nums">${money(colToday)}</p>
+        </div>
+        <div class="bg-amber-500/10 border border-amber-500/20 rounded-2xl p-2.5">
+          <p class="text-[9.5px] font-bold text-amber-700 dark:text-amber-300">Prestado</p>
+          <p class="text-xs font-black text-slate-900 dark:text-white mt-0.5 tabular-nums">-${money(lentTodayVal)}</p>
+        </div>
+        <div class="bg-sky-500/10 border border-sky-500/20 rounded-2xl p-2.5">
+          <p class="text-[9.5px] font-bold text-sky-700 dark:text-sky-300">Caja neta</p>
+          <p class="text-xs font-black ${netVal >= 0 ? 'text-sky-600 dark:text-sky-400' : 'text-rose-600 dark:text-rose-400'} mt-0.5 tabular-nums">${money(netVal)}</p>
+        </div>
       </div>
-      <form id="admInlineExpenseForm" class="flex gap-2 pb-1">
-        <input id="admInlineExpCat" type="text" required placeholder="Concepto (ej. Gasolina)"
-          class="flex-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
-        <input id="admInlineExpAmt" type="number" step="0.50" min="0.50" required placeholder="S/"
-          class="w-24 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white" />
-        <button type="submit" class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs shrink-0">+ Gasto</button>
-      </form>
+      <p class="text-[10.5px] text-slate-500 dark:text-slate-400 px-0.5">Toca un cobrador para ver su Cierre de Caja detallado (cobros, préstamos nuevos y renovaciones):</p>
       <div class="space-y-1.5">
         ${
-          exps.length
-            ? exps
+          teamRows.length
+            ? teamRows
                 .map(
-                  (e) => `<div class="flex items-center justify-between gap-2 bg-slate-50 dark:bg-white/5 px-3 py-2.5 rounded-2xl border border-slate-200/60 dark:border-white/10">
-                    <span class="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">${esc(e.category)}</span>
-                    <span class="text-xs font-black text-rose-600 dark:text-rose-400 tabular-nums shrink-0">-${money(e.amount)}</span>
-                  </div>`
+                  (r) => `
+                  <button type="button" data-kpi-cash-col="${esc(r.id)}" data-kpi-cash-name="${esc(r.full_name)}"
+                    class="w-full text-left flex items-center justify-between gap-2 bg-slate-50 dark:bg-white/5 px-3 py-2.5 rounded-2xl border border-slate-200/60 dark:border-white/10 active:scale-[0.98] transition">
+                    <div class="min-w-0">
+                      <p class="text-xs font-bold text-slate-900 dark:text-white truncate">${esc(r.full_name)}</p>
+                      <p class="text-[10px] text-slate-500">${Number(r.payments_today || 0)} cobro(s) · Meta ${money(r.daily_goal || 0)}</p>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <span class="text-xs font-black text-emerald-600 dark:text-emerald-400 tabular-nums">${money(r.collected_today || 0)}</span>
+                      <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-400"></i>
+                    </div>
+                  </button>`
                 )
                 .join('')
-            : '<p class="text-xs text-slate-400 text-center py-3">Sin gastos registrados hoy.</p>'
+            : '<p class="text-xs text-slate-400 text-center py-3">Sin cobradores activos aún.</p>'
         }
       </div>
     `;
-    bodyEl.querySelector('#admInlineExpenseForm')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      try {
-        await cfRequest('/api/admin/expenses', {
-          method: 'POST',
-          body: {
-            category: bodyEl.querySelector('#admInlineExpCat').value.trim(),
-            amount: Number(bodyEl.querySelector('#admInlineExpAmt').value || 0),
-          },
-        });
-        toast('Gasto registrado.');
-        await loadAdminOverviewData();
-        openAdminKpiFloatingModal('cash');
-      } catch (err) {
-        toast(err.message, 'error');
-      }
-    });
-    bodyEl.querySelector('#btnKpiOpenClosure')?.addEventListener('click', () => {
-      window.closeKpiDetail?.();
-      openAdminQuickClosureSheet();
+    bodyEl.querySelectorAll('[data-kpi-cash-col]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const colId = btn.dataset.kpiCashCol;
+        const colName = btn.dataset.kpiCashName;
+        window.closeKpiDetail?.();
+        if (typeof window.openCajaHistoryModal === 'function') {
+          window.openCajaHistoryModal(null, { collectorId: colId, collectorName: colName });
+        }
+      });
     });
   } else if (key === 'mora' || key === 'mora_critica') {
     const isCritical = key === 'mora_critica';
@@ -3070,7 +3164,7 @@ function openAdminImportJsonSheet() {
           <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Asignar nuevos clientes a cobrador (opcional)</label>
           <select id="shImpCol" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white">
             <option value="">Sin asignar (empresa)</option>
-            ${activeCols.map((c) => `<option value="${esc(c.id)}">${esc(c.full_name)} (@${esc(c.username)})</option>`).join('')}
+            ${activeCols.map((c) => `<option value="${esc(c.id)}">${esc(c.full_name)} (${esc(cleanAtUsername(c.username))})</option>`).join('')}
           </select>
         </div>
         <label class="w-full bg-slate-100 dark:bg-white/10 py-3 px-4 rounded-2xl font-bold text-xs text-slate-800 dark:text-slate-100 flex items-center justify-center gap-2 cursor-pointer">
@@ -3179,7 +3273,7 @@ function renderAdminCollectorsFromCache() {
                   ${pinBadgeHtml(c.pin_status)}
                   ${c.status !== 'active' ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600">Desactivado</span>' : ''}
                 </div>
-                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">@${esc(c.username)} · ${c.client_count || 0} clientes · Hoy <b class="text-emerald-600 dark:text-emerald-400 tabular-nums">${money(c.collected_today)}</b></p>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">${esc(cleanAtUsername(c.username))} · ${c.client_count || 0} clientes · Hoy <b class="text-emerald-600 dark:text-emerald-400 tabular-nums">${money(c.collected_today)}</b></p>
               </div>
             </div>
           </div>
@@ -3547,10 +3641,12 @@ function toggleAdminMapSheetCollapse(forceState = null) {
 
 function toggleAdminMapExpanded(forceState = null) {
   const sec = document.getElementById('admPanel-mapa');
+  const shell = document.getElementById('adminEmpresaShell');
   const ico = document.getElementById('admMapExpandIcon');
   if (!sec) return;
   adminMapExpanded = forceState !== null ? Boolean(forceState) : !adminMapExpanded;
   sec.classList.toggle('adm-map-fullscreen', adminMapExpanded);
+  shell?.classList.toggle('adm-fs-active', adminMapExpanded);
   if (!adminMapExpanded) toggleAdminMapSheetCollapse(false);
   if (ico) ico.setAttribute('data-lucide', adminMapExpanded ? 'minimize-2' : 'maximize-2');
   icons();
@@ -3559,6 +3655,15 @@ function toggleAdminMapExpanded(forceState = null) {
       adminMapInstance?.resize();
     } catch {}
   }, 100);
+}
+
+function isValidMapCoord(lat, lng) {
+  if (lat === null || lat === undefined || lat === '' || lng === null || lng === undefined || lng === '') return false;
+  const la = Number(lat);
+  const ln = Number(lng);
+  if (!Number.isFinite(la) || !Number.isFinite(ln)) return false;
+  if (Math.abs(la) < 0.001 && Math.abs(ln) < 0.001) return false;
+  return la >= -90 && la <= 90 && ln >= -180 && ln <= 180;
 }
 
 let adminMapHasAutoFitted = false;
@@ -3603,12 +3708,13 @@ function drawAdminClientMarkers() {
   clearAdminClientMarkers();
   const shouldShowClients = adminMapLayerMode === 'both' || adminMapLayerMode === 'clients';
   adminShowClientPins = shouldShowClients;
-  if (!shouldShowClients || !adminMapInstance || !window.maplibregl) return;
+  if (!shouldShowClients || !adminMapInstance || !window.maplibregl) return [];
   const maplibregl = window.maplibregl;
   const data = hostHooks?.getAppData ? hostHooks.getAppData() : { clients: [], loans: [] };
-  const clients = (data.clients || []).filter((c) => Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng)));
+  const clients = (data.clients || []).filter((c) => isValidMapCoord(c.lat, c.lng));
   const loans = data.loans || [];
   const colNameById = new Map(adminCollectorsCache.map((col) => [col.id, col.full_name || col.username]));
+  const drawnCoords = [];
 
   for (const c of clients) {
     const fin = getClientStatusForAdmin(c, loans);
@@ -3664,16 +3770,19 @@ function drawAdminClientMarkers() {
       if (typeof window.startAdminRouteToClient === 'function') window.startAdminRouteToClient(c.id);
     });
 
-    const marker = new maplibregl.Marker({ element: el }).setLngLat([Number(c.lng), Number(c.lat)]).setPopup(popup).addTo(adminMapInstance);
+    const lngLat = [Number(c.lng), Number(c.lat)];
+    const marker = new maplibregl.Marker({ element: el }).setLngLat(lngLat).setPopup(popup).addTo(adminMapInstance);
     marker._pfClientId = c.id;
     adminClientMarkers.push(marker);
+    drawnCoords.push(lngLat);
   }
+  return drawnCoords;
 }
 
 window.startAdminRouteToClient = async function (clientId) {
   const data = hostHooks?.getAppData ? hostHooks.getAppData() : { clients: [] };
   const client = (data.clients || []).find((c) => c.id === clientId);
-  if (!client || !Number.isFinite(Number(client.lat)) || !Number.isFinite(Number(client.lng))) {
+  if (!client || !isValidMapCoord(client.lat, client.lng)) {
     return toast('Este cliente no tiene coordenadas GPS válidas.', 'error');
   }
 
@@ -3978,9 +4087,19 @@ function initOrResizeAdminMap() {
 
   const user = getStoredUser();
   const cityMeta = findCityMeta(storage.getPreferredMapCity(user));
-  const firstColLoc = adminLocationsCache.find((l) => Number.isFinite(Number(l.lat)) && Number.isFinite(Number(l.lng)));
-  const initLng = adminSelfCoords?.lng ?? (firstColLoc ? Number(firstColLoc.lng) : cityMeta.lng);
-  const initLat = adminSelfCoords?.lat ?? (firstColLoc ? Number(firstColLoc.lat) : cityMeta.lat);
+  const firstColLoc = adminLocationsCache.find((l) => isValidMapCoord(l.lat, l.lng));
+  const data = hostHooks?.getAppData ? hostHooks.getAppData() : { clients: [] };
+  const firstClient = (data.clients || []).find((c) => isValidMapCoord(c.lat, c.lng));
+  const initLng =
+    (firstColLoc ? Number(firstColLoc.lng) : null) ??
+    (firstClient ? Number(firstClient.lng) : null) ??
+    adminSelfCoords?.lng ??
+    cityMeta.lng;
+  const initLat =
+    (firstColLoc ? Number(firstColLoc.lat) : null) ??
+    (firstClient ? Number(firstClient.lat) : null) ??
+    adminSelfCoords?.lat ??
+    cityMeta.lat;
 
   if (!adminMapInstance) {
     adminMapCurrentTheme = document.documentElement.classList.contains('dark');
@@ -3996,8 +4115,12 @@ function initOrResizeAdminMap() {
       try {
         adminMapInstance.resize();
       } catch {}
-      renderAdminSelfMarker();
-      drawAdminClientMarkers();
+      if (adminMapMode === 'live') {
+        drawAdminLiveMarkers(null, !adminMapHasAutoFitted);
+      } else {
+        renderAdminSelfMarker();
+        drawAdminClientMarkers();
+      }
     });
     centerAdminOnOwnGps(false);
   } else {
@@ -4078,7 +4201,7 @@ function renderAdminMapDynamicResults() {
     ? (data.clients || [])
         .filter((c) => {
           const hay = `${c.name || ''} ${c.address || ''} ${c.dni || ''}`.toLowerCase();
-          return hay.includes(q) && Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng));
+          return hay.includes(q) && isValidMapCoord(c.lat, c.lng);
         })
         .slice(0, 8)
     : [];
@@ -4090,7 +4213,7 @@ function renderAdminMapDynamicResults() {
       .map((loc) => {
         const ago = formatMinutesAgo(loc.minutes_ago, loc.updated_at);
         const col = colMap.get(loc.user_id);
-        const hasCoords = loc.lat !== null && loc.lng !== null;
+        const hasCoords = isValidMapCoord(loc.lat, loc.lng);
         return `
           <div onclick="window.openAdminCollectorDetail('${esc(loc.user_id)}')" class="cursor-pointer bg-white dark:bg-[#121214] px-2.5 py-2 rounded-2xl border border-slate-200/80 dark:border-white/10 shadow-2xs flex items-center justify-between gap-2 active:scale-[0.99] transition">
             <div class="flex items-center gap-2 min-w-0 flex-1">
@@ -4106,7 +4229,7 @@ function renderAdminMapDynamicResults() {
             <div class="flex items-center gap-1 shrink-0" onclick="event.stopPropagation()">
               ${
                 hasCoords
-                  ? `<button type="button" onclick="window.focusAdminMapPoint(${loc.lat}, ${loc.lng}, '${esc(loc.user_id)}')" class="px-2 py-1 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 font-bold text-[10px]">Ubicar</button>`
+                  ? `<button type="button" onclick="window.focusAdminMapPoint(${Number(loc.lat)}, ${Number(loc.lng)}, '${esc(loc.user_id)}')" class="px-2 py-1 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 font-bold text-[10px]">Ubicar</button>`
                   : ''
               }
               <button type="button" onclick="window.openCollectorTrailToday('${esc(loc.user_id)}')" class="px-2 py-1 rounded-full bg-sky-500/12 text-sky-700 dark:text-sky-300 font-bold text-[10px]">Recorrido</button>
@@ -4140,7 +4263,7 @@ function renderAdminMapDynamicResults() {
 
 window.focusAdminMapPoint = function (lat, lng, userId = null) {
   initOrResizeAdminMap();
-  if (adminMapInstance && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng))) {
+  if (adminMapInstance && isValidMapCoord(lat, lng)) {
     adminMapInstance.flyTo({ center: [Number(lng), Number(lat)], zoom: 16, essential: true });
   }
   if (userId) {
@@ -4158,22 +4281,27 @@ function drawAdminLiveMarkers(focusUserId = null, fit = false) {
   const maplibregl = window.maplibregl;
   if (!map || !maplibregl) return;
 
+  try {
+    map.resize();
+  } catch {}
+
   clearAdminCollectorMarkers();
   renderAdminSelfMarker();
-  drawAdminClientMarkers();
+  const drawnClientCoords = drawAdminClientMarkers() || [];
 
   const shouldShowCollectors = adminMapLayerMode === 'both' || adminMapLayerMode === 'collectors';
   const bounds = new maplibregl.LngLatBounds();
   let focusCoords = null;
-  let markersAdded = 0;
+  const allPoints = [];
 
   if (shouldShowCollectors) {
     adminLocationsCache.forEach((loc) => {
-      if (loc.lat === null || loc.lng === null) return;
-      markersAdded++;
-      bounds.extend([loc.lng, loc.lat]);
+      if (!isValidMapCoord(loc.lat, loc.lng)) return;
+      const lngLat = [Number(loc.lng), Number(loc.lat)];
+      allPoints.push(lngLat);
+      bounds.extend(lngLat);
       if (focusUserId && loc.user_id === focusUserId) {
-        focusCoords = [loc.lng, loc.lat];
+        focusCoords = lngLat;
       }
 
       const agoText = formatMinutesAgo(loc.minutes_ago, loc.updated_at);
@@ -4195,7 +4323,7 @@ function drawAdminLiveMarkers(focusUserId = null, fit = false) {
       wrap.innerHTML = `
         <div>
           <p class="font-extrabold text-slate-900 dark:text-white">${esc(loc.full_name)}</p>
-          <p class="text-[10.5px] text-slate-600 dark:text-slate-300">@${esc(loc.username)} · ${esc(agoText)}</p>
+          <p class="text-[10.5px] text-slate-600 dark:text-slate-300">${esc(loc.username)} · ${esc(agoText)}</p>
         </div>
         <div class="grid grid-cols-2 gap-1.5">
           <button type="button" data-col-act="ficha" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-1.5 px-2 rounded-full text-[10.5px]">Ver ficha</button>
@@ -4217,23 +4345,27 @@ function drawAdminLiveMarkers(focusUserId = null, fit = false) {
         window.openCollectorTrailToday(loc.user_id);
       });
 
-      const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([loc.lng, loc.lat]).setPopup(popup).addTo(map);
+      const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(lngLat).setPopup(popup).addTo(map);
       marker._pfUserId = loc.user_id;
       adminCollectorMarkers.push(marker);
     });
   }
 
-  if (adminSelfCoords) {
-    bounds.extend([adminSelfCoords.lng, adminSelfCoords.lat]);
-  }
+  // Always include drawn client markers in bounds so clients are visible even if collectors have no GPS yet!
+  drawnClientCoords.forEach((pt) => {
+    allPoints.push(pt);
+    bounds.extend(pt);
+  });
 
   if (focusCoords) {
     map.flyTo({ center: focusCoords, zoom: 16, essential: true });
     adminMapHasAutoFitted = true;
   } else if (fit || !adminMapHasAutoFitted) {
-    if (markersAdded > 0) {
+    if (allPoints.length >= 2) {
       map.fitBounds(bounds, { padding: 55, maxZoom: 15, animate: true });
-    } else if (adminSelfCoords) {
+    } else if (allPoints.length === 1) {
+      map.flyTo({ center: allPoints[0], zoom: 15, essential: true });
+    } else if (adminSelfCoords && isValidMapCoord(adminSelfCoords.lat, adminSelfCoords.lng)) {
       map.flyTo({ center: [adminSelfCoords.lng, adminSelfCoords.lat], zoom: 14, essential: true });
     } else {
       const cm = findCityMeta(storage.getPreferredMapCity(getStoredUser()));
@@ -4261,11 +4393,20 @@ async function refreshAdminLiveMap(showFeedback = false, focusUserId = null) {
     renderAdminMapDynamicResults();
 
     const liveCount = adminLocationsCache.filter((l) => l.is_live).length;
-    const withGps = adminLocationsCache.filter((l) => l.lat !== null && l.lng !== null).length;
+    const withGps = adminLocationsCache.filter((l) => isValidMapCoord(l.lat, l.lng)).length;
+    const clientsWithGps = adminClientMarkers.length;
     if (showFeedback) {
-      toast(withGps > 0 ? `Mapa actualizado: ${withGps} cobrador(es) (${liveCount} en vivo)` : 'Aún ningún cobrador reportó GPS.', 'info');
+      const msg =
+        withGps > 0
+          ? `Mapa actualizado: ${withGps} cobrador(es) (${liveCount} en vivo) · ${clientsWithGps} cliente(s)`
+          : clientsWithGps > 0
+            ? `${clientsWithGps} cliente(s) en mapa · Sin reporte GPS reciente de cobradores.`
+            : 'Sin coordenadas GPS de cobradores ni clientes todavía.';
+      toast(msg, 'info');
     }
   } catch (err) {
+    drawAdminLiveMarkers(focusUserId, !adminMapHasAutoFitted);
+    renderAdminMapDynamicResults();
     if (showFeedback) toast(err.message || 'No se pudo actualizar el mapa.', 'error');
   }
 }
@@ -4649,7 +4790,7 @@ function renderAdminUniversalSearch() {
             <div class="w-9 h-9 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 font-black text-xs flex items-center justify-center shrink-0">${esc(getInitials(c.full_name))}</div>
             <div class="min-w-0">
               <p class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${esc(c.full_name)}</p>
-              <p class="text-[10.5px] text-slate-500">@${esc(c.username)} · ${c.client_count || 0} clientes</p>
+              <p class="text-[10.5px] text-slate-500">${esc(cleanAtUsername(c.username))} · ${c.client_count || 0} clientes</p>
             </div>
           </div>
           <span class="text-xs font-black text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">${money(c.collected_today)}</span>
@@ -4746,15 +4887,84 @@ function renderAdminUniversalSearch() {
   icons();
 }
 
-/* ==================== FICHA DE COBRADOR (JERARQUÍA VISUAL + AUDITAR DENTRO) ==================== */
+/* ==================== FICHA DE COBRADOR (TOP-ALIGNED + SLIDING LENS + AUDITAR) ==================== */
+
+const COL_DET_TABS = ['resumen', 'clientes', 'auditar'];
+
+function cleanAtUsername(val) {
+  return String(val || '').trim().replace(/^@+/, '');
+}
+
+function cleanLegacyAtMentions(text) {
+  return String(text || '').replace(/(^|[\s(:>])@+([a-zA-Z0-9._-]+)/g, '$1$2');
+}
+
+function formatAuditActionMeta(action) {
+  const act = String(action || 'EVENTO').trim().toUpperCase();
+  const map = {
+    CREAR_COBRADOR: { label: 'Nuevo cobrador', icon: 'user-plus', tone: 'emerald' },
+    ACTUALIZAR_COBRADOR: { label: 'Cobrador actualizado', icon: 'user-cog', tone: 'indigo' },
+    DESACTIVAR_COBRADOR: { label: 'Cobrador desactivado', icon: 'user-x', tone: 'rose' },
+    RESETEAR_PIN: { label: 'PIN reseteado', icon: 'key-round', tone: 'amber' },
+    REASIGNAR_RUTA: { label: 'Cliente reasignado', icon: 'shuffle', tone: 'sky' },
+    REASIGNAR_RUTA_MASIVA: { label: 'Ruta transferida', icon: 'git-branch', tone: 'sky' },
+    APROBAR_PRESTAMO: { label: 'Préstamo aprobado', icon: 'check-circle-2', tone: 'emerald' },
+    RECHAZAR_PRESTAMO: { label: 'Préstamo rechazado', icon: 'x-circle', tone: 'rose' },
+    EXPORTAR_CSV: { label: 'Exportación CSV', icon: 'download', tone: 'sky' },
+    IMPORTAR_RESPALDO: { label: 'Respaldo importado', icon: 'file-json', tone: 'emerald' },
+    RESTAURAR_PAPELERA: { label: 'Restaurado de papelera', icon: 'rotate-ccw', tone: 'emerald' },
+    PAPELERA: { label: 'Archivado en papelera', icon: 'trash-2', tone: 'amber' },
+    CREAR_EMPRESA: { label: 'Empresa creada', icon: 'building-2', tone: 'emerald' },
+    EDITAR_EMPRESA: { label: 'Empresa actualizada', icon: 'building', tone: 'indigo' },
+    SUSPENDER_EMPRESA: { label: 'Empresa suspendida', icon: 'shield-off', tone: 'rose' },
+    ACTIVAR_EMPRESA: { label: 'Empresa reactivada', icon: 'shield-check', tone: 'emerald' },
+    ELIMINAR_EMPRESA: { label: 'Empresa eliminada', icon: 'trash-2', tone: 'rose' },
+    CREAR_ADMIN: { label: 'Admin creado', icon: 'user-plus', tone: 'emerald' },
+    EDITAR_ADMIN: { label: 'Admin actualizado', icon: 'user-cog', tone: 'indigo' },
+    CREAR_SUPERADMIN: { label: 'Superadmin creado', icon: 'shield-plus', tone: 'indigo' },
+    EDITAR_SUPERADMIN: { label: 'Superadmin actualizado', icon: 'shield', tone: 'indigo' },
+    CAMBIO_PIN: { label: 'PIN actualizado', icon: 'key-round', tone: 'emerald' },
+    DESACTIVAR_PIN: { label: 'PIN desactivado', icon: 'unlock', tone: 'amber' },
+  };
+  if (map[act]) return map[act];
+  const pretty = act.replace(/_/g, ' ').toLowerCase();
+  const cap = pretty.charAt(0).toUpperCase() + pretty.slice(1);
+  const isDanger = /SUSPEND|DESACTIV|REVOC|ELIMIN|ANUL|RECHAZ/i.test(act);
+  return { label: cap, icon: isDanger ? 'alert-circle' : 'activity', tone: isDanger ? 'rose' : 'indigo' };
+}
+
+function syncCollectorDetailLens(animate = true) {
+  const idx = Math.max(0, COL_DET_TABS.indexOf(activeAdminDetailTab));
+  const lens = document.getElementById('colSegLens');
+  if (lens) {
+    if (!animate) {
+      const prev = lens.style.transition;
+      lens.style.transition = 'none';
+      lens.style.transform = `translateX(${idx * 100}%)`;
+      void lens.offsetWidth;
+      lens.style.transition = prev || '';
+    } else {
+      lens.style.transform = `translateX(${idx * 100}%)`;
+    }
+  }
+  COL_DET_TABS.forEach((t) => {
+    const b = document.getElementById(`colSegBtn-${t}`);
+    if (b) b.classList.toggle('active', t === activeAdminDetailTab);
+  });
+}
 
 export async function openAdminCollectorDetail(collectorId, initialTab = 'resumen') {
   const user = getStoredUser();
   if (!user || user.role !== 'admin') return;
   activeAdminDetailId = collectorId;
-  activeAdminDetailTab = ['resumen', 'clientes', 'auditar'].includes(initialTab) ? initialTab : 'resumen';
+  activeAdminDetailTab = COL_DET_TABS.includes(initialTab) ? initialTab : 'resumen';
   activeAdminDetailFilter = 'todos';
   document.getElementById('modalAdminCollectorDetail')?.classList.remove('hidden');
+  const cliBtn = document.getElementById('colSegBtn-clientes');
+  const audBtn = document.getElementById('colSegBtn-auditar');
+  if (cliBtn) cliBtn.textContent = 'Clientes';
+  if (audBtn) audBtn.textContent = 'Auditar';
+  syncCollectorDetailLens(false);
   document.getElementById('colDetBody').innerHTML = '<p class="text-center text-slate-400 py-8">Cargando ficha del cobrador...</p>';
 
   try {
@@ -4766,38 +4976,37 @@ export async function openAdminCollectorDetail(collectorId, initialTab = 'resume
       detail,
       allCollectors: (colsRes.collectors || []).filter((c) => c.status === 'active' && c.id !== collectorId),
     };
-    renderCollectorDetailBody();
+    renderCollectorDetailBody(false);
   } catch (err) {
     document.getElementById('colDetBody').innerHTML = `<p class="text-center text-rose-500 py-8">${esc(err.message)}</p>`;
   }
 }
 
-function renderCollectorDetailBody() {
+function renderCollectorDetailBody(animateTab = true) {
   if (!activeAdminDetailData) return;
   const { detail, allCollectors } = activeAdminDetailData;
   const c = detail.collector;
   const t = detail.todaySummary || {};
   const loc = detail.location;
   const audits = detail.audits || [];
+  const totalClients = (detail.clients || []).length;
 
   document.getElementById('colDetName').textContent = c.full_name;
-  document.getElementById('colDetMeta').textContent = `@${c.username}${c.phone ? ` · ${c.phone}` : ''} · ${c.status === 'active' ? 'Activo' : 'Desactivado'}`;
+  document.getElementById('colDetMeta').textContent = `${cleanAtUsername(c.username)}${c.phone ? ` · ${c.phone}` : ''} · ${c.status === 'active' ? 'Activo' : 'Desactivado'}`;
+
+  const cliBtn = document.getElementById('colSegBtn-clientes');
+  const audBtn = document.getElementById('colSegBtn-auditar');
+  if (cliBtn) cliBtn.textContent = `Clientes (${totalClients})`;
+  if (audBtn) audBtn.textContent = `Auditar (${audits.length})`;
+  syncCollectorDetailLens(animateTab);
 
   const locAgo = loc ? formatMinutesAgo(Math.max(0, Math.round((Date.now() - Number(loc.updated_at)) / 60000)), loc.updated_at) : 'Sin señal GPS';
   const filteredClients = (detail.clients || []).filter((cl) => (activeAdminDetailFilter === 'todos' ? true : cl.loan_status === activeAdminDetailFilter));
 
   const body = document.getElementById('colDetBody');
-  body.innerHTML = `
-    <!-- Clean 3-tab Segmented Bar inside Worker Ficha (includes Auditar!) -->
-    <div class="grid grid-cols-3 gap-1 p-1 rounded-full bg-slate-100 dark:bg-white/10">
-      <button type="button" data-coldet-tab="resumen" class="py-1.5 rounded-full text-[11px] font-bold transition ${activeAdminDetailTab === 'resumen' ? 'bg-white dark:bg-[#121214] text-slate-900 dark:text-white shadow-xs' : 'text-slate-500 dark:text-slate-400'}">Resumen</button>
-      <button type="button" data-coldet-tab="clientes" class="py-1.5 rounded-full text-[11px] font-bold transition ${activeAdminDetailTab === 'clientes' ? 'bg-white dark:bg-[#121214] text-slate-900 dark:text-white shadow-xs' : 'text-slate-500 dark:text-slate-400'}">Clientes (${(detail.clients || []).length})</button>
-      <button type="button" data-coldet-tab="auditar" class="py-1.5 rounded-full text-[11px] font-bold transition ${activeAdminDetailTab === 'auditar' ? 'bg-white dark:bg-[#121214] text-slate-900 dark:text-white shadow-xs' : 'text-slate-500 dark:text-slate-400'}">Auditar (${audits.length})</button>
-    </div>
-
-    ${
-      activeAdminDetailTab === 'resumen'
-        ? `
+  const innerHtml =
+    activeAdminDetailTab === 'resumen'
+      ? `
       <!-- KPI Hero Block -->
       <div class="bg-emerald-500/10 border border-emerald-500/20 rounded-2xl p-3.5 space-y-2">
         <div class="flex items-center justify-between">
@@ -4817,7 +5026,7 @@ function renderCollectorDetailBody() {
 
       <!-- Visual Hierarchy Tier 1: Primary CTA -->
       <button type="button" id="btnColEditAll"
-        class="w-full py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-sm">
+        class="w-full py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition">
         <i data-lucide="key-round" class="w-4 h-4"></i> Gestor de Credenciales, PIN y Datos
       </button>
 
@@ -4864,9 +5073,9 @@ function renderCollectorDetailBody() {
         <button type="button" id="btnColToggleStatus" class="px-3 py-1.5 rounded-full bg-rose-500/12 text-rose-600 dark:text-rose-300 font-bold text-[11px]">${c.status === 'active' ? 'Desactivar cuenta' : 'Reactivar cuenta'}</button>
       </div>
     `
-        : activeAdminDetailTab === 'clientes'
-        ? `
-      <div class="flex items-center justify-between gap-2">
+      : activeAdminDetailTab === 'clientes'
+      ? `
+      <div class="flex items-center justify-between gap-2 flex-wrap">
         <p class="font-bold text-slate-800 dark:text-slate-100">Clientes Asignados</p>
         <div class="flex gap-1">
           ${[
@@ -4877,72 +5086,68 @@ function renderCollectorDetailBody() {
           ]
             .map(
               ([k, lbl]) =>
-                `<button type="button" data-coldet-filter="${k}" class="px-2.5 py-1 rounded-full text-[10px] font-bold ${activeAdminDetailFilter === k ? 'bg-emerald-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}">${lbl}</button>`
+                `<button type="button" data-coldet-filter="${k}" class="px-2.5 py-1 rounded-full text-[10px] font-bold transition ${activeAdminDetailFilter === k ? 'bg-emerald-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}">${lbl}</button>`
             )
             .join('')}
         </div>
       </div>
-      <div class="space-y-1.5 max-h-72 overflow-y-auto">
+      <div class="space-y-1.5">
         ${
           filteredClients.length
             ? filteredClients
                 .map(
                   (cl) => `
             <div onclick="document.getElementById('modalAdminCollectorDetail').classList.add('hidden'); window.unlockBodyIfNoModals?.(); window.openClientDetail && window.openClientDetail('${esc(cl.id)}')"
-              class="cursor-pointer bg-slate-50 dark:bg-white/5 px-3 py-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2">
+              class="cursor-pointer bg-slate-50 dark:bg-white/5 px-3 py-2.5 rounded-2xl border border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 active:scale-[0.99] transition">
               <div class="min-w-0">
                 <p class="font-bold text-slate-900 dark:text-white truncate">${esc(cl.first_name)} ${esc(cl.last_name)}</p>
-                <p class="text-[10px] text-slate-500">Saldo: ${money(cl.remaining)} · Cuota: ${money(cl.daily_quota)}</p>
+                <p class="text-[10px] text-slate-500">Saldo: <b class="tabular-nums">${money(cl.remaining)}</b> · Cuota: <b class="tabular-nums">${money(cl.daily_quota)}</b></p>
               </div>
-              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${cl.loan_status === 'mora' ? 'bg-rose-500/15 text-rose-600' : cl.loan_status === 'al_dia' ? 'bg-emerald-500/15 text-emerald-600' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}">${esc(cl.loan_status)}</span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${cl.loan_status === 'mora' ? 'bg-rose-500/15 text-rose-600' : cl.loan_status === 'al_dia' ? 'bg-emerald-500/15 text-emerald-600' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}">${cl.loan_status === 'al_dia' ? 'Al día' : cl.loan_status === 'mora' ? 'Mora' : 'Pagado'}</span>
             </div>`
                 )
                 .join('')
-            : '<p class="text-slate-400 text-center py-6">Sin clientes en este filtro.</p>'
+            : '<p class="text-slate-400 text-center py-8">Sin clientes en este filtro.</p>'
         }
       </div>
     `
-        : `
+      : `
       <div class="space-y-2">
         <div class="flex items-center justify-between">
           <p class="font-bold text-slate-800 dark:text-slate-100">Auditoría del Trabajador</p>
-          <span class="text-[10px] text-slate-400">Últimos ${audits.length} eventos</span>
+          <span class="text-[10px] text-slate-400">${audits.length} evento(s)</span>
         </div>
-        <div class="space-y-1.5 max-h-80 overflow-y-auto">
+        <div class="space-y-1.5">
           ${
             audits.length
               ? audits
-                  .map(
-                    (a) => `
-              <div class="bg-slate-50 dark:bg-white/5 p-3 rounded-xl border border-slate-200/80 dark:border-white/10">
+                  .map((a) => {
+                    const meta = formatAuditActionMeta(a.action);
+                    const detailClean = cleanLegacyAtMentions(a.detail || '');
+                    return `
+              <div class="bg-slate-50 dark:bg-white/5 p-3 rounded-2xl border border-slate-200/80 dark:border-white/10 space-y-1">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="font-extrabold text-[11px] text-slate-900 dark:text-white">${esc(a.action)}</span>
-                  <span class="text-[10px] text-slate-400">${esc(formatFriendlyDateTime(a.created_at))}</span>
+                  <span class="font-extrabold text-[11px] text-slate-900 dark:text-white">${esc(meta.label)}</span>
+                  <span class="text-[10px] text-slate-400 tabular-nums shrink-0">${esc(formatFriendlyDateTime(a.created_at))}</span>
                 </div>
-                <p class="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">${esc(a.detail || '')}</p>
-                <p class="text-[10px] text-slate-400 mt-0.5">Ejecutado por: @${esc(a.username || 'sistema')}</p>
-              </div>`
-                  )
+                ${detailClean ? `<p class="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">${esc(detailClean)}</p>` : ''}
+                <p class="text-[10px] text-slate-400">Por: ${esc(cleanAtUsername(a.username || 'sistema'))}</p>
+              </div>`;
+                  })
                   .join('')
-              : '<p class="text-slate-400 text-center py-6">No hay eventos de auditoría registrados para este trabajador.</p>'
+              : '<p class="text-slate-400 text-center py-8">No hay eventos de auditoría registrados para este trabajador.</p>'
           }
         </div>
       </div>
-    `
-    }
-  `;
+    `;
 
-  body.querySelectorAll('[data-coldet-tab]').forEach((b) => {
-    b.addEventListener('click', () => {
-      activeAdminDetailTab = b.dataset.coldetTab;
-      renderCollectorDetailBody();
-    });
-  });
+  body.scrollTop = 0;
+  body.innerHTML = `<div class="col-panel-anim space-y-3">${innerHtml}</div>`;
 
   body.querySelectorAll('[data-coldet-filter]').forEach((b) => {
     b.addEventListener('click', () => {
       activeAdminDetailFilter = b.dataset.coldetFilter;
-      renderCollectorDetailBody();
+      renderCollectorDetailBody(false);
     });
   });
 
@@ -4964,7 +5169,7 @@ function renderCollectorDetailBody() {
     window.askConfirmAction?.(`¿Resetear el PIN de ${c.full_name}? Deberá crear un nuevo PIN (4–6 dígitos).`, async () => {
       await cfRequest(`/api/admin/collectors/${encodeURIComponent(c.id)}/reset-pin`, { method: 'POST' });
       toast('PIN reseteado y registrado en auditoría.');
-      await openAdminCollectorDetail(c.id);
+      await openAdminCollectorDetail(c.id, activeAdminDetailTab);
       loadAdminCollectorsList();
     });
   });
@@ -4980,7 +5185,7 @@ function renderCollectorDetailBody() {
       async () => {
         await cfRequest(`/api/admin/collectors/${encodeURIComponent(c.id)}`, { method: 'PATCH', body: { status: nextStatus } });
         toast(nextStatus === 'disabled' ? 'Cobrador desactivado.' : 'Cobrador reactivado.');
-        await openAdminCollectorDetail(c.id);
+        await openAdminCollectorDetail(c.id, activeAdminDetailTab);
         loadAdminCollectorsList();
       }
     );
@@ -5004,8 +5209,8 @@ function renderCollectorDetailBody() {
     if (!toCollectorId) return toast('Selecciona un cobrador destino.', 'error');
     try {
       const res = await cfRequest('/api/admin/reassign', { method: 'POST', body: { fromCollectorId: c.id, toCollectorId } });
-      toast(`Ruta transferida (${res.reassigned || 0} clientes).`);
-      await openAdminCollectorDetail(c.id);
+      toast(`Ruta transferida (${res.updated || res.reassigned || 0} clientes).`);
+      await openAdminCollectorDetail(c.id, activeAdminDetailTab);
       if (hostHooks?.syncFromCloud) await hostHooks.syncFromCloud(false);
       renderAdminCarteraList();
     } catch (err) {
@@ -5041,19 +5246,20 @@ function generateQuickPassword(len = 8) {
 }
 
 function showCredentialsShareSheet(roleLabel, fullName, username, password, phone = '', newPin = '') {
+  const cleanUser = cleanAtUsername(username);
   const pinLine = newPin ? `\nPIN rápido: ${newPin}` : '';
-  const text = `Prestafácil — Credenciales (${roleLabel})\nNombre: ${fullName}\nUsuario: ${username}${password ? `\nContraseña: ${password}` : ''}${pinLine}\nAcceso: ${window.location.origin}`;
+  const text = `Prestafácil — Credenciales (${roleLabel})\nNombre: ${fullName}\nUsuario: ${cleanUser}${password ? `\nContraseña: ${password}` : ''}${pinLine}\nAcceso: ${window.location.origin}`;
   const waNum = cleanWaPhone(phone);
   const waUrl = waNum ? `https://wa.me/${waNum}?text=${encodeURIComponent(text)}` : `https://wa.me/?text=${encodeURIComponent(text)}`;
 
   openCfEditSheet(
     'Credenciales Listas para Enviar',
     `
-      <div class="space-y-3.5">
+      <div class="space-y-3">
         <div class="rounded-2xl bg-emerald-500/10 border border-emerald-500/25 p-3.5 space-y-1.5">
           <p class="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Guardado con cifrado PBKDF2-100k. Compártelo ahora:</p>
           <p class="text-xs text-slate-700 dark:text-slate-200"><b>Nombre:</b> ${esc(fullName)}</p>
-          <p class="text-xs text-slate-700 dark:text-slate-200"><b>Usuario:</b> <code class="font-bold">${esc(username)}</code></p>
+          <p class="text-xs text-slate-700 dark:text-slate-200"><b>Usuario:</b> <code class="font-bold">${esc(cleanUser)}</code></p>
           ${password ? `<p class="text-xs text-slate-700 dark:text-slate-200"><b>Contraseña:</b> <code class="font-black text-emerald-700 dark:text-emerald-300 text-sm">${esc(password)}</code></p>` : ''}
           ${newPin ? `<p class="text-xs text-slate-700 dark:text-slate-200"><b>PIN:</b> <code class="font-black text-sky-600 dark:text-sky-400 text-sm">${esc(newPin)}</code></p>` : ''}
           ${waNum ? `<p class="text-[10.5px] text-slate-500">WhatsApp destino: +${esc(waNum)}</p>` : ''}
@@ -5091,95 +5297,97 @@ window.openEditCollectorSheet = function (collectorId) {
   openCfEditSheet(
     'Gestor de Credenciales · Cobrador',
     `
-      <form id="editCollectorSheetForm" class="space-y-3">
-        <!-- Credential Status Box (PBKDF2 non-recoverable hash transparency) -->
-        <div class="rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 p-3 space-y-1">
+      <form id="editCollectorSheetForm" class="space-y-2.5">
+        <!-- Compact Credential Status Box -->
+        <div class="rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 px-3 py-2.5 space-y-1">
           <div class="flex items-center justify-between gap-2">
             <span class="text-[11px] font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-              <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-500"></i> Clave cifrada (PBKDF2-100k)
+              <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-500 shrink-0"></i> Clave cifrada (PBKDF2)
             </span>
             ${pinBadgeHtml(c.pin_status)}
           </div>
-          <p class="text-[10.5px] text-slate-500 dark:text-slate-400">
-            Última rotación de clave: <b>${esc(formatRotationDate(c.password_updated_at || c.created_at))}</b> · Por seguridad no se descifra la clave anterior; puedes generar una nueva y enviarla por WhatsApp.
+          <p class="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+            Última rotación: <b>${esc(formatRotationDate(c.password_updated_at || c.created_at))}</b> · Puedes regenerar la clave y enviarla por WhatsApp.
           </p>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div class="space-y-1">
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nombre completo</label>
+        <div class="grid grid-cols-2 gap-2">
+          <div class="space-y-0.5">
+            <label class="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Nombre completo</label>
             <input id="edColFullName" type="text" required value="${esc(c.full_name)}"
-              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
+              class="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white outline-none focus:border-emerald-500" />
           </div>
-          <div class="space-y-1">
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">WhatsApp (envío de acceso)</label>
-            <input id="edColPhone" type="tel" value="${esc(c.phone || '')}" placeholder="Ej: 987654321"
-              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
-          </div>
-        </div>
-
-        <div class="space-y-1">
-          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Usuario de acceso (@username)</label>
-          <input id="edColUsername" type="text" required value="${esc(c.username)}"
-            class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
-        </div>
-
-        <div class="space-y-1">
-          <div class="flex items-center justify-between">
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nueva contraseña (opcional)</label>
-            <button type="button" id="btnGenColPass" class="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">Regenerar segura</button>
-          </div>
-          <div class="relative">
-            <input id="edColNewPass" type="password" minlength="6" placeholder="Dejar vacío para conservar actual"
-              class="w-full pl-3 pr-10 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
-            <button type="button" id="btnToggleColPassEye" aria-label="Mostrar contraseña"
-              class="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-500">
-              <i data-lucide="eye" class="w-4 h-4"></i>
-            </button>
+          <div class="space-y-0.5">
+            <label class="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">WhatsApp</label>
+            <input id="edColPhone" type="tel" value="${esc(c.phone || '')}" placeholder="987654321"
+              class="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white outline-none focus:border-emerald-500" />
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-2.5">
-          <div class="space-y-1">
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nuevo PIN (4–6 dígitos)</label>
-            <input id="edColNewPin" type="text" inputmode="numeric" pattern="\\d{4,6}" maxlength="6" placeholder="Opcional (ej. 2468)"
-              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold tracking-widest dark:text-white" />
+        <div class="grid grid-cols-2 gap-2">
+          <div class="space-y-0.5">
+            <label class="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Usuario de acceso</label>
+            <input id="edColUsername" type="text" autocapitalize="none" spellcheck="false" required value="${esc(cleanAtUsername(c.username))}"
+              class="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white outline-none focus:border-emerald-500" />
           </div>
-          <div class="space-y-1">
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Estado de cuenta</label>
-            <select id="edColStatus" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white">
+          <div class="space-y-0.5">
+            <label class="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Estado de cuenta</label>
+            <select id="edColStatus" class="w-full h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white outline-none">
               <option value="active" ${c.status === 'active' ? 'selected' : ''}>Activo</option>
               <option value="disabled" ${c.status !== 'active' ? 'selected' : ''}>Desactivado</option>
             </select>
           </div>
         </div>
 
-        <div class="space-y-1">
-          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center justify-between">
-            <span>Tope autónomo de préstamo (S/)</span>
-            <span class="text-[10px] font-normal text-slate-400">Vacío = sin límite</span>
-          </label>
-          <input id="edColMaxAutoLoan" type="number" min="0" step="50" value="${c.max_auto_loan_amount != null ? Number(c.max_auto_loan_amount) : ''}" placeholder="Ej: 1000 (mayores requieren tu aprobación)"
-            class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white" />
+        <div class="space-y-0.5">
+          <div class="flex items-center justify-between">
+            <label class="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Nueva contraseña (opcional)</label>
+            <button type="button" id="btnGenColPass" class="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">Regenerar segura</button>
+          </div>
+          <div class="relative">
+            <input id="edColNewPass" type="password" minlength="6" placeholder="Dejar vacío para conservar actual"
+              class="w-full h-9 pl-3 pr-9 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white outline-none focus:border-emerald-500" />
+            <button type="button" id="btnToggleColPassEye" aria-label="Mostrar contraseña"
+              class="absolute right-1 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg flex items-center justify-center text-slate-500">
+              <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
         </div>
 
-        <label class="flex items-center gap-2 text-[11px] font-semibold text-amber-700 dark:text-amber-300 cursor-pointer">
-          <input id="edColResetPin" type="checkbox" class="w-4 h-4 accent-amber-500 rounded" />
-          <span>Borrar PIN actual (obligar a crear nuevo PIN)</span>
+        <div class="grid grid-cols-2 gap-2">
+          <div class="space-y-0.5">
+            <label class="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">PIN (4–6 dígitos)</label>
+            <input id="edColNewPin" type="text" inputmode="numeric" pattern="\\d{4,6}" maxlength="6" placeholder="Ej. 2468"
+              class="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold tracking-wider dark:text-white outline-none focus:border-emerald-500" />
+          </div>
+          <div class="space-y-0.5">
+            <label class="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Tope préstamo (S/)</label>
+            <input id="edColMaxAutoLoan" type="number" min="0" step="50" value="${c.max_auto_loan_amount != null ? Number(c.max_auto_loan_amount) : ''}" placeholder="Sin límite"
+              class="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white outline-none focus:border-emerald-500" />
+          </div>
+        </div>
+
+        <label class="flex items-center gap-2 pt-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300 cursor-pointer">
+          <input id="edColResetPin" type="checkbox" class="w-4 h-4 accent-amber-500 rounded shrink-0" />
+          <span>Borrar PIN actual (obligar a crear uno nuevo)</span>
         </label>
 
-        <label class="flex items-start gap-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 p-2.5 text-[11px] font-bold text-emerald-800 dark:text-emerald-200 cursor-pointer">
-          <input id="edColConfirmSave" type="checkbox" required class="w-4 h-4 mt-0.5 accent-emerald-600 rounded shrink-0" />
-          <span>Confirmo guardar los cambios de perfil y credenciales de este colaborador.</span>
+        <label class="flex items-center gap-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 px-3 py-2 text-[11px] font-bold text-emerald-800 dark:text-emerald-200 cursor-pointer">
+          <input id="edColConfirmSave" type="checkbox" required class="w-4 h-4 accent-emerald-600 rounded shrink-0" />
+          <span>Confirmo guardar los cambios de perfil y credenciales.</span>
         </label>
 
-        <button type="submit" class="w-full py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm">
+        <button type="submit" class="w-full py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm active:scale-[0.98] transition">
           Guardar y Confirmar
         </button>
       </form>
     `,
     (body, close) => {
       const pwInput = body.querySelector('#edColNewPass');
+      const userInp = body.querySelector('#edColUsername');
+      userInp?.addEventListener('input', () => {
+        if (userInp.value.startsWith('@')) userInp.value = cleanAtUsername(userInp.value);
+      });
       body.querySelector('#btnToggleColPassEye')?.addEventListener('click', () => {
         pwInput.type = pwInput.type === 'password' ? 'text' : 'password';
       });
@@ -5195,7 +5403,7 @@ window.openEditCollectorSheet = function (collectorId) {
         }
         const fullName = body.querySelector('#edColFullName').value.trim();
         const phone = body.querySelector('#edColPhone').value.trim();
-        const username = body.querySelector('#edColUsername').value.trim();
+        const username = cleanAtUsername(body.querySelector('#edColUsername').value);
         const newPin = body.querySelector('#edColNewPin').value.trim();
         const rawCap = body.querySelector('#edColMaxAutoLoan').value.trim();
         const pw = pwInput.value;
@@ -5217,7 +5425,7 @@ window.openEditCollectorSheet = function (collectorId) {
           close();
           await loadAdminCollectorsList();
           if (activeAdminDetailId === c.id && !document.getElementById('modalAdminCollectorDetail')?.classList.contains('hidden')) {
-            await openAdminCollectorDetail(c.id);
+            await openAdminCollectorDetail(c.id, activeAdminDetailTab);
           }
           renderAdminCarteraList();
           if (pw || newPin) {
@@ -5248,7 +5456,7 @@ window.openReassignSingleClientSheet = function (clientId) {
         </div>
         <select id="reassignSingleTarget" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white">
           ${activeCols
-            .map((c) => `<option value="${esc(c.id)}" ${client.assignedCollectorId === c.id ? 'selected' : ''}>${esc(c.full_name)} (@${esc(c.username)})</option>`)
+            .map((c) => `<option value="${esc(c.id)}" ${client.assignedCollectorId === c.id ? 'selected' : ''}>${esc(c.full_name)} (${esc(cleanAtUsername(c.username))})</option>`)
             .join('')}
         </select>
         <button type="submit" class="w-full py-3 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs">
@@ -5304,11 +5512,50 @@ function setActivityBottomChipCounts(counts) {
   });
 }
 
-function renderGroupedRoleActivityList(container, items, emptyText) {
+function resolveActivityCollectorGroup(item) {
+  const detailClean = cleanLegacyAtMentions(item.detail || item.subtitle || '');
+  const lowDetail = detailClean.toLowerCase();
+
+  // 1. Match known collectors from cache (name or username)
+  for (const col of adminCollectorsCache || []) {
+    const uname = cleanAtUsername(col.username).toLowerCase();
+    const fname = String(col.full_name || '').trim();
+    if ((uname && lowDetail.includes(uname)) || (fname && lowDetail.includes(fname.toLowerCase()))) {
+      return { key: `col:${col.id}`, label: fname || uname, isCollector: true };
+    }
+  }
+
+  // 2. Pattern "<subject>: <changes>" (e.g. "victoriaqui: nombre=Victoria")
+  const colonMatch = detailClean.match(/^([a-zA-Z0-9À-ÿ._\s-]{2,36})(?:\s*\([^)]+\))?\s*:/);
+  if (colonMatch && colonMatch[1]) {
+    const subj = cleanAtUsername(colonMatch[1].trim());
+    if (subj) return { key: `subj:${subj.toLowerCase()}`, label: subj, isCollector: true };
+  }
+
+  // 3. Pattern "-> <target>" (route transfer)
+  const arrowMatch = detailClean.match(/->\s*([a-zA-Z0-9À-ÿ._\s-]{2,36})/);
+  if (arrowMatch && arrowMatch[1]) {
+    const subj = cleanAtUsername(arrowMatch[1].trim());
+    if (subj) return { key: `subj:${subj.toLowerCase()}`, label: subj, isCollector: true };
+  }
+
+  return null;
+}
+
+function getToneClasses(tone) {
+  if (tone === 'rose') return { iconBg: 'bg-rose-500/12 text-rose-600 dark:text-rose-400', pill: 'bg-rose-500/12 text-rose-600 dark:text-rose-300' };
+  if (tone === 'emerald') return { iconBg: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400', pill: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300' };
+  if (tone === 'sky') return { iconBg: 'bg-sky-500/12 text-sky-600 dark:text-sky-400', pill: 'bg-sky-500/12 text-sky-700 dark:text-sky-300' };
+  if (tone === 'amber') return { iconBg: 'bg-amber-500/12 text-amber-600 dark:text-amber-400', pill: 'bg-amber-500/12 text-amber-700 dark:text-amber-300' };
+  return { iconBg: 'bg-indigo-500/12 text-indigo-600 dark:text-indigo-400', pill: 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300' };
+}
+
+function renderGroupedRoleActivityList(container, items, emptyText, enableCollectorGrouping = false) {
   if (!items.length) {
     container.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">${esc(emptyText)}</div>`;
     return;
   }
+
   const byMonth = new Map();
   for (const item of items) {
     const dt = parseDateSafe(item.created_at || Date.now()) || new Date();
@@ -5317,37 +5564,133 @@ function renderGroupedRoleActivityList(container, items, emptyText) {
     if (!byMonth.has(capMonth)) byMonth.set(capMonth, []);
     byMonth.get(capMonth).push({ item, dt });
   }
+
   let html = '';
+  let groupDomSeq = 0;
+
   for (const [monthLabel, rows] of byMonth.entries()) {
+    // Group same-day activities belonging to the same collector/target when enabled
+    const entries = [];
+    const groupIndexByKey = new Map();
+
+    for (const row of rows) {
+      const ymd = `${row.dt.getFullYear()}-${String(row.dt.getMonth() + 1).padStart(2, '0')}-${String(row.dt.getDate()).padStart(2, '0')}`;
+      const grp = enableCollectorGrouping ? resolveActivityCollectorGroup(row.item) : null;
+      if (grp) {
+        const compositeKey = `${ymd}|${grp.key}`;
+        if (groupIndexByKey.has(compositeKey)) {
+          entries[groupIndexByKey.get(compositeKey)].rows.push(row);
+        } else {
+          groupIndexByKey.set(compositeKey, entries.length);
+          entries.push({ type: 'group', groupLabel: grp.label, rows: [row] });
+        }
+      } else {
+        entries.push({ type: 'single', rows: [row] });
+      }
+    }
+
+    const cardsHtml = entries
+      .map((entry) => {
+        if (entry.type === 'group' && entry.rows.length > 1) {
+          const gid = `actGrp_${++groupDomSeq}`;
+          const latest = entry.rows[0];
+          const dayStr = formatFriendlyDate(latest.dt, { includeMonth: false });
+          const hh = String(latest.dt.getHours()).padStart(2, '0');
+          const mm = String(latest.dt.getMinutes()).padStart(2, '0');
+          const latestMeta = formatAuditActionMeta(latest.item.badge || latest.item.action);
+          const tone = getToneClasses(latestMeta.tone);
+          const latestCleanDetail = cleanLegacyAtMentions(latest.item.detail || latest.item.subtitle || '');
+
+          const subItemsHtml = entry.rows
+            .map(({ item, dt }) => {
+              const m = formatAuditActionMeta(item.badge || item.action);
+              const tCls = getToneClasses(m.tone);
+              const shh = String(dt.getHours()).padStart(2, '0');
+              const smm = String(dt.getMinutes()).padStart(2, '0');
+              const dClean = cleanLegacyAtMentions(item.detail || item.subtitle || '');
+              return `
+                <div class="flex items-start justify-between gap-2 py-2 border-t border-slate-100 dark:border-white/[0.07]">
+                  <div class="min-w-0 space-y-0.5">
+                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] font-bold ${tCls.pill}">${esc(m.label)}</span>
+                    ${dClean ? `<p class="text-[11px] font-medium text-slate-700 dark:text-slate-200 leading-snug">${esc(dClean)}</p>` : ''}
+                  </div>
+                  <span class="text-[10px] font-semibold text-slate-400 tabular-nums shrink-0 pt-0.5">${shh}:${smm}</span>
+                </div>`;
+            })
+            .join('');
+
+          return `
+            <div class="rounded-2xl bg-white dark:bg-[#121214] border border-slate-200/75 dark:border-white/10 shadow-2xs overflow-hidden">
+              <button type="button" data-act-group-toggle="${gid}" class="w-full text-left p-3 flex items-center justify-between gap-2.5 active:bg-slate-50 dark:active:bg-white/[0.04] transition">
+                <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                  <div class="w-9 h-9 rounded-xl ${tone.iconBg} flex items-center justify-center shrink-0">
+                    <i data-lucide="layers" class="w-4 h-4"></i>
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5">
+                      <p class="text-[12.5px] font-extrabold text-slate-900 dark:text-white truncate">${esc(entry.groupLabel)}</p>
+                      <span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0">${entry.rows.length} acciones</span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">${esc(latestMeta.label)}${latestCleanDetail ? ` · ${esc(latestCleanDetail)}` : ''}</p>
+                  </div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <span class="text-[10px] font-semibold text-slate-400 tabular-nums">${esc(dayStr)} · ${hh}:${mm}</span>
+                  <i data-lucide="chevron-down" data-act-chev="${gid}" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
+                </div>
+              </button>
+              <div id="${gid}" class="hidden px-3 pb-2.5 bg-slate-50/70 dark:bg-white/[0.02]">
+                ${subItemsHtml}
+              </div>
+            </div>`;
+        }
+
+        // Single crisp Activity Card
+        const { item, dt } = entry.rows[0];
+        const dayStr = formatFriendlyDate(dt, { includeMonth: false });
+        const hh = String(dt.getHours()).padStart(2, '0');
+        const mm = String(dt.getMinutes()).padStart(2, '0');
+        const meta = formatAuditActionMeta(item.badge || item.action);
+        const tone = getToneClasses(meta.tone);
+        const cleanDetail = cleanLegacyAtMentions(item.detail || item.subtitle || 'Acción registrada');
+        const cleanMeta = cleanLegacyAtMentions(item.meta || '');
+
+        return `
+          <div class="p-3 rounded-2xl bg-white dark:bg-[#121214] border border-slate-200/75 dark:border-white/10 shadow-2xs flex items-start gap-2.5">
+            <div class="w-9 h-9 rounded-xl ${tone.iconBg} flex items-center justify-center shrink-0 mt-0.5">
+              <i data-lucide="${meta.icon}" class="w-4 h-4"></i>
+            </div>
+            <div class="min-w-0 flex-1 space-y-0.5">
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-[12.5px] font-extrabold text-slate-900 dark:text-white truncate">${esc(meta.label)}</p>
+                <span class="text-[10px] font-semibold text-slate-400 tabular-nums shrink-0">${esc(dayStr)} · ${hh}:${mm}</span>
+              </div>
+              <p class="text-[11.5px] font-medium text-slate-600 dark:text-slate-300 leading-snug break-words">${esc(cleanDetail)}</p>
+              ${cleanMeta ? `<p class="text-[10px] text-slate-400 truncate">${esc(cleanMeta)}</p>` : ''}
+            </div>
+          </div>`;
+      })
+      .join('');
+
     html += `<div class="activity-month-group space-y-2" data-month-label="${esc(monthLabel)}">
       <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 pt-2 pb-0.5 px-1">${esc(monthLabel)}</div>
-      ${rows
-        .map(({ item, dt }) => {
-          const dayStr = formatFriendlyDate(dt, { includeMonth: false });
-          const hh = String(dt.getHours()).padStart(2, '0');
-          const mm = String(dt.getMinutes()).padStart(2, '0');
-          const badge = item.badge || item.action || 'EVENTO';
-          const isDanger = /SUSPEND|DESACTIV|REVOC|ELIMIN|ANUL|DUPLICAD|LISTA_NEGRA|RECHAZ/i.test(badge);
-          const isMoney = /GASTO|CUADRE|CAJA|APROBAR|EXPORT/i.test(badge);
-          const badgeCls = isDanger
-            ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
-            : isMoney
-              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-              : 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300';
-          return `
-            <div class="p-3 rounded-2xl bg-white dark:bg-[#121214] border border-slate-200/70 dark:border-white/10 space-y-1">
-              <div class="flex items-center justify-between gap-2">
-                <span class="px-2 py-0.5 rounded-full text-[9.5px] font-extrabold ${badgeCls}">${esc(badge)}</span>
-                <span class="text-[10.5px] font-semibold text-slate-400 tabular-nums shrink-0">${esc(dayStr)} · ${hh}:${mm}</span>
-              </div>
-              <p class="text-xs font-bold text-slate-900 dark:text-white leading-snug">${esc(item.detail || item.subtitle || 'Acción registrada')}</p>
-              ${item.meta ? `<p class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">${esc(item.meta)}</p>` : ''}
-            </div>`;
-        })
-        .join('')}
+      ${cardsHtml}
     </div>`;
   }
+
   container.innerHTML = html;
+  container.querySelectorAll('[data-act-group-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const gid = btn.dataset.actGroupToggle;
+      const panel = document.getElementById(gid);
+      const chev = container.querySelector(`[data-act-chev="${gid}"]`);
+      if (!panel) return;
+      const willOpen = panel.classList.contains('hidden');
+      panel.classList.toggle('hidden', !willOpen);
+      if (chev) chev.style.transform = willOpen ? 'rotate(180deg)' : 'rotate(0deg)';
+    });
+  });
+  icons();
 }
 
 window.renderAdminActivityInUnifiedDrawer = function (filter = 'todo', query = '') {
@@ -5356,10 +5699,10 @@ window.renderAdminActivityInUnifiedDrawer = function (filter = 'todo', query = '
   const container = document.getElementById('menuActivityHistoryContainer');
   if (!container) return;
 
-  setActivityBottomChipLabels(['Todo', 'Equipo', 'Caja', 'Papelera']);
+  setActivityBottomChipLabels(['Todo', 'Equipo', 'Exportar', 'Papelera']);
 
   const q = String(query || '').trim().toLowerCase();
-  const isHiddenAct = (act) => /^(LOGIN|CUADRE_CAJA|CIERRE_CAJA)$/i.test(String(act || '').trim());
+  const isHiddenAct = (act) => /^(LOGIN|CUADRE_CAJA|CIERRE_CAJA|GASTO_OPERATIVO|ELIMINAR_GASTO)$/i.test(String(act || '').trim());
   const ownItems = (adminOwnActivityCache || []).filter((a) => !isHiddenAct(a.action));
   const data = hostHooks?.getAppData ? hostHooks.getAppData() : { trash: [] };
   const trashItems = (data.trash || []).map((t) => ({
@@ -5372,8 +5715,8 @@ window.renderAdminActivityInUnifiedDrawer = function (filter = 'todo', query = '
   }));
 
   const equipoItems = ownItems.filter((a) => a.category === 'equipo' || a.category === 'cartera' || a.category === 'empresa');
-  const cajaItems = ownItems.filter((a) => a.category === 'caja');
-  setActivityBottomChipCounts([ownItems.length + trashItems.length, equipoItems.length, cajaItems.length, trashItems.length]);
+  const exportItems = ownItems.filter((a) => a.category === 'caja' || /EXPORT|IMPORT/i.test(String(a.action || '')));
+  setActivityBottomChipCounts([ownItems.length + trashItems.length, equipoItems.length, exportItems.length, trashItems.length]);
 
   let pool = [];
   if (filter === 'papelera') {
@@ -5381,7 +5724,7 @@ window.renderAdminActivityInUnifiedDrawer = function (filter = 'todo', query = '
   } else if (filter === 'pago') {
     pool = equipoItems.map((a) => ({ badge: a.action, detail: a.subtitle, meta: a.actor_name, created_at: a.created_at }));
   } else if (filter === 'prestamo') {
-    pool = cajaItems.map((a) => ({ badge: a.action, detail: a.subtitle, meta: a.actor_name, created_at: a.created_at }));
+    pool = exportItems.map((a) => ({ badge: a.action, detail: a.subtitle, meta: a.actor_name, created_at: a.created_at }));
   } else {
     pool = [
       ...ownItems.map((a) => ({ badge: a.action, detail: a.subtitle, meta: a.actor_name, created_at: a.created_at })),
@@ -5389,13 +5732,18 @@ window.renderAdminActivityInUnifiedDrawer = function (filter = 'todo', query = '
     ].sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
   }
 
-  const filtered = pool.filter((it) => !q || `${it.badge || ''} ${it.detail || ''} ${it.meta || ''}`.toLowerCase().includes(q));
+  const filtered = pool.filter((it) => {
+    if (!q) return true;
+    const metaLbl = formatAuditActionMeta(it.badge || it.action).label;
+    return `${it.badge || ''} ${metaLbl} ${it.detail || ''} ${it.meta || ''}`.toLowerCase().includes(q);
+  });
   renderGroupedRoleActivityList(
     container,
     filtered,
     filter === 'papelera'
       ? 'La papelera de tu empresa está vacía.'
-      : 'Sin movimientos administrativos de empresa registrados aún. (El historial de cada trabajador está en su Ficha de Equipo.)'
+      : 'Sin movimientos administrativos de empresa registrados aún. (El historial de cada trabajador está en su Ficha de Equipo.)',
+    true
   );
 };
 
@@ -5408,7 +5756,7 @@ window.renderSuperadminActivityInUnifiedDrawer = function (filter = 'todo', quer
   setActivityBottomChipLabels(['Todo', 'Empresas', 'Cuentas', 'Seguridad']);
 
   const q = String(query || '').trim().toLowerCase();
-  const isHiddenAct = (act) => /^(LOGIN|CUADRE_CAJA|CIERRE_CAJA)$/i.test(String(act || '').trim());
+  const isHiddenAct = (act) => /^(LOGIN|CUADRE_CAJA|CIERRE_CAJA|GASTO_OPERATIVO|ELIMINAR_GASTO)$/i.test(String(act || '').trim());
   const all = (supActivityCache || []).filter((a) => !isHiddenAct(a.action)).map((a) => {
     const act = String(a.action || 'EVENTO');
     const isEmpresa = /EMPRESA|COMPAN/i.test(act);
@@ -5417,7 +5765,7 @@ window.renderSuperadminActivityInUnifiedDrawer = function (filter = 'todo', quer
     return {
       badge: act,
       detail: a.detail || 'Acción global registrada',
-      meta: `${a.full_name || a.username || 'Superadmin'}${a.company_name ? ` · ${a.company_name}` : ' · Global SaaS'}`,
+      meta: `${a.full_name || cleanAtUsername(a.username) || 'Superadmin'}${a.company_name ? ` · ${a.company_name}` : ' · Global SaaS'}`,
       created_at: a.created_at,
       _isEmpresa: isEmpresa,
       _isCuenta: isCuenta,
@@ -5435,8 +5783,12 @@ window.renderSuperadminActivityInUnifiedDrawer = function (filter = 'todo', quer
   else if (filter === 'prestamo') pool = all.filter((x) => x._isCuenta);
   else if (filter === 'papelera') pool = all.filter((x) => x._isSec);
 
-  const filtered = pool.filter((it) => !q || `${it.badge} ${it.detail} ${it.meta}`.toLowerCase().includes(q));
-  renderGroupedRoleActivityList(container, filtered, 'Sin movimientos de Superadmin registrados aún.');
+  const filtered = pool.filter((it) => {
+    if (!q) return true;
+    const metaLbl = formatAuditActionMeta(it.badge).label;
+    return `${it.badge} ${metaLbl} ${it.detail} ${it.meta}`.toLowerCase().includes(q);
+  });
+  renderGroupedRoleActivityList(container, filtered, 'Sin movimientos de Superadmin registrados aún.', false);
 };
 
 function openUnifiedActivityDrawer() {
@@ -5486,7 +5838,7 @@ export async function openSuperadminDashboard() {
   const user = getStoredUser();
   if (!user || user.role !== 'superadmin') return;
   exitAdminEmpresaMode();
-  document.getElementById('supUserMeta').textContent = `@${user.username} · Control Global`;
+  document.getElementById('supUserMeta').textContent = `${cleanAtUsername(user.username)} · Control Global`;
   document.getElementById('superadminOverlay')?.classList.remove('hidden');
   syncAdminSyncBadge(false);
   switchSuperadminTab(supActiveTab || 'empresas');
@@ -5541,24 +5893,24 @@ function renderSuperadminActivityList() {
     ? supActivityCache
         .map((a) => {
           const dt = a.created_at ? formatFriendlyDateTime(a.created_at, true) : '';
-          const act = String(a.action || 'EVENTO');
-          const isDanger = /SUSPEND|DESACTIV|REVOC|ELIMIN|ANUL/i.test(act);
-          const isAuth = /PIN|CLAVE|LOGIN|SUPERADMIN/i.test(act);
-          const badgeCls = isDanger
-            ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
-            : isAuth
-              ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
-              : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300';
+          const meta = formatAuditActionMeta(a.action);
+          const tone = getToneClasses(meta.tone);
+          const detailClean = cleanLegacyAtMentions(a.detail || 'Acción registrada');
           return `
-            <div class="bg-slate-50 dark:bg-white/[0.04] rounded-2xl p-3 border border-slate-200/60 dark:border-white/10 space-y-1">
-              <div class="flex items-center justify-between gap-2">
-                <span class="px-2 py-0.5 rounded-full text-[9.5px] font-extrabold ${badgeCls}">${esc(act)}</span>
-                <span class="text-[10px] font-semibold text-slate-400 tabular-nums shrink-0">${esc(dt)}</span>
+            <div class="bg-slate-50 dark:bg-white/[0.04] rounded-2xl p-3 border border-slate-200/60 dark:border-white/10 flex items-start gap-2.5">
+              <div class="w-8 h-8 rounded-xl ${tone.iconBg} flex items-center justify-center shrink-0 mt-0.5">
+                <i data-lucide="${meta.icon}" class="w-3.5 h-3.5"></i>
               </div>
-              <p class="text-xs font-bold text-slate-900 dark:text-white leading-snug">${esc(a.detail || 'Acción registrada')}</p>
-              <p class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
-                ${a.full_name ? esc(a.full_name) : a.username ? `@${esc(a.username)}` : 'Sistema'}${a.company_name ? ` · ${esc(a.company_name)}` : ' · Global SaaS'}
-              </p>
+              <div class="min-w-0 flex-1 space-y-0.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${esc(meta.label)}</span>
+                  <span class="text-[10px] font-semibold text-slate-400 tabular-nums shrink-0">${esc(dt)}</span>
+                </div>
+                <p class="text-[11.5px] font-medium text-slate-600 dark:text-slate-300 leading-snug">${esc(detailClean)}</p>
+                <p class="text-[10px] text-slate-400 truncate">
+                  ${a.full_name ? esc(a.full_name) : a.username ? esc(cleanAtUsername(a.username)) : 'Sistema'}${a.company_name ? ` · ${esc(a.company_name)}` : ' · Global SaaS'}
+                </p>
+              </div>
             </div>`;
         })
         .join('')
@@ -5705,7 +6057,7 @@ function renderSuperAdminsList() {
               ${pinBadgeHtml(a.pin_status)}
               ${a.status !== 'active' ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600">Desactivado</span>' : ''}
             </div>
-            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">@${esc(a.username)} · <b>${esc(a.company_name || 'Sin empresa')}</b></p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">${esc(cleanAtUsername(a.username))} · <b>${esc(a.company_name || 'Sin empresa')}</b></p>
           </div>
           <button type="button" onclick="window.openEditAdminSheet('${esc(a.id)}')"
             class="px-3.5 py-2 rounded-full bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100 font-bold text-xs shrink-0 flex items-center gap-1">
@@ -5733,7 +6085,7 @@ function renderSuperSuperadminsList() {
               ${pinBadgeHtml(s.pin_status)}
               ${s.status !== 'active' ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600">Desactivado</span>' : ''}
             </div>
-            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">@${esc(s.username)} · Superadmin Global</p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">${esc(cleanAtUsername(s.username))} · Superadmin Global</p>
           </div>
           <button type="button" onclick="window.openEditSuperadminSheet('${esc(s.id)}')"
             class="px-3.5 py-2 rounded-full bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-100 font-bold text-xs shrink-0 flex items-center gap-1">
@@ -5798,7 +6150,7 @@ window.openEditCompanySheet = function (companyId) {
               ${pinBadgeHtml(primaryAdm.pin_status)}
             </div>
             <p class="text-[10.5px] text-slate-500">
-              @${esc(primaryAdm.username)} · Clave cifrada PBKDF2-100k (rotación: <b>${esc(formatRotationDate(primaryAdm.password_updated_at || primaryAdm.created_at))}</b>)
+              ${esc(cleanAtUsername(primaryAdm.username))} · Clave cifrada PBKDF2-100k (rotación: <b>${esc(formatRotationDate(primaryAdm.password_updated_at || primaryAdm.created_at))}</b>)
             </p>
             <button type="button" id="btnJumpEditPrimaryAdmin" class="w-full py-2 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 font-bold text-[11px]">
               Gestionar contraseña, PIN (4–6) y WhatsApp del Admin
@@ -5851,92 +6203,96 @@ window.openEditAdminSheet = function (adminId) {
   openCfEditSheet(
     'Gestor de Credenciales · Admin Empresa',
     `
-      <form id="editAdminForm" class="space-y-3">
-        <div class="rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 p-3 space-y-1">
+      <form id="editAdminForm" class="space-y-2.5">
+        <div class="rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 px-3 py-2.5 space-y-1">
           <div class="flex items-center justify-between gap-2">
             <span class="text-[11px] font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-              <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-500"></i> Clave cifrada (PBKDF2-100k)
+              <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-500 shrink-0"></i> Clave cifrada (PBKDF2)
             </span>
             ${pinBadgeHtml(adm.pin_status)}
           </div>
-          <p class="text-[10.5px] text-slate-500 dark:text-slate-400">
+          <p class="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
             Última rotación: <b>${esc(formatRotationDate(adm.password_updated_at || adm.created_at))}</b> · Regenera y comparte por WhatsApp si olvidó su acceso.
           </p>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div class="space-y-1">
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nombre completo</label>
+        <div class="grid grid-cols-2 gap-2">
+          <div class="space-y-0.5">
+            <label class="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Nombre completo</label>
             <input id="edAdmFullName" type="text" required value="${esc(adm.full_name)}"
-              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
+              class="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white outline-none focus:border-emerald-500" />
           </div>
-          <div class="space-y-1">
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">WhatsApp (envío acceso)</label>
-            <input id="edAdmPhone" type="tel" value="${esc(adm.phone || '')}" placeholder="Ej: 987654321"
-              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
+          <div class="space-y-0.5">
+            <label class="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">WhatsApp</label>
+            <input id="edAdmPhone" type="tel" value="${esc(adm.phone || '')}" placeholder="987654321"
+              class="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white outline-none focus:border-emerald-500" />
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div class="space-y-1">
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Usuario (@username)</label>
-            <input id="edAdmUsername" type="text" required value="${esc(adm.username)}"
-              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
+        <div class="grid grid-cols-2 gap-2">
+          <div class="space-y-0.5">
+            <label class="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Usuario de acceso</label>
+            <input id="edAdmUsername" type="text" autocapitalize="none" spellcheck="false" required value="${esc(cleanAtUsername(adm.username))}"
+              class="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white outline-none focus:border-emerald-500" />
           </div>
-          <div class="space-y-1">
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Empresa asignada</label>
-            <select id="edAdmCompany" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white">
+          <div class="space-y-0.5">
+            <label class="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Empresa asignada</label>
+            <select id="edAdmCompany" class="w-full h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white outline-none">
               ${supCompaniesCache.map((c) => `<option value="${esc(c.id)}" ${c.id === adm.company_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
             </select>
           </div>
         </div>
 
-        <div class="space-y-1">
+        <div class="space-y-0.5">
           <div class="flex items-center justify-between">
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nueva contraseña (opcional)</label>
+            <label class="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Nueva contraseña (opcional)</label>
             <button type="button" id="btnGenAdmPass" class="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">Regenerar segura</button>
           </div>
           <div class="relative">
             <input id="edAdmPassword" type="password" minlength="6" placeholder="Dejar vacío para conservar actual"
-              class="w-full pl-3 pr-10 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
-            <button type="button" id="btnToggleAdmPassEye" class="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-500">
-              <i data-lucide="eye" class="w-4 h-4"></i>
+              class="w-full h-9 pl-3 pr-9 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white outline-none focus:border-emerald-500" />
+            <button type="button" id="btnToggleAdmPassEye" class="absolute right-1 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg flex items-center justify-center text-slate-500">
+              <i data-lucide="eye" class="w-3.5 h-3.5"></i>
             </button>
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-2.5">
-          <div class="space-y-1">
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nuevo PIN (4–6 dígitos)</label>
-            <input id="edAdmNewPin" type="text" inputmode="numeric" pattern="\\d{4,6}" maxlength="6" placeholder="Opcional"
-              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold tracking-widest dark:text-white" />
+        <div class="grid grid-cols-2 gap-2">
+          <div class="space-y-0.5">
+            <label class="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">PIN (4–6 dígitos)</label>
+            <input id="edAdmNewPin" type="text" inputmode="numeric" pattern="\\d{4,6}" maxlength="6" placeholder="Ej. 2468"
+              class="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold tracking-wider dark:text-white outline-none focus:border-emerald-500" />
           </div>
-          <div class="space-y-1">
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Estado</label>
-            <select id="edAdmStatus" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white">
+          <div class="space-y-0.5">
+            <label class="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Estado</label>
+            <select id="edAdmStatus" class="w-full h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white outline-none">
               <option value="active" ${adm.status === 'active' ? 'selected' : ''}>Activo</option>
               <option value="disabled" ${adm.status !== 'active' ? 'selected' : ''}>Desactivado</option>
             </select>
           </div>
         </div>
 
-        <label class="flex items-center gap-2 text-[11px] font-semibold text-amber-700 dark:text-amber-300 cursor-pointer">
-          <input id="edAdmResetPin" type="checkbox" class="w-4 h-4 accent-amber-500 rounded" />
+        <label class="flex items-center gap-2 pt-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300 cursor-pointer">
+          <input id="edAdmResetPin" type="checkbox" class="w-4 h-4 accent-amber-500 rounded shrink-0" />
           <span>Borrar PIN actual</span>
         </label>
 
-        <label class="flex items-start gap-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 p-2.5 text-[11px] font-bold text-emerald-800 dark:text-emerald-200 cursor-pointer">
-          <input id="edAdmConfirmSave" type="checkbox" required class="w-4 h-4 mt-0.5 accent-emerald-600 rounded shrink-0" />
-          <span>Confirmo guardar los cambios de perfil y credenciales de este administrador.</span>
+        <label class="flex items-center gap-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 px-3 py-2 text-[11px] font-bold text-emerald-800 dark:text-emerald-200 cursor-pointer">
+          <input id="edAdmConfirmSave" type="checkbox" required class="w-4 h-4 accent-emerald-600 rounded shrink-0" />
+          <span>Confirmo guardar los cambios de perfil y credenciales.</span>
         </label>
 
-        <button type="submit" class="w-full py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs">
+        <button type="submit" class="w-full py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs active:scale-[0.98] transition">
           Guardar y Confirmar
         </button>
       </form>
     `,
     (body, close) => {
       const pwInput = body.querySelector('#edAdmPassword');
+      const userInp = body.querySelector('#edAdmUsername');
+      userInp?.addEventListener('input', () => {
+        if (userInp.value.startsWith('@')) userInp.value = cleanAtUsername(userInp.value);
+      });
       body.querySelector('#btnToggleAdmPassEye')?.addEventListener('click', () => {
         pwInput.type = pwInput.type === 'password' ? 'text' : 'password';
       });
@@ -5948,7 +6304,7 @@ window.openEditAdminSheet = function (adminId) {
         e.preventDefault();
         const fullName = body.querySelector('#edAdmFullName').value.trim();
         const phone = body.querySelector('#edAdmPhone').value.trim();
-        const username = body.querySelector('#edAdmUsername').value.trim();
+        const username = cleanAtUsername(body.querySelector('#edAdmUsername').value);
         const newPin = body.querySelector('#edAdmNewPin').value.trim();
         const pw = pwInput.value;
 
@@ -5977,56 +6333,62 @@ window.openEditSuperadminSheet = function (supId) {
   openCfEditSheet(
     'Editar Superadmin',
     `
-      <form id="editSuperadminForm" class="space-y-3">
-        <div class="space-y-1">
-          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nombre completo</label>
-          <input id="edSupFullName" type="text" required value="${esc(sup.full_name)}"
-            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
+      <form id="editSuperadminForm" class="space-y-2.5">
+        <div class="grid grid-cols-2 gap-2">
+          <div class="space-y-0.5">
+            <label class="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Nombre completo</label>
+            <input id="edSupFullName" type="text" required value="${esc(sup.full_name)}"
+              class="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white outline-none focus:border-indigo-500" />
+          </div>
+          <div class="space-y-0.5">
+            <label class="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Usuario de acceso</label>
+            <input id="edSupUsername" type="text" autocapitalize="none" spellcheck="false" required value="${esc(cleanAtUsername(sup.username))}"
+              class="w-full h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white outline-none focus:border-indigo-500" />
+          </div>
         </div>
-        <div class="space-y-1">
-          <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Usuario (@username)</label>
-          <input id="edSupUsername" type="text" required value="${esc(sup.username)}"
-            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
-        </div>
-        <div class="space-y-1">
+        <div class="space-y-0.5">
           <div class="flex items-center justify-between">
-            <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Nueva contraseña (mín. 8, opcional)</label>
+            <label class="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Nueva contraseña (mín. 8, opcional)</label>
             <button type="button" id="btnGenSupPass" class="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">Generar clave</button>
           </div>
           <div class="relative">
             <input id="edSupPassword" type="password" minlength="8" placeholder="Dejar vacío para conservar actual"
-              class="w-full pl-3.5 pr-11 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white" />
-            <button type="button" id="btnToggleSupPassEye" class="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-500">
-              <i data-lucide="eye" class="w-4 h-4"></i>
+              class="w-full h-9 pl-3 pr-9 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs dark:text-white outline-none focus:border-indigo-500" />
+            <button type="button" id="btnToggleSupPassEye" class="absolute right-1 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg flex items-center justify-center text-slate-500">
+              <i data-lucide="eye" class="w-3.5 h-3.5"></i>
             </button>
           </div>
         </div>
         ${
           sup.is_self
             ? ''
-            : `<div class="space-y-1">
-                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Estado</label>
-                <select id="edSupStatus" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white">
+            : `<div class="space-y-0.5">
+                <label class="text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Estado</label>
+                <select id="edSupStatus" class="w-full h-9 px-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold dark:text-white outline-none">
                   <option value="active" ${sup.status === 'active' ? 'selected' : ''}>Activo</option>
                   <option value="disabled" ${sup.status !== 'active' ? 'selected' : ''}>Desactivado</option>
                 </select>
               </div>`
         }
-        <label class="flex items-center gap-2 pt-1 text-xs font-semibold text-amber-700 dark:text-amber-300 cursor-pointer">
-          <input id="edSupResetPin" type="checkbox" class="w-4 h-4 accent-amber-500 rounded" />
+        <label class="flex items-center gap-2 pt-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300 cursor-pointer">
+          <input id="edSupResetPin" type="checkbox" class="w-4 h-4 accent-amber-500 rounded shrink-0" />
           <span>Resetear PIN al guardar</span>
         </label>
-        <label class="flex items-start gap-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 p-2.5 text-[11px] font-bold text-indigo-800 dark:text-indigo-200 cursor-pointer">
-          <input id="edSupConfirmSave" type="checkbox" required class="w-4 h-4 mt-0.5 accent-indigo-600 rounded shrink-0" />
+        <label class="flex items-center gap-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 px-3 py-2 text-[11px] font-bold text-indigo-800 dark:text-indigo-200 cursor-pointer">
+          <input id="edSupConfirmSave" type="checkbox" required class="w-4 h-4 accent-indigo-600 rounded shrink-0" />
           <span>Confirmo guardar los cambios de Superadmin.</span>
         </label>
-        <button type="submit" class="w-full py-3 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs">
+        <button type="submit" class="w-full py-2.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs active:scale-[0.98] transition">
           Guardar cambios de Superadmin
         </button>
       </form>
     `,
     (body, close) => {
       const pwInput = body.querySelector('#edSupPassword');
+      const userInp = body.querySelector('#edSupUsername');
+      userInp?.addEventListener('input', () => {
+        if (userInp.value.startsWith('@')) userInp.value = cleanAtUsername(userInp.value);
+      });
       body.querySelector('#btnToggleSupPassEye')?.addEventListener('click', () => {
         pwInput.type = pwInput.type === 'password' ? 'text' : 'password';
       });
@@ -6037,7 +6399,7 @@ window.openEditSuperadminSheet = function (supId) {
       body.querySelector('#editSuperadminForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         const fullName = body.querySelector('#edSupFullName').value.trim();
-        const username = body.querySelector('#edSupUsername').value.trim();
+        const username = cleanAtUsername(body.querySelector('#edSupUsername').value);
         const payload = { fullName, username };
         const stEl = body.querySelector('#edSupStatus');
         if (stEl) payload.status = stEl.value;
@@ -6062,6 +6424,29 @@ window.openEditSuperadminSheet = function (supId) {
 /* ==================== BIND ALL OVERLAY EVENTS ==================== */
 
 function bindOverlayEvents() {
+  // Interactive Dark/Light mode toggle on Login screen
+  document.getElementById('btnLoginToggleTheme')?.addEventListener('click', () => {
+    if (typeof window.toggleDarkMode === 'function') {
+      window.toggleDarkMode();
+    } else {
+      const nextDark = !document.documentElement.classList.contains('dark');
+      document.documentElement.classList.toggle('dark', nextDark);
+      try {
+        localStorage.setItem('prestafacil_theme', nextDark ? 'dark' : 'light');
+      } catch {}
+    }
+    syncLoginThemeToggleUI();
+  });
+
+  // Auto-strip leading @ on login username input & paste (and all user creation username inputs)
+  ['cfLoginUser', 'newColUsername', 'supAdmUser', 'supNewAdmUsername', 'supNewSupUsername'].forEach((id) => {
+    const inp = document.getElementById(id);
+    if (!inp) return;
+    inp.addEventListener('input', () => {
+      if (inp.value.startsWith('@')) inp.value = cleanAtUsername(inp.value);
+    });
+  });
+
   // Login form + progressive backoff
   document.getElementById('btnToggleLoginPassEye')?.addEventListener('click', () => {
     const inp = document.getElementById('cfLoginPass');
@@ -6082,7 +6467,7 @@ function bindOverlayEvents() {
     btn.disabled = true;
     btn.textContent = 'Ingresando...';
     try {
-      const username = document.getElementById('cfLoginUser').value.trim();
+      const username = cleanAtUsername(document.getElementById('cfLoginUser').value);
       const password = document.getElementById('cfLoginPass').value;
       const res = await cfRequest('/api/auth/login', { method: 'POST', body: { username, password }, timeoutMs: 12000 });
       clearLoginLockout();
@@ -6325,10 +6710,19 @@ function bindOverlayEvents() {
 
   // Dedicated Admin Empresa Navigation & Controls
   document.querySelectorAll('.adm-nav-btn').forEach((btn) => {
-    btn.addEventListener('click', () => switchAdminEmpresaTab(btn.dataset.admTab, true));
+    btn.addEventListener('click', () => switchAdminEmpresaTab(btn.dataset.admTab, true, btn));
   });
   document.querySelectorAll('[data-adm-goto]').forEach((btn) => {
-    btn.addEventListener('click', () => switchAdminEmpresaTab(btn.dataset.admGoto, true));
+    btn.addEventListener('click', () => switchAdminEmpresaTab(btn.dataset.admGoto, true, btn));
+  });
+  // Collector Detail Modal fixed sliding-lens segmented bar
+  document.querySelectorAll('#colSegWrap [data-coldet-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.coldetTab;
+      if (!next || next === activeAdminDetailTab) return;
+      activeAdminDetailTab = next;
+      renderCollectorDetailBody(true);
+    });
   });
   document.querySelectorAll('.adm-csub-btn').forEach((btn) => {
     btn.addEventListener('click', () => setAdminCarteraSubtab(btn.dataset.admCsub));
@@ -6461,7 +6855,7 @@ function bindOverlayEvents() {
     try {
       const fullName = document.getElementById('newColFullName').value.trim();
       const phone = document.getElementById('newColPhone').value.trim();
-      const username = document.getElementById('newColUsername').value.trim();
+      const username = cleanAtUsername(document.getElementById('newColUsername').value);
       const password = document.getElementById('newColPassword').value;
       await cfRequest('/api/admin/collectors', { method: 'POST', body: { fullName, phone, username, password } });
       e.target.reset();
@@ -6516,7 +6910,7 @@ function bindOverlayEvents() {
     try {
       const adminFullName = document.getElementById('supAdmName').value.trim();
       const adminPhone = document.getElementById('supAdmPhone').value.trim();
-      const adminUsername = document.getElementById('supAdmUser').value.trim();
+      const adminUsername = cleanAtUsername(document.getElementById('supAdmUser').value);
       const adminPassword = document.getElementById('supAdmPass').value;
 
       await cfRequest('/api/super/companies', {
@@ -6551,7 +6945,7 @@ function bindOverlayEvents() {
     try {
       const fullName = document.getElementById('supNewAdmFullName').value.trim();
       const phone = document.getElementById('supNewAdmPhone').value.trim();
-      const username = document.getElementById('supNewAdmUsername').value.trim();
+      const username = cleanAtUsername(document.getElementById('supNewAdmUsername').value);
       const password = document.getElementById('supNewAdmPassword').value;
       await cfRequest('/api/super/admins', {
         method: 'POST',
@@ -6574,7 +6968,7 @@ function bindOverlayEvents() {
     btn.disabled = true;
     try {
       const fullName = document.getElementById('supNewSupFullName').value.trim();
-      const username = document.getElementById('supNewSupUsername').value.trim();
+      const username = cleanAtUsername(document.getElementById('supNewSupUsername').value);
       const password = document.getElementById('supNewSupPassword').value;
       await cfRequest('/api/super/superadmins', { method: 'POST', body: { fullName, username, password } });
       e.target.reset();
