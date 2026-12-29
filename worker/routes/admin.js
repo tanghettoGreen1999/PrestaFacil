@@ -499,6 +499,115 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     });
   }
 
+  // GET /api/admin/gps-settings — Company GPS trail tracking configuration
+  if (path === '/api/admin/gps-settings' && method === 'GET') {
+    const defaults = {
+      enabled: true,
+      mode: 'workhours',
+      workStart: '07:00',
+      workEnd: '20:00',
+      retentionDays: 2,
+      updatedAt: 0,
+    };
+    try {
+      await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS company_gps_settings (
+           company_id TEXT PRIMARY KEY,
+           enabled INTEGER NOT NULL DEFAULT 1,
+           mode TEXT NOT NULL DEFAULT 'workhours',
+           work_start TEXT NOT NULL DEFAULT '07:00',
+           work_end TEXT NOT NULL DEFAULT '20:00',
+           retention_days INTEGER NOT NULL DEFAULT 2,
+           updated_at INTEGER NOT NULL,
+           updated_by TEXT
+         )`
+      ).run();
+      const row = await env.DB.prepare(
+        `SELECT enabled, mode, work_start, work_end, retention_days, updated_at
+         FROM company_gps_settings WHERE company_id = ?`
+      )
+        .bind(companyId)
+        .first();
+      if (!row) return json({ ok: true, settings: defaults });
+      return json({
+        ok: true,
+        settings: {
+          enabled: Number(row.enabled) !== 0,
+          mode: row.mode === 'allday' ? 'allday' : 'workhours',
+          workStart: /^\d{2}:\d{2}$/.test(String(row.work_start || '')) ? row.work_start : '07:00',
+          workEnd: /^\d{2}:\d{2}$/.test(String(row.work_end || '')) ? row.work_end : '20:00',
+          retentionDays: Math.min(15, Math.max(1, Number(row.retention_days || 2))),
+          updatedAt: Number(row.updated_at || 0),
+        },
+      });
+    } catch {
+      return json({ ok: true, settings: defaults });
+    }
+  }
+
+  // PUT /api/admin/gps-settings — Save company GPS trail tracking schedule & retention
+  if (path === '/api/admin/gps-settings' && method === 'PUT') {
+    const body = await readJson(request);
+    const enabled = body.enabled !== false && body.enabled !== 0;
+    const mode = body.mode === 'allday' ? 'allday' : 'workhours';
+    const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
+    const workStart = timeRe.test(String(body.workStart || '')) ? String(body.workStart) : '07:00';
+    const workEnd = timeRe.test(String(body.workEnd || '')) ? String(body.workEnd) : '20:00';
+    const allowedDays = new Set([1, 2, 3, 7, 15]);
+    const reqDays = Number(body.retentionDays || 2);
+    const retentionDays = allowedDays.has(reqDays) ? reqDays : Math.min(15, Math.max(1, Math.round(reqDays) || 2));
+
+    try {
+      await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS company_gps_settings (
+           company_id TEXT PRIMARY KEY,
+           enabled INTEGER NOT NULL DEFAULT 1,
+           mode TEXT NOT NULL DEFAULT 'workhours',
+           work_start TEXT NOT NULL DEFAULT '07:00',
+           work_end TEXT NOT NULL DEFAULT '20:00',
+           retention_days INTEGER NOT NULL DEFAULT 2,
+           updated_at INTEGER NOT NULL,
+           updated_by TEXT
+         )`
+      ).run();
+      await env.DB.prepare(
+        `INSERT INTO company_gps_settings (company_id, enabled, mode, work_start, work_end, retention_days, updated_at, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(company_id) DO UPDATE SET
+           enabled = excluded.enabled,
+           mode = excluded.mode,
+           work_start = excluded.work_start,
+           work_end = excluded.work_end,
+           retention_days = excluded.retention_days,
+           updated_at = excluded.updated_at,
+           updated_by = excluded.updated_by`
+      )
+        .bind(companyId, enabled ? 1 : 0, mode, workStart, workEnd, retentionDays, now, session.user_id)
+        .run();
+
+      // Immediately enforce new retention cutoff on existing trail history
+      const cutoff = now - retentionDays * 24 * 60 * 60 * 1000;
+      await env.DB.prepare(`DELETE FROM collector_location_history WHERE company_id = ? AND recorded_at < ?`)
+        .bind(companyId, cutoff)
+        .run();
+
+      await logAudit(env, session, companyId, 'gps_settings_updated', 'gps_settings', companyId, {
+        enabled,
+        mode,
+        workStart,
+        workEnd,
+        retentionDays,
+      });
+
+      return json({
+        ok: true,
+        settings: { enabled, mode, workStart, workEnd, retentionDays, updatedAt: now },
+      });
+    } catch {
+      return badRequest('No se pudo guardar la configuración de rastreo GPS.');
+    }
+  }
+
   // POST /api/admin/locations/live-request — Silent on-demand live GPS boost (30s, 60s, 300s, 600s; default 30s)
   if (path === '/api/admin/locations/live-request' && method === 'POST') {
     const body = await readJson(request);

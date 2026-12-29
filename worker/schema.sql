@@ -214,6 +214,18 @@ CREATE TABLE IF NOT EXISTS live_tracking_requests (
   FOREIGN KEY (company_id) REFERENCES companies(id)
 );
 
+CREATE TABLE IF NOT EXISTS company_gps_settings (
+  company_id TEXT PRIMARY KEY,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  mode TEXT NOT NULL DEFAULT 'workhours',
+  work_start TEXT NOT NULL DEFAULT '07:00',
+  work_end TEXT NOT NULL DEFAULT '20:00',
+  retention_days INTEGER NOT NULL DEFAULT 2,
+  updated_at INTEGER NOT NULL,
+  updated_by TEXT,
+  FOREIGN KEY (company_id) REFERENCES companies(id)
+);
+
 -- Índices de aislamiento multi-tenant, anti-duplicado, papelera, rendimiento e idempotencia
 CREATE INDEX IF NOT EXISTS idx_users_company ON users(company_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);

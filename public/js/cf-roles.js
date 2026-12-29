@@ -344,6 +344,7 @@ export function initRolesUI(hooks) {
   injectRoleStyles();
   injectSecuritySettingsCard();
   injectOfflineMapsSettingsCard();
+  injectGpsTrackingSettingsCard();
   injectOverlaysHtml();
   bindOverlayEvents();
   setupInactivityTracking();
@@ -840,6 +841,81 @@ function injectOfflineMapsSettingsCard() {
   }
 }
 
+function injectGpsTrackingSettingsCard() {
+  const settingsBody = document.querySelector('#activitySettingsView > div.flex-1');
+  const mapsCard = document.getElementById('settingsOfflineMapsCard');
+  if (!settingsBody || document.getElementById('settingsGpsTrackingCard')) return;
+
+  const wrapper = document.createElement('div');
+  wrapper.id = 'settingsGpsTrackingCard';
+  wrapper.className = 'hidden space-y-1.5';
+  wrapper.innerHTML = `
+    <p class="settings-group-title">Rastreo GPS de cobradores</p>
+    <div class="settings-ios-group">
+      <div class="settings-ios-row flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <p class="text-[12.5px] font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <i data-lucide="route" class="w-3.5 h-3.5 text-emerald-500 shrink-0"></i> Guardar rastreo GPS
+          </p>
+          <p class="text-[10.5px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
+            Registra el recorrido en historial. El mapa en vivo siempre muestra la última posición.
+          </p>
+        </div>
+        <label class="relative inline-flex items-center cursor-pointer shrink-0">
+          <input type="checkbox" id="toggleGpsHistoryEnabled" class="sr-only peer" checked />
+          <div class="w-11 h-6 bg-slate-200 dark:bg-slate-700 peer-checked:bg-emerald-600 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-5 after:h-5 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-5"></div>
+        </label>
+      </div>
+
+      <div id="gpsTrackingOptionsBody" class="settings-ios-row space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <label for="gpsTrackingModeSelect" class="text-[12px] font-bold text-slate-800 dark:text-slate-100">Horario de guardado</label>
+          <select id="gpsTrackingModeSelect"
+            class="px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-white/10 border border-slate-200 dark:border-white/10 text-[11.5px] font-bold text-slate-800 dark:text-white outline-none">
+            <option value="workhours">Horario laboral</option>
+            <option value="allday">Todo el día</option>
+          </select>
+        </div>
+
+        <div id="gpsWorkHoursRow" class="grid grid-cols-2 gap-2">
+          <div class="space-y-1">
+            <label for="gpsWorkStartInput" class="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">Desde (Perú)</label>
+            <input id="gpsWorkStartInput" type="time" value="07:00"
+              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/10 border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-800 dark:text-white outline-none" />
+          </div>
+          <div class="space-y-1">
+            <label for="gpsWorkEndInput" class="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">Hasta (Perú)</label>
+            <input id="gpsWorkEndInput" type="time" value="20:00"
+              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/10 border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-800 dark:text-white outline-none" />
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-2">
+          <label for="gpsRetentionDaysSelect" class="text-[12px] font-bold text-slate-800 dark:text-slate-100">Conservar historial</label>
+          <select id="gpsRetentionDaysSelect"
+            class="px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-white/10 border border-slate-200 dark:border-white/10 text-[11.5px] font-bold text-slate-800 dark:text-white outline-none">
+            <option value="1">Máx. 1 día</option>
+            <option value="2" selected>Máx. 2 días</option>
+            <option value="3">Máx. 3 días</option>
+            <option value="7">Máx. 7 días</option>
+            <option value="15">Máx. 15 días</option>
+          </select>
+        </div>
+
+        <button type="button" id="btnSaveGpsTrackingSettings"
+          class="settings-action-block w-full bg-emerald-600 hover:bg-emerald-700 text-white">
+          <i data-lucide="save" class="w-3.5 h-3.5"></i> Guardar rastreo GPS
+        </button>
+      </div>
+    </div>
+  `;
+  if (mapsCard && mapsCard.nextSibling) {
+    settingsBody.insertBefore(wrapper, mapsCard.nextSibling);
+  } else {
+    settingsBody.appendChild(wrapper);
+  }
+}
+
 function injectOverlaysHtml() {
   if (document.getElementById('authOverlay')) return;
   const wrap = document.createElement('div');
@@ -1035,7 +1111,7 @@ function injectOverlaysHtml() {
       <div id="admBottomEdgeBlur" class="pf-bottom-edge-blur" aria-hidden="true"></div>
 
       <!-- Fixed 3-Capsule Floating Liquid Glass Header (always visible, identical to Cobrador) -->
-      <header id="admGlassHeader" class="fixed top-0 left-0 right-0 z-[42] px-3 pt-[calc(env(safe-area-inset-top)+8px)] pb-1.5 pointer-events-none">
+      <header id="admGlassHeader" class="fixed top-0 left-0 right-0 z-[42] px-3 pt-[calc(env(safe-area-inset-top)+6px)] pb-1 pointer-events-none">
         <div class="max-w-4xl mx-auto flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
             <button type="button" id="btnAdmOpenSettings" aria-label="Actividad y Configuración"
@@ -1066,7 +1142,7 @@ function injectOverlaysHtml() {
 
       <!-- Main Viewport for Admin Tabs (scrolls smoothly under top & bottom blur scrims) -->
       <div id="admViewport" class="flex-1 overflow-y-auto overscroll-contain">
-        <div class="max-w-4xl mx-auto px-3.5 pt-[calc(66px+env(safe-area-inset-top))] pb-28">
+        <div class="max-w-4xl mx-auto px-3.5 pt-[calc(env(safe-area-inset-top)+54px)] pb-28">
           <!-- TAB 1: RESUMEN EJECUTIVO (LIMPIO Y UNIFICADO) -->
           <section id="admPanel-resumen" class="space-y-3.5">
             <!-- 4 KPI Cards Interactivos (abren ventana flotante con animación spring estilo Cobrador) -->
@@ -1080,9 +1156,6 @@ function injectOverlaysHtml() {
 
             <!-- Préstamos Pendientes de Aprobación (tope autónomo de cobrador) -->
             <div id="admPendingLoansBox" class="hidden space-y-2"></div>
-
-            <!-- Alertas interactivas -->
-            <div id="admAlertsBox" class="hidden space-y-2"></div>
 
             <!-- Panel de Gestión Prioritaria: GPS activos + Mora crítica -->
             <div id="admManagementFocusBox" class="space-y-3"></div>
@@ -1427,7 +1500,7 @@ function injectOverlaysHtml() {
       <div id="supTopEdgeBlur" class="pf-top-edge-blur" style="z-index:82" aria-hidden="true"></div>
       <div id="supBottomEdgeBlur" class="pf-bottom-edge-blur" style="z-index:82" aria-hidden="true"></div>
 
-      <header id="supGlassHeader" class="fixed top-0 left-0 right-0 z-[84] px-3 pt-[calc(env(safe-area-inset-top)+8px)] pb-1.5 pointer-events-none">
+      <header id="supGlassHeader" class="fixed top-0 left-0 right-0 z-[84] px-3 pt-[calc(env(safe-area-inset-top)+6px)] pb-1 pointer-events-none">
         <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
             <button type="button" id="btnSupOpenActivity" aria-label="Actividad y Configuración"
@@ -1455,7 +1528,7 @@ function injectOverlaysHtml() {
       </header>
 
       <div id="supViewport" class="flex-1 overflow-y-auto overscroll-contain">
-      <div class="max-w-3xl mx-auto px-4 pt-[calc(68px+env(safe-area-inset-top))] pb-16 space-y-4">
+      <div class="max-w-3xl mx-auto px-4 pt-[calc(env(safe-area-inset-top)+54px)] pb-16 space-y-4">
         <div id="supHealthGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
 
         <div class="wa-chip-row no-scrollbar">
@@ -1758,6 +1831,31 @@ export async function refreshSecuritySettingsUI() {
   const statsEl = document.getElementById('settingsOfflineMapStats');
   if (statsEl) {
     statsEl.textContent = stats.tiles > 0 ? `${stats.tiles} cuadrantes guardados (~${stats.approxMb} MB)` : 'Sin mapas descargados aún';
+  }
+
+  // GPS tracking retention & schedule (Admin Empresa only)
+  const gpsCard = document.getElementById('settingsGpsTrackingCard');
+  if (gpsCard) {
+    gpsCard.classList.toggle('hidden', !isAdmin);
+    if (isAdmin && navigator.onLine) {
+      cfRequest('/api/admin/gps-settings', { timeoutMs: 8000 })
+        .then((res) => {
+          const st = res?.settings || {};
+          const enEl = document.getElementById('toggleGpsHistoryEnabled');
+          const mdEl = document.getElementById('gpsTrackingModeSelect');
+          const wsEl = document.getElementById('gpsWorkStartInput');
+          const weEl = document.getElementById('gpsWorkEndInput');
+          const rtEl = document.getElementById('gpsRetentionDaysSelect');
+          if (enEl) enEl.checked = st.enabled !== false;
+          if (mdEl) mdEl.value = st.mode === 'allday' ? 'allday' : 'workhours';
+          if (wsEl && st.workStart) wsEl.value = st.workStart;
+          if (weEl && st.workEnd) weEl.value = st.workEnd;
+          if (rtEl) rtEl.value = String(st.retentionDays || 2);
+          document.getElementById('gpsWorkHoursRow')?.classList.toggle('hidden', mdEl?.value === 'allday');
+          document.getElementById('gpsTrackingOptionsBody')?.classList.toggle('opacity-50', enEl && !enEl.checked);
+        })
+        .catch(() => {});
+    }
   }
 
   const bioSupported = await isBiometrySupported();
@@ -2299,8 +2397,10 @@ function switchAdminEmpresaTab(tabName, animate = true, originBtnEl = null) {
       if (!sec) return;
       if (t === tabName) {
         sec.classList.remove('hidden', 'lg-tab-enter', 'lg-tab-exit');
-        void sec.offsetWidth;
-        sec.classList.add('lg-tab-enter');
+        if (animate) {
+          void sec.offsetWidth;
+          sec.classList.add('lg-tab-enter');
+        }
       } else {
         sec.classList.add('hidden');
         sec.classList.remove('lg-tab-enter', 'lg-tab-exit');
@@ -2355,21 +2455,41 @@ export async function openAdminHub(initialTab = 'resumen') {
 
 /* ==================== TAB 1: INTERACTIVE RESUMEN & MANAGEMENT FOCUS ==================== */
 
+let adminOverviewInFlight = null;
+
 async function loadAdminOverviewData() {
-  try {
-    const ov = await cfRequest('/api/admin/overview', { timeoutMs: 10000 });
-    adminOverviewCache = ov;
-    if (Array.isArray(ov.locations) && !adminLocationsCache.length) {
-      adminLocationsCache = ov.locations;
+  if (adminOverviewInFlight) return adminOverviewInFlight;
+  adminOverviewInFlight = (async () => {
+    try {
+      const ov = await cfRequest('/api/admin/overview', { timeoutMs: 12000 });
+      adminOverviewCache = ov;
+      if (Array.isArray(ov.locations) && !adminLocationsCache.length) {
+        adminLocationsCache = ov.locations;
+      }
+      saveAdminLocalCache();
+      syncAdminSyncBadge(false);
+      renderAdminOverviewFromCache();
+    } catch (err) {
+      syncAdminSyncBadge(false);
+      if (adminOverviewCache) {
+        renderAdminOverviewFromCache();
+      } else {
+        // Retry once quickly on transient cold-start timeout
+        try {
+          const ov2 = await cfRequest('/api/admin/overview', { timeoutMs: 15000 });
+          adminOverviewCache = ov2;
+          saveAdminLocalCache();
+          renderAdminOverviewFromCache();
+          return;
+        } catch {}
+        renderAdminOverviewFromCache();
+        if (navigator.onLine) toast(err.message || 'Error cargando resumen de empresa', 'error');
+      }
+    } finally {
+      adminOverviewInFlight = null;
     }
-    saveAdminLocalCache();
-    syncAdminSyncBadge(false);
-    renderAdminOverviewFromCache();
-  } catch (err) {
-    syncAdminSyncBadge(false);
-    if (adminOverviewCache) renderAdminOverviewFromCache();
-    else if (navigator.onLine) toast(err.message || 'Error cargando resumen de empresa', 'error');
-  }
+  })();
+  return adminOverviewInFlight;
 }
 
 let adminProfitPeriod = 'today'; // 'today' | 'week' | 'month'
@@ -2539,6 +2659,18 @@ function renderAdminOverviewFromCache() {
 function renderAdminOverviewFromCacheUnsafe() {
   const ov = adminOverviewCache;
   if (!ov) {
+    const kGrid = document.getElementById('admKpisGrid');
+    if (kGrid && !kGrid.innerHTML.trim()) {
+      kGrid.innerHTML = Array.from({ length: 4 })
+        .map(
+          () => `<div class="animate-pulse bg-white dark:bg-[#121214] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/10 space-y-2">
+            <div class="h-2.5 w-2/3 rounded-full bg-slate-200 dark:bg-white/10"></div>
+            <div class="h-5 w-1/2 rounded-full bg-slate-200 dark:bg-white/10"></div>
+            <div class="h-2 w-3/4 rounded-full bg-slate-200 dark:bg-white/10"></div>
+          </div>`
+        )
+        .join('');
+    }
     ['admCierreCajaCard', 'admProfitabilityCard'].forEach((id) => {
       const el = document.getElementById(id);
       if (el && !el.innerHTML.trim()) {
@@ -2743,69 +2875,6 @@ function renderAdminOverviewFromCacheUnsafe() {
     } else {
       pendingBox.classList.add('hidden');
       pendingBox.innerHTML = '';
-    }
-  }
-
-  // 5. Dynamic interactive Alerts
-  const alertsBox = document.getElementById('admAlertsBox');
-  const alerts = ov.alerts || [];
-  if (alertsBox) {
-    if (alerts.length > 0) {
-      alertsBox.classList.remove('hidden');
-      alertsBox.innerHTML = alerts
-        .slice(0, 4)
-        .map((a, idx) => {
-          const isDanger = a?.level === 'danger';
-          const isInfo = a?.level === 'info';
-          const tone = isDanger
-            ? 'bg-rose-500/10 hover:bg-rose-500/15 border-rose-500/25 text-rose-800 dark:text-rose-200'
-            : isInfo
-              ? 'bg-sky-500/10 hover:bg-sky-500/15 border-sky-500/25 text-sky-800 dark:text-sky-200'
-              : 'bg-amber-500/10 hover:bg-amber-500/15 border-amber-500/25 text-amber-800 dark:text-amber-200';
-          const icoColor = isDanger ? 'text-rose-500' : isInfo ? 'text-sky-500' : 'text-amber-500';
-          const titleTxt = typeof a === 'string' ? a : a.title || a.message || 'Alerta de gestión';
-          const detailTxt = typeof a === 'object' && a?.detail ? a.detail : '';
-          const actType = /mora/i.test(titleTxt)
-            ? 'mora_critica'
-            : /cuadre|faltante|caja/i.test(titleTxt)
-              ? 'cash'
-              : /gps|señal/i.test(titleTxt)
-                ? 'gps'
-                : /aprobac|pendiente/i.test(titleTxt)
-                  ? 'pending'
-                  : 'mora';
-          return `
-            <button type="button" data-adm-alert-action="${actType}" data-adm-alert-idx="${idx}"
-              class="w-full text-left ${tone} border rounded-2xl px-3.5 py-2.5 text-xs flex items-center justify-between gap-2.5 transition active:scale-[0.98] cursor-pointer">
-              <div class="flex items-start gap-2.5 min-w-0 flex-1">
-                <i data-lucide="alert-triangle" class="w-4 h-4 ${icoColor} shrink-0 mt-0.5"></i>
-                <div class="min-w-0">
-                  <p class="font-extrabold leading-snug">${esc(titleTxt)}</p>
-                  ${detailTxt ? `<p class="text-[10.5px] opacity-85 mt-0.5">${esc(detailTxt)}</p>` : ''}
-                </div>
-              </div>
-              <i data-lucide="chevron-right" class="w-4 h-4 ${icoColor} opacity-80 shrink-0"></i>
-            </button>`;
-        })
-        .join('');
-
-      alertsBox.querySelectorAll('[data-adm-alert-action]').forEach((btn) => {
-        btn.addEventListener('click', (ev) => {
-          const act = btn.dataset.admAlertAction;
-          if (act === 'mora_critica' || act === 'mora') {
-            openAdminKpiFloatingModal(act, ev);
-          } else if (act === 'cash') {
-            openAdminKpiFloatingModal('cash', ev);
-          } else if (act === 'gps') {
-            switchAdminEmpresaTab('mapa', true);
-          } else if (act === 'pending') {
-            document.getElementById('admPendingLoansBox')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }
-        });
-      });
-    } else {
-      alertsBox.classList.add('hidden');
-      alertsBox.innerHTML = '';
     }
   }
 
@@ -6757,6 +6826,34 @@ function bindOverlayEvents() {
       toast('Caché de mapas limpiado.');
       refreshSecuritySettingsUI();
     });
+  });
+
+  // GPS tracking retention & schedule events (Admin Empresa)
+  document.getElementById('toggleGpsHistoryEnabled')?.addEventListener('change', (e) => {
+    document.getElementById('gpsTrackingOptionsBody')?.classList.toggle('opacity-50', !e.target.checked);
+  });
+  document.getElementById('gpsTrackingModeSelect')?.addEventListener('change', (e) => {
+    document.getElementById('gpsWorkHoursRow')?.classList.toggle('hidden', e.target.value === 'allday');
+  });
+  document.getElementById('btnSaveGpsTrackingSettings')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btnSaveGpsTrackingSettings');
+    if (btn) btn.disabled = true;
+    try {
+      const enabled = Boolean(document.getElementById('toggleGpsHistoryEnabled')?.checked);
+      const mode = document.getElementById('gpsTrackingModeSelect')?.value === 'allday' ? 'allday' : 'workhours';
+      const workStart = document.getElementById('gpsWorkStartInput')?.value || '07:00';
+      const workEnd = document.getElementById('gpsWorkEndInput')?.value || '20:00';
+      const retentionDays = Number(document.getElementById('gpsRetentionDaysSelect')?.value || 2);
+      await cfRequest('/api/admin/gps-settings', {
+        method: 'PUT',
+        body: { enabled, mode, workStart, workEnd, retentionDays },
+      });
+      toast('Configuración de rastreo GPS guardada.');
+    } catch (err) {
+      toast(err.message || 'No se pudo guardar la configuración GPS.', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   });
 
   document.getElementById('secLockTimeoutSelect')?.addEventListener('change', (e) => {

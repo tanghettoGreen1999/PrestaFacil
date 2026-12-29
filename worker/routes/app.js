@@ -435,9 +435,42 @@ export async function handleAppRoutes(path, method, request, env, session) {
 
     let recordedHistory = false;
     let deduplicated = false;
-    if (!prevLoc || movedMeters >= 12 || elapsedMs >= 60000 || body.forceHistory === true || boost.liveBoostActive) {
+
+    // Load company GPS trail policy (auto-defaults to enabled, 07:00-20:00 Peru time, 2 days retention)
+    let gpsPolicy = { enabled: true, mode: 'workhours', workStart: '07:00', workEnd: '20:00', retentionDays: 2 };
+    try {
+      const pRow = await env.DB.prepare(
+        `SELECT enabled, mode, work_start, work_end, retention_days
+         FROM company_gps_settings WHERE company_id = ?`
+      )
+        .bind(companyId)
+        .first();
+      if (pRow) {
+        gpsPolicy = {
+          enabled: Number(pRow.enabled) !== 0,
+          mode: pRow.mode === 'allday' ? 'allday' : 'workhours',
+          workStart: /^\d{2}:\d{2}$/.test(String(pRow.work_start || '')) ? pRow.work_start : '07:00',
+          workEnd: /^\d{2}:\d{2}$/.test(String(pRow.work_end || '')) ? pRow.work_end : '20:00',
+          retentionDays: Math.min(15, Math.max(1, Number(pRow.retention_days || 2))),
+        };
+      }
+    } catch {
+      // Table not created yet; keep defaults
+    }
+
+    const curHm = getPeruTimeStr(recordedAt);
+    const inWorkWindow = (() => {
+      if (gpsPolicy.mode === 'allday') return true;
+      const start = gpsPolicy.workStart;
+      const end = gpsPolicy.workEnd;
+      if (start <= end) return curHm >= start && curHm <= end;
+      return curHm >= start || curHm <= end;
+    })();
+    const shouldSaveByPolicy = boost.liveBoostActive || (gpsPolicy.enabled && inWorkWindow);
+
+    if (shouldSaveByPolicy && (!prevLoc || movedMeters >= 12 || elapsedMs >= 60000 || body.forceHistory === true || boost.liveBoostActive)) {
       const recordedDate = isValidDateStr(body.localDate) ? body.localDate : today;
-      const retentionCutoff = now - 15 * 24 * 60 * 60 * 1000;
+      const retentionCutoff = now - gpsPolicy.retentionDays * 24 * 60 * 60 * 1000;
       try {
         if (idempotencyKey) {
           const dup = await env.DB.prepare(
@@ -488,7 +521,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
       }
     }
 
-    return json({ ok: true, recordedHistory, deduplicated, ...boost });
+    return json({ ok: true, recordedHistory, deduplicated, gpsPolicy, ...boost });
   }
 
   // GET /api/app/clients/:id/history — Paginated payment history

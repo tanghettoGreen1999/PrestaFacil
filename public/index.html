@@ -2111,37 +2111,38 @@
       top: 0;
       left: 0;
       right: 0;
-      height: calc(env(safe-area-inset-top) + 74px);
+      /* v1.0.0.11: altura -40% (74→44px), difuminado fuerte y translúcido menos intrusivo */
+      height: calc(env(safe-area-inset-top) + 44px);
       pointer-events: none;
       z-index: 34;
-      /* v1.0.0.10: difuminado reducido 40% (blur 14→8.4px, opacidad ×0.6) */
-      background: linear-gradient(to bottom, rgba(244, 246, 249, 0.53) 0%, rgba(244, 246, 249, 0.27) 62%, rgba(244, 246, 249, 0) 100%);
-      backdrop-filter: blur(8.4px) saturate(140%);
-      -webkit-backdrop-filter: blur(8.4px) saturate(140%);
-      mask-image: linear-gradient(to bottom, black 54%, transparent 100%);
-      -webkit-mask-image: linear-gradient(to bottom, black 54%, transparent 100%);
+      background: linear-gradient(to bottom, rgba(244, 246, 249, 0.36) 0%, rgba(244, 246, 249, 0.14) 55%, rgba(244, 246, 249, 0) 100%);
+      backdrop-filter: blur(18px) saturate(180%);
+      -webkit-backdrop-filter: blur(18px) saturate(180%);
+      mask-image: linear-gradient(to bottom, black 34%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to bottom, black 34%, transparent 100%);
       transition: opacity 0.25s ease;
     }
     html.dark .pf-top-edge-blur {
-      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.54) 0%, rgba(0, 0, 0, 0.29) 62%, rgba(0, 0, 0, 0) 100%);
+      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.40) 0%, rgba(0, 0, 0, 0.14) 55%, rgba(0, 0, 0, 0) 100%);
     }
     .pf-bottom-edge-blur {
       position: fixed;
       bottom: 0;
       left: 0;
       right: 0;
-      height: calc(env(safe-area-inset-bottom) + 84px);
+      /* v1.0.0.11: altura -40% (84→50px), difuminado fuerte y translúcido menos intrusivo */
+      height: calc(env(safe-area-inset-bottom) + 50px);
       pointer-events: none;
       z-index: 25;
-      background: linear-gradient(to top, rgba(244, 246, 249, 0.54) 0%, rgba(244, 246, 249, 0.27) 58%, rgba(244, 246, 249, 0) 100%);
-      backdrop-filter: blur(8.4px) saturate(140%);
-      -webkit-backdrop-filter: blur(8.4px) saturate(140%);
-      mask-image: linear-gradient(to top, black 50%, transparent 100%);
-      -webkit-mask-image: linear-gradient(to top, black 50%, transparent 100%);
+      background: linear-gradient(to top, rgba(244, 246, 249, 0.38) 0%, rgba(244, 246, 249, 0.14) 55%, rgba(244, 246, 249, 0) 100%);
+      backdrop-filter: blur(18px) saturate(180%);
+      -webkit-backdrop-filter: blur(18px) saturate(180%);
+      mask-image: linear-gradient(to top, black 34%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to top, black 34%, transparent 100%);
       transition: opacity 0.25s ease;
     }
     html.dark .pf-bottom-edge-blur {
-      background: linear-gradient(to top, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.30) 58%, rgba(0, 0, 0, 0) 100%);
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.42) 0%, rgba(0, 0, 0, 0.16) 55%, rgba(0, 0, 0, 0) 100%);
     }
     body.tab-mapa-active .pf-top-edge-blur,
     body.tab-mapa-active .pf-bottom-edge-blur {
@@ -2215,8 +2216,8 @@
       right: 0 !important;
       z-index: 42 !important;
       pointer-events: none !important;
-      padding-top: calc(12px + env(safe-area-inset-top)) !important;
-      padding-bottom: 4px !important;
+      padding-top: calc(6px + env(safe-area-inset-top)) !important;
+      padding-bottom: 2px !important;
     }
     #mainAppHeader .pf-glass-brand-capsule,
     #mainAppHeader #offlineBanner,
@@ -2228,7 +2229,7 @@
       pointer-events: none !important;
     }
     #mainAppMain {
-      padding-top: calc(64px + env(safe-area-inset-top)) !important;
+      padding-top: calc(54px + env(safe-area-inset-top)) !important;
     }
 
     /* Smooth sliding lens for Ficha de Cobrador subtabs (matching Client Detail det-seg-wrap!) */
@@ -3087,7 +3088,7 @@
                     <i data-lucide="download-cloud" class="w-4 h-4 text-sky-500 shrink-0"></i> Versión y Actualizaciones
                   </p>
                   <div class="flex items-center gap-2 shrink-0">
-                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.10</span>
+                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.11</span>
                     <i id="actChev-appUpdate" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
                   </div>
                 </button>
@@ -12078,7 +12079,7 @@
     };
 
     /* ==================== ACTUALIZAR APLICACIÓN (VERIFICACIÓN REAL POR SEMVER + AUTO-ACTUALIZACIÓN) ==================== */
-    const APP_VERSION = 'v1.0.0.10';
+    const APP_VERSION = 'v1.0.0.11';
     const AUTO_UPDATE_PREF_KEY = 'pf_auto_update_enabled';
     let pendingRemoteVersion = null;
     let lastAutoUpdateCheckTs = 0;

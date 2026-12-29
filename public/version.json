@@ -1,5 +1,5 @@
 {
-  "version": "v1.0.0.10",
+  "version": "v1.0.0.11",
   "releasedAt": "2026-12-29",
-  "notes": "Corrige cabecera Empresa tapada por el difuminado, botones Actividad/Sinc. que no respondían en Empresa y Superadmin, cabecera Superadmin fija al hacer scroll, Resumen vacío, clientes/cobradores/recorrido invisibles en el mapa (error cleanPhoneWa) y difuminado superior/inferior reducido 40%."
+  "notes": "Carga inmediata en Resumen Empresa (sin pantalla vacía), cabecera más pegada a las tarjetas, difuminado superior/inferior 40% menos alto pero suave y translúcido, eliminación de las 2 tarjetas de alerta y nueva configuración de rastreo GPS de cobradores (horario laboral, todo el día, retención máx. 1–15 días)."
 }
