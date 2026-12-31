@@ -389,6 +389,14 @@
       });
     };
 
+    window.togglePastLoansGroup = function(groupId) {
+      const box = document.getElementById(groupId);
+      const chev = document.getElementById('chev-' + groupId);
+      if (!box) return;
+      const isHidden = box.classList.toggle('hidden');
+      if (chev) chev.style.transform = isHidden ? '' : 'rotate(180deg)';
+    };
+
     window.deleteClientVideoLocal = async function(clientId) {
       askConfirmAction('¿Limpiar la copia en caché de este video en tu celular? El video original seguirá guardado en la nube (R2) si fue subido.', async () => {
          const idb = await openMainIDB();
@@ -554,28 +562,101 @@
           (appData.visits || []).length +
           (appData.trash || []).length;
 
+        const curUser = getStoredUser();
+        const isAdminRole = curUser?.role === 'admin';
+        const storageRowTitle = document.getElementById('storageRowTitle');
+        const serverStorageBlock = document.getElementById('serverStorageBlock');
+        const serverRecordsGrid = document.getElementById('serverRecordsGrid');
+        const serverCollectorsEl = document.getElementById('serverCollectorsBreakdown');
         const fbUsageText = document.getElementById('fbUsageText');
         const fbUsageBar = document.getElementById('fbUsageBar');
         const fbBreakdownText = document.getElementById('fbBreakdownText');
         const fbDocsCountText = document.getElementById('fbDocsCountText');
         const headerBadge = document.getElementById('storageHeaderBadge');
 
-        if (fbUsageText) {
-          fbUsageText.textContent = `${formatBytesHuman(cloudR2Bytes)} / ${limitMb} MB (${r2Pct < 0.1 && cloudR2Bytes > 0 ? '<0.1' : r2Pct.toFixed(1)}%)`;
+        if (storageRowTitle) {
+          storageRowTitle.textContent = isAdminRole ? 'Almacenamiento (Local / Servidor)' : 'Almacenamiento local';
         }
-        if (fbUsageBar) {
-          fbUsageBar.style.width = `${Math.max(cloudR2Bytes > 0 ? 2 : 0, Math.min(100, r2Pct))}%`;
-          fbUsageBar.className = r2Pct > 80
-            ? 'h-full rounded-full bg-rose-500 transition-all duration-500'
-            : r2Pct > 55
-              ? 'h-full rounded-full bg-amber-500 transition-all duration-500'
-              : 'h-full rounded-full bg-emerald-500 transition-all duration-500';
+        if (serverStorageBlock) {
+          serverStorageBlock.classList.toggle('hidden', !isAdminRole);
         }
-        if (fbBreakdownText) {
-          fbBreakdownText.textContent = `Expedientes R2: ${formatBytesHuman(cloudR2Bytes)} • Datos D1: ${formatBytesHuman(docsBytes)}`;
+
+        let serverSummary = null;
+        if (isAdminRole && navigator.onLine && typeof cfRequest === 'function') {
+          try {
+            serverSummary = await cfRequest('/api/admin/storage-summary', { timeoutMs: 8000 });
+          } catch {}
         }
-        if (fbDocsCountText) {
-          fbDocsCountText.textContent = `${totalDocsCount} registros`;
+
+        const srvMediaBytes = serverSummary ? Number(serverSummary.mediaBytes || 0) : cloudR2Bytes;
+        const srvLimitMb = serverSummary ? Number(serverSummary.limitMb || limitMb) : limitMb;
+        const srvLimitBytes = Math.max(1, srvLimitMb * 1024 * 1024);
+        const srvPct = Math.min(100, (srvMediaBytes / srvLimitBytes) * 100);
+        const srvMediaCount = serverSummary ? Number(serverSummary.mediaCount || 0) : 0;
+        const srvRecords = serverSummary?.records || null;
+        const srvTotalRecords = srvRecords
+          ? (srvRecords.clients + srvRecords.loans + srvRecords.payments + srvRecords.visits + srvRecords.trash + srvRecords.gpsPoints + srvRecords.audits)
+          : totalDocsCount;
+
+        if (isAdminRole) {
+          if (fbUsageText) {
+            fbUsageText.textContent = `${formatBytesHuman(srvMediaBytes)} / ${srvLimitMb} MB (${srvPct < 0.1 && srvMediaBytes > 0 ? '<0.1' : srvPct.toFixed(1)}%)`;
+          }
+          if (fbUsageBar) {
+            fbUsageBar.style.width = `${Math.max(srvMediaBytes > 0 ? 2 : 0, Math.min(100, srvPct))}%`;
+            fbUsageBar.className = srvPct > 80
+              ? 'h-full rounded-full bg-rose-500 transition-all duration-500'
+              : srvPct > 55
+                ? 'h-full rounded-full bg-amber-500 transition-all duration-500'
+                : 'h-full rounded-full bg-emerald-500 transition-all duration-500';
+          }
+          if (fbBreakdownText) {
+            fbBreakdownText.textContent = `Archivos: ${formatBytesHuman(srvMediaBytes)} (${srvMediaCount}) • Datos: ${formatBytesHuman(docsBytes)}`;
+          }
+          if (fbDocsCountText) {
+            fbDocsCountText.textContent = `${srvTotalRecords} registros`;
+          }
+          if (serverRecordsGrid && srvRecords) {
+            const pills = [
+              ['Clientes', srvRecords.clients],
+              ['Préstamos', srvRecords.loans],
+              ['Pagos', srvRecords.payments],
+              ['Visitas', srvRecords.visits],
+              ['GPS', srvRecords.gpsPoints],
+              ['Auditoría', srvRecords.audits],
+            ];
+            serverRecordsGrid.innerHTML = pills
+              .map(([lbl, val]) => `<div class="rounded-xl bg-slate-100/80 dark:bg-white/[0.05] px-1.5 py-1.5"><p class="text-[9px] font-semibold text-slate-500 dark:text-slate-400">${lbl}</p><p class="text-[11px] font-black text-slate-900 dark:text-white tabular-nums">${val}</p></div>`)
+              .join('');
+          }
+          if (serverCollectorsEl) {
+            const cols = serverSummary?.collectors || [];
+            if (cols.length) {
+              serverCollectorsEl.innerHTML = `
+                <p class="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide pt-1">Por cobrador</p>
+                <div class="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
+                  ${cols.map((col) => {
+                    const colPct = Math.min(100, (Number(col.mediaBytes || 0) / srvLimitBytes) * 100);
+                    return `
+                      <div class="rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 px-2.5 py-2 space-y-1">
+                        <div class="flex items-center justify-between gap-2 text-[11px]">
+                          <span class="font-bold text-slate-800 dark:text-slate-100 truncate">${escapeHTML(col.fullName)}</span>
+                          <span class="font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">${formatBytesHuman(col.mediaBytes || 0)}</span>
+                        </div>
+                        <div class="flex items-center justify-between text-[9.5px] text-slate-500 dark:text-slate-400">
+                          <span>${col.clientsCount} cliente${col.clientsCount === 1 ? '' : 's'} • ${col.activeLoansCount} créd. activos</span>
+                          <span>${col.mediaCount} arch.</span>
+                        </div>
+                        <div class="w-full h-1 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
+                          <div class="h-full rounded-full bg-emerald-500" style="width:${Math.max(col.mediaBytes > 0 ? 3 : 0, colPct)}%"></div>
+                        </div>
+                      </div>`;
+                  }).join('')}
+                </div>`;
+            } else {
+              serverCollectorsEl.innerHTML = '';
+            }
+          }
         }
 
         const totalFbBytes = photosBytes + docsBytes;
@@ -3845,7 +3926,7 @@
             : 'bg-amber-500';
         const barColor = maxOverdue > 0 ? 'bg-rose-500' : (allPaid ? 'bg-sky-500' : 'bg-emerald-500');
 
-        const subLoansHtml = metrics.map(({ loan: l, m }, idx) => `
+        const renderSubLoanCard = ({ loan: l, m }, idx) => `
           <div class="bg-white/75 dark:bg-slate-900/80 border border-slate-200/70 dark:border-white/10 rounded-xl p-2.5 space-y-2">
             <div class="flex items-center justify-between gap-2 text-[11px]">
               <div class="min-w-0">
@@ -3872,7 +3953,27 @@
               </div>
             </div>
           </div>
-        `).join('');
+        `;
+        const activeSubMetrics = metrics.filter(x => x.loan.status === 'activo');
+        const pastSubMetrics = metrics.filter(x => x.loan.status !== 'activo');
+        const pastSubGroupId = `tabPastLoans-${c.id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+        const subLoansHtml = activeSubMetrics.map((x, idx) => renderSubLoanCard(x, idx)).join('') + (
+          pastSubMetrics.length > 0 ? `
+            <div class="rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/50 dark:bg-white/[0.03] overflow-hidden">
+              <button type="button" onclick="event.stopPropagation(); togglePastLoansGroup('${pastSubGroupId}')"
+                class="w-full px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-white/[0.06] transition">
+                <span class="flex items-center gap-1.5">
+                  <i data-lucide="archive" class="w-3.5 h-3.5 text-sky-500"></i>
+                  Créditos anteriores (${pastSubMetrics.length})
+                </span>
+                <i id="chev-${pastSubGroupId}" data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 transition-transform duration-200"></i>
+              </button>
+              <div id="${pastSubGroupId}" class="hidden p-2 pt-0 space-y-2 max-h-56 overflow-y-auto overscroll-contain">
+                ${pastSubMetrics.map((x, idx) => renderSubLoanCard(x, idx)).join('')}
+              </div>
+            </div>
+          ` : ''
+        );
 
         return `
           <div class="bg-slate-50/80 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 rounded-2xl p-3 transition" data-loan-tab-card="${escapeHTML(c.id)}">
@@ -5083,7 +5184,7 @@
       if (!clientLoans.length) {
         loansDiv.innerHTML = `<div class="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-4 text-xs text-slate-500 text-center">Este cliente aún no tiene préstamos registrados.</div>`;
       } else {
-        loansDiv.innerHTML = clientLoans.map((l, index) => {
+        const renderDetLoanCard = (l, labelNum) => {
           const m = getLoanMetrics(l);
           const isExpanded = expandedLoanIdInClientModal === l.id;
           const progressPct = Math.min(100, Math.round((m.paidQuotasFull / 24) * 100));
@@ -5105,7 +5206,7 @@
               <div onclick="toggleLoanExpandInClient('${escapeHTML(l.id)}')" class="cursor-pointer space-y-2">
                 <div class="flex items-center justify-between gap-2">
                   <div class="flex items-center gap-1.5 flex-wrap min-w-0">
-                    <span class="text-xs font-extrabold text-slate-800 dark:text-slate-100">Préstamo #${clientLoans.length - index}</span>
+                    <span class="text-xs font-extrabold text-slate-800 dark:text-slate-100">Préstamo #${labelNum}</span>
                     <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${l.status === 'activo' ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400' : l.status === 'pagado' ? 'bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-400' : 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-400'}">${escapeHTML(l.status)}</span>
                     ${m.overdueQuotas > 0 ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-400">Mora ${m.overdueQuotas}d</span>` : ''}
                   </div>
@@ -5209,7 +5310,32 @@
               </div>
             </div>
           `;
-        }).join('');
+        };
+        const activeClientLoans = clientLoans.filter(l => l.status === 'activo');
+        const pastClientLoans = clientLoans.filter(l => l.status !== 'activo');
+        const pastDetGroupId = `detPastLoans-${c.id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+        const activeHtml = activeClientLoans
+          .map((l, i) => renderDetLoanCard(l, clientLoans.indexOf(l) >= 0 ? clientLoans.length - clientLoans.indexOf(l) : activeClientLoans.length - i))
+          .join('');
+        const pastHtml = pastClientLoans.length > 0 ? `
+          <div class="rounded-2xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] overflow-hidden">
+            <button type="button" onclick="togglePastLoansGroup('${pastDetGroupId}')"
+              class="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] transition">
+              <span class="flex items-center gap-2">
+                <i data-lucide="archive" class="w-4 h-4 text-sky-500"></i>
+                Créditos anteriores (${pastClientLoans.length})
+              </span>
+              <span class="flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-400">
+                <span>Pagados</span>
+                <i id="chev-${pastDetGroupId}" data-lucide="chevron-down" class="w-4 h-4 transition-transform duration-200"></i>
+              </span>
+            </button>
+            <div id="${pastDetGroupId}" class="hidden p-2.5 pt-0 space-y-2.5 max-h-72 overflow-y-auto overscroll-contain">
+              ${pastClientLoans.map((l) => renderDetLoanCard(l, clientLoans.length - clientLoans.indexOf(l))).join('')}
+            </div>
+          </div>
+        ` : '';
+        loansDiv.innerHTML = activeHtml + pastHtml;
       }
 
       const videoBoxEl = document.getElementById('detVideoBox');
@@ -7706,7 +7832,7 @@
     };
 
     /* ==================== ACTUALIZAR APLICACIÓN (VERIFICACIÓN REAL POR SEMVER + AUTO-ACTUALIZACIÓN) ==================== */
-    const APP_VERSION = 'v1.1.0';
+    const APP_VERSION = 'v1.1.1';
     const AUTO_UPDATE_PREF_KEY = 'pf_auto_update_enabled';
     let pendingRemoteVersion = null;
     let lastAutoUpdateCheckTs = 0;

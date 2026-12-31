@@ -1312,7 +1312,7 @@ function injectOverlaysHtml() {
               <div class="space-y-1">
                 <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center justify-between">
                   <span>Almacenamiento en nube (MB)</span>
-                  <span class="text-[10px] font-normal text-slate-400">Fotos y videos R2</span>
+                  <span class="text-[10px] font-normal text-slate-400">Archivos en servidor</span>
                 </label>
                 <input id="supMaxMb" type="number" min="50" max="100000" value="500" required
                   class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-bold outline-none dark:text-white" />
@@ -1488,6 +1488,8 @@ export function showAuthOverlay(errorMsg = '') {
   document.getElementById('pinSetupOverlay')?.classList.add('hidden');
   document.getElementById('superadminOverlay')?.classList.add('hidden');
   document.getElementById('tab-nube')?.classList.add('hidden');
+  document.getElementById('activitySettingsView')?.classList.add('hidden');
+  document.getElementById('activityMainView')?.classList.remove('hidden');
   document.getElementById('modalAdminCollectorDetail')?.classList.add('hidden');
   document.getElementById('cfEditSheet')?.classList.add('hidden');
   // v1.0.0.12: cierra de inmediato modalConfirmAction y cualquier modal abierto (nunca encima del login)
@@ -1514,7 +1516,7 @@ function syncLoginThemeToggleUI() {
   const lbl = document.getElementById('loginThemeLabel');
   if (ico) {
     ico.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
-    ico.className = isDark ? 'w-3.5 h-3.5 text-amber-400' : 'w-3.5 h-3.5 text-indigo-500';
+    ico.setAttribute('class', isDark ? 'w-3.5 h-3.5 text-amber-400' : 'w-3.5 h-3.5 text-indigo-500');
   }
   if (lbl) lbl.textContent = isDark ? 'Claro' : 'Oscuro';
   icons();
@@ -1600,6 +1602,15 @@ export async function refreshSecuritySettingsUI() {
   if (bioRow) bioRow.classList.toggle('hidden', !bioSupported);
   if (bioBtn) {
     bioBtn.textContent = hasBiometryEnabledForUser(user.id) ? 'Desactivar' : 'Activar';
+  }
+
+  // Sincronizar etiqueta y alcance de Almacenamiento según rol (Cobrador = local; Empresa = local + servidor)
+  const storageTitle = document.getElementById('storageRowTitle');
+  const serverBlock = document.getElementById('serverStorageBlock');
+  if (storageTitle) storageTitle.textContent = isAdmin ? 'Almacenamiento (Local / Servidor)' : 'Almacenamiento local';
+  if (serverBlock) serverBlock.classList.toggle('hidden', !isAdmin);
+  if (typeof window.refreshStorageMetrics === 'function') {
+    window.refreshStorageMetrics(false);
   }
 }
 
@@ -3803,7 +3814,7 @@ function syncAdminMapLayerBtnUI() {
   if (lbl) lbl.textContent = cfg.label;
   if (ico) {
     ico.setAttribute('data-lucide', cfg.icon);
-    ico.className = `w-3 h-3 ${cfg.color}`;
+    ico.setAttribute('class', `w-3 h-3 ${cfg.color}`);
   }
   if (btn) btn.title = `Mostrando: ${cfg.label} (toca para cambiar)`;
   icons();

@@ -270,7 +270,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     if (storageLimit > 0 && storageMb / storageLimit >= 0.8) {
       alerts.push({
         level: 'warning',
-        title: 'Almacenamiento R2 cerca del límite',
+        title: 'Uso de servidor cerca del límite',
         detail: `${storageMb.toFixed(1)} MB usados de ${storageLimit} MB`,
       });
     }
@@ -638,6 +638,78 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     return json({
       ok: true,
       settings: { enabled, mode, workStart, workEnd, retentionDays, updatedAt: now },
+    });
+  }
+
+  // GET /api/admin/storage-summary — Company server storage + per-collector breakdown (admin only)
+  if (path === '/api/admin/storage-summary' && method === 'GET') {
+    const [companyRow, mediaAgg, recRow, byColRes] = await Promise.all([
+      env.DB.prepare('SELECT id, name, storage_limit_mb FROM companies WHERE id = ?')
+        .bind(companyId)
+        .first(),
+      env.DB.prepare(
+        'SELECT COALESCE(SUM(size_bytes), 0) AS total_bytes, COUNT(*) AS total_files FROM media_files WHERE company_id = ?'
+      )
+        .bind(companyId)
+        .first(),
+      env.DB.prepare(
+        `SELECT
+           (SELECT COUNT(*) FROM clients WHERE company_id = ? AND deleted_at IS NULL) AS clients,
+           (SELECT COUNT(*) FROM loans WHERE company_id = ? AND deleted_at IS NULL) AS loans,
+           (SELECT COUNT(*) FROM payments WHERE company_id = ?) AS payments,
+           (SELECT COUNT(*) FROM visits WHERE company_id = ?) AS visits,
+           (SELECT COUNT(*) FROM clients WHERE company_id = ? AND deleted_at IS NOT NULL) AS trash,
+           (SELECT COUNT(*) FROM collector_location_history WHERE company_id = ?) AS gps_points,
+           (SELECT COUNT(*) FROM audit_logs WHERE company_id = ?) AS audits`
+      )
+        .bind(companyId, companyId, companyId, companyId, companyId, companyId, companyId)
+        .first(),
+      env.DB.prepare(
+        `SELECT
+           u.id,
+           u.full_name,
+           u.username,
+           u.status,
+           (SELECT COUNT(*) FROM clients c WHERE c.company_id = u.company_id AND c.assigned_collector_id = u.id AND c.deleted_at IS NULL) AS clients_count,
+           (SELECT COUNT(*) FROM loans l JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
+            WHERE l.company_id = u.company_id AND c.assigned_collector_id = u.id AND l.status = 'activo' AND l.deleted_at IS NULL AND c.deleted_at IS NULL) AS active_loans_count,
+           (SELECT COUNT(*) FROM media_files m JOIN clients c ON c.id = m.client_id AND c.company_id = m.company_id
+            WHERE m.company_id = u.company_id AND c.assigned_collector_id = u.id) AS media_count,
+           (SELECT COALESCE(SUM(m.size_bytes), 0) FROM media_files m JOIN clients c ON c.id = m.client_id AND c.company_id = m.company_id
+            WHERE m.company_id = u.company_id AND c.assigned_collector_id = u.id) AS media_bytes
+         FROM users u
+         WHERE u.company_id = ? AND u.role = 'collector'
+         ORDER BY media_bytes DESC, u.full_name ASC`
+      )
+        .bind(companyId)
+        .all(),
+    ]);
+
+    return json({
+      ok: true,
+      companyName: companyRow?.name || '',
+      limitMb: Number(companyRow?.storage_limit_mb || 500),
+      mediaBytes: Number(mediaAgg?.total_bytes || 0),
+      mediaCount: Number(mediaAgg?.total_files || 0),
+      records: {
+        clients: Number(recRow?.clients || 0),
+        loans: Number(recRow?.loans || 0),
+        payments: Number(recRow?.payments || 0),
+        visits: Number(recRow?.visits || 0),
+        trash: Number(recRow?.trash || 0),
+        gpsPoints: Number(recRow?.gps_points || 0),
+        audits: Number(recRow?.audits || 0),
+      },
+      collectors: (byColRes.results || []).map((r) => ({
+        id: r.id,
+        fullName: r.full_name || r.username,
+        username: r.username,
+        status: r.status || 'active',
+        clientsCount: Number(r.clients_count || 0),
+        activeLoansCount: Number(r.active_loans_count || 0),
+        mediaCount: Number(r.media_count || 0),
+        mediaBytes: Number(r.media_bytes || 0),
+      })),
     });
   }
 

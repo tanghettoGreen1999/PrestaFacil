@@ -677,7 +677,7 @@
                 <button type="button" onclick="toggleActivitySection('storageUsage')" class="settings-row-btn w-full flex items-center justify-between gap-2 text-left rounded-lg">
                   <p class="font-semibold text-[13px] text-slate-900 dark:text-slate-100 flex items-center gap-2 min-w-0">
                     <i data-lucide="pie-chart" class="w-4 h-4 text-emerald-500 shrink-0"></i>
-                    <span class="truncate">Almacenamiento (R2 / Local)</span>
+                    <span id="storageRowTitle" class="truncate">Almacenamiento local</span>
                   </p>
                   <div class="flex items-center gap-2 shrink-0">
                     <span id="storageHeaderBadge" class="text-xs font-bold text-emerald-600 dark:text-emerald-400">0 MB</span>
@@ -685,22 +685,25 @@
                   </div>
                 </button>
                 <div id="actBody-storageUsage" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-white/10 space-y-3.5 text-xs">
-                  <div class="space-y-1.5">
-                    <div class="flex items-center justify-between">
+                  <!-- Solo visible en perfil Empresa: Uso de servidor total + desglose por cobrador -->
+                  <div id="serverStorageBlock" class="hidden space-y-2 pb-2.5 border-b border-slate-100 dark:border-white/10">
+                    <div class="flex items-center justify-between gap-2">
                       <span class="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                        <span class="w-2 h-2 rounded-full bg-amber-500 inline-block"></span> Nube Cloudflare R2
+                        <span class="w-2 h-2 rounded-full bg-amber-500 inline-block"></span> Uso de servidor
                       </span>
-                      <span class="font-extrabold text-slate-900 dark:text-white" id="fbUsageText">0 KB / 500 MB (0%)</span>
+                      <span class="font-extrabold text-slate-900 dark:text-white tabular-nums" id="fbUsageText">0 KB / 500 MB (0%)</span>
                     </div>
                     <div class="w-full h-2 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
                       <div id="fbUsageBar" class="h-full rounded-full bg-emerald-500 transition-all duration-500" style="width: 1%;"></div>
                     </div>
-                    <div class="flex justify-between text-[10px] text-slate-500 dark:text-slate-400" id="fbBreakdownText">
-                      <span>Expedientes R2: 0 KB • Datos D1: 0 KB</span>
-                      <span id="fbDocsCountText">0 docs</span>
+                    <div class="flex justify-between gap-2 text-[10px] text-slate-500 dark:text-slate-400">
+                      <span id="fbBreakdownText">Archivos: 0 KB • Datos: 0 KB</span>
+                      <span id="fbDocsCountText" class="tabular-nums">0 registros</span>
                     </div>
+                    <div id="serverRecordsGrid" class="grid grid-cols-3 gap-1.5 pt-1 text-center"></div>
+                    <div id="serverCollectorsBreakdown" class="space-y-1.5 pt-1.5"></div>
                   </div>
-                  <div class="space-y-1.5 pt-2 border-t border-slate-100 dark:border-white/10">
+                  <div class="space-y-1.5">
                     <div class="flex items-center justify-between">
                       <span class="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
                         <span class="w-2 h-2 rounded-full bg-sky-500 inline-block"></span> Memoria Local (IndexedDB + Videos)
@@ -735,7 +738,7 @@
                 </button>
                 <div id="actBody-videoManager" class="hidden mt-3 pt-3 border-t border-slate-100 dark:border-white/10 space-y-3">
                   <div class="rounded-xl bg-emerald-500/10 border border-emerald-500/20 px-3 py-2 text-[11px] text-emerald-700 dark:text-emerald-300 leading-relaxed">
-                    <b>Seguro para tu empresa:</b> Limpiar caché solo libera espacio temporal en este celular. Todos tus clientes, fotos y videos permanecen intactos en la nube (Cloudflare R2).
+                    <b>Seguro para tu empresa:</b> Limpiar caché solo libera espacio temporal en este celular. Todos tus clientes, fotos y videos permanecen intactos en el servidor.
                   </div>
 
                   <div class="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/70 px-3 py-2.5 rounded-xl border border-slate-200/70 dark:border-white/10">
@@ -823,7 +826,7 @@
                     <i data-lucide="download-cloud" class="w-4 h-4 text-sky-500 shrink-0"></i> Versión y Actualizaciones
                   </p>
                   <div class="flex items-center gap-2 shrink-0">
-                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.0.0.12</span>
+                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.1.1</span>
                     <i id="actChev-appUpdate" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
                   </div>
                 </button>
