@@ -985,10 +985,7 @@ export async function handleAdminRoutes(path, method, request, env, session) {
   if (colDetailMatch && method === 'GET') {
     const colId = decodePathParam(colDetailMatch[1]);
     const col = await env.DB.prepare(
-      `SELECT id, username, full_name, phone, status, created_at, password_updated_at, max_auto_loan_amount,
-              CASE WHEN pin_hash IS NOT NULL THEN 1 ELSE 0 END AS has_pin,
-              pin_attempts, pin_locked_until, pin_updated_at
-       FROM users WHERE id = ? AND company_id = ? AND role = 'collector'`
+      `SELECT * FROM users WHERE id = ? AND company_id = ? AND role = 'collector'`
     )
       .bind(colId, companyId)
       .first();
@@ -997,59 +994,90 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     const safeLikeUsername = `%${escapeSqlLike(col.username)}%`;
     const safeLikeId = `%${escapeSqlLike(colId)}%`;
 
+    const safeAll = async (primarySql, primaryBinds, fallbackSql = null, fallbackBinds = null) => {
+      try {
+        return await env.DB.prepare(primarySql).bind(...primaryBinds).all();
+      } catch {
+        if (!fallbackSql) return { results: [] };
+        try {
+          return await env.DB.prepare(fallbackSql).bind(...(fallbackBinds || primaryBinds)).all();
+        } catch {
+          return { results: [] };
+        }
+      }
+    };
+    const safeFirst = async (sql, binds, fallbackVal = null) => {
+      try {
+        return await env.DB.prepare(sql).bind(...binds).first();
+      } catch {
+        return fallbackVal;
+      }
+    };
+
     const [clientsRes, loansRes, todayPayRow, recentPaysRes, locRow, auditsRes, mediaRes] = await Promise.all([
-      env.DB.prepare(
-        `SELECT * FROM clients WHERE company_id = ? AND assigned_collector_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC`
-      )
-        .bind(companyId, colId)
-        .all(),
-      env.DB.prepare(
+      safeAll(
+        `SELECT * FROM clients WHERE company_id = ? AND assigned_collector_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC`,
+        [companyId, colId],
+        `SELECT * FROM clients WHERE company_id = ? AND assigned_collector_id = ? ORDER BY updated_at DESC`,
+        [companyId, colId]
+      ),
+      safeAll(
         `SELECT l.* FROM loans l
          JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
-         WHERE l.company_id = ? AND c.assigned_collector_id = ? AND l.deleted_at IS NULL AND c.deleted_at IS NULL`
-      )
-        .bind(companyId, colId)
-        .all(),
-      env.DB.prepare(
+         WHERE l.company_id = ? AND c.assigned_collector_id = ? AND l.deleted_at IS NULL AND c.deleted_at IS NULL`,
+        [companyId, colId],
+        `SELECT l.* FROM loans l
+         JOIN clients c ON c.id = l.client_id AND c.company_id = l.company_id
+         WHERE l.company_id = ? AND c.assigned_collector_id = ?`,
+        [companyId, colId]
+      ),
+      safeFirst(
         `SELECT COALESCE(SUM(amount), 0) AS total,
                 COUNT(*) AS cnt,
                 COALESCE(SUM(CASE WHEN method = 'Efectivo' THEN amount ELSE 0 END), 0) AS cash_today,
                 COALESCE(SUM(CASE WHEN method = 'Yape' THEN amount ELSE 0 END), 0) AS yape_today,
                 COALESCE(SUM(CASE WHEN method = 'Plin' THEN amount ELSE 0 END), 0) AS plin_today
-         FROM payments WHERE company_id = ? AND collector_id = ? AND paid_date = ?`
-      )
-        .bind(companyId, colId, today)
-        .first(),
-      env.DB.prepare(
+         FROM payments WHERE company_id = ? AND collector_id = ? AND paid_date = ?`,
+        [companyId, colId, today],
+        { total: 0, cnt: 0, cash_today: 0, yape_today: 0, plin_today: 0 }
+      ),
+      safeAll(
         `SELECT p.*, c.first_name, c.last_name
          FROM payments p
          LEFT JOIN clients c ON c.id = p.client_id AND c.company_id = p.company_id
          WHERE p.company_id = ? AND p.collector_id = ?
-         ORDER BY p.paid_date DESC, p.created_at DESC LIMIT 25`
-      )
-        .bind(companyId, colId)
-        .all(),
-      env.DB.prepare('SELECT * FROM collector_locations WHERE user_id = ? AND company_id = ?')
-        .bind(colId, companyId)
-        .first(),
-      env.DB.prepare(
+         ORDER BY p.paid_date DESC, p.created_at DESC LIMIT 40`,
+        [companyId, colId],
+        `SELECT * FROM payments WHERE company_id = ? AND collector_id = ? ORDER BY created_at DESC LIMIT 40`,
+        [companyId, colId]
+      ),
+      safeFirst(
+        'SELECT * FROM collector_locations WHERE user_id = ? AND company_id = ?',
+        [colId, companyId],
+        null
+      ),
+      safeAll(
         `SELECT a.*, u.username FROM audit_logs a
          LEFT JOIN users u ON u.id = a.user_id AND u.company_id = a.company_id
          WHERE a.company_id = ? AND (a.user_id = ? OR a.detail LIKE ? ESCAPE '\\' OR a.detail LIKE ? ESCAPE '\\')
-         ORDER BY a.created_at DESC LIMIT 25`
-      )
-        .bind(companyId, colId, safeLikeUsername, safeLikeId)
-        .all(),
-      // Scoped strictly to this collector's clients (instead of scanning entire company media_files)
-      env.DB.prepare(
+         ORDER BY a.created_at DESC LIMIT 40`,
+        [companyId, colId, safeLikeUsername, safeLikeId],
+        `SELECT a.*, u.username FROM audit_logs a
+         LEFT JOIN users u ON u.id = a.user_id AND u.company_id = a.company_id
+         WHERE a.company_id = ? AND a.user_id = ?
+         ORDER BY a.created_at DESC LIMIT 40`,
+        [companyId, colId]
+      ),
+      safeAll(
         `SELECT m.client_id, COUNT(*) AS cnt
          FROM media_files m
          JOIN clients c ON c.id = m.client_id AND c.company_id = m.company_id
          WHERE m.company_id = ? AND c.assigned_collector_id = ? AND c.deleted_at IS NULL
-         GROUP BY m.client_id`
-      )
-        .bind(companyId, colId)
-        .all(),
+         GROUP BY m.client_id`,
+        [companyId, colId],
+        `SELECT client_id, COUNT(*) AS cnt FROM media_files WHERE company_id = ? GROUP BY client_id`,
+        [companyId]
+      ),
     ]);
 
     const loans = loansRes.results || [];

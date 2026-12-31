@@ -601,16 +601,16 @@ function injectGpsTrackingSettingsCard() {
           </select>
         </div>
 
-        <div id="gpsWorkHoursRow" class="grid grid-cols-2 gap-2">
-          <div class="space-y-1">
-            <label for="gpsWorkStartInput" class="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">Desde (Perú)</label>
+        <div id="gpsWorkHoursRow" class="rounded-2xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 divide-y divide-slate-200/60 dark:divide-white/10 overflow-hidden">
+          <div class="flex items-center justify-between gap-3 px-3 py-2.5 min-w-0">
+            <label for="gpsWorkStartInput" class="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200 shrink-0">Desde (hora Perú)</label>
             <input id="gpsWorkStartInput" type="time" value="07:00"
-              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/10 border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-800 dark:text-white outline-none" />
+              class="w-[138px] max-w-[52%] min-w-0 px-2.5 py-1.5 rounded-xl bg-white dark:bg-white/10 border border-slate-200/80 dark:border-white/15 text-xs font-bold text-slate-900 dark:text-white text-center outline-none tabular-nums" />
           </div>
-          <div class="space-y-1">
-            <label for="gpsWorkEndInput" class="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">Hasta (Perú)</label>
+          <div class="flex items-center justify-between gap-3 px-3 py-2.5 min-w-0">
+            <label for="gpsWorkEndInput" class="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200 shrink-0">Hasta (hora Perú)</label>
             <input id="gpsWorkEndInput" type="time" value="20:00"
-              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/10 border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-800 dark:text-white outline-none" />
+              class="w-[138px] max-w-[52%] min-w-0 px-2.5 py-1.5 rounded-xl bg-white dark:bg-white/10 border border-slate-200/80 dark:border-white/15 text-xs font-bold text-slate-900 dark:text-white text-center outline-none tabular-nums" />
           </div>
         </div>
 
@@ -1212,7 +1212,7 @@ function injectOverlaysHtml() {
             <div id="colSegLens" class="col-seg-lens"></div>
             <button type="button" data-coldet-tab="resumen" id="colSegBtn-resumen" class="col-seg-btn active">Resumen</button>
             <button type="button" data-coldet-tab="clientes" id="colSegBtn-clientes" class="col-seg-btn">Clientes</button>
-            <button type="button" data-coldet-tab="auditar" id="colSegBtn-auditar" class="col-seg-btn">Auditar</button>
+            <button type="button" data-coldet-tab="auditar" id="colSegBtn-auditar" class="col-seg-btn">Actividad</button>
           </div>
         </div>
         <div id="colDetBody" class="flex-1 overflow-y-auto p-4 space-y-3 text-xs"></div>
@@ -1266,8 +1266,18 @@ function injectOverlaysHtml() {
         </div>
 
         <!-- SUPERADMIN TAB: EMPRESAS -->
-        <div id="supPanel-empresas" class="space-y-4">
-          <form id="supNewCompanyForm" class="bg-white dark:bg-[#121214] p-4 rounded-3xl border border-slate-200/80 dark:border-white/10 space-y-3">
+        <div id="supPanel-empresas" class="space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-black text-slate-900 dark:text-white">Empresas registradas</h2>
+              <p class="text-[10.5px] text-slate-500 dark:text-slate-400">Administra límites, estado y credenciales</p>
+            </div>
+            <button type="button" onclick="document.getElementById('supNewCompanyForm')?.classList.toggle('hidden')"
+              class="min-h-[36px] px-3.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs shrink-0 active:scale-95 transition">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i> Nueva empresa
+            </button>
+          </div>
+          <form id="supNewCompanyForm" class="hidden bg-white dark:bg-[#121214] p-4 rounded-3xl border border-emerald-500/30 space-y-3">
             <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">Nueva Empresa + Administrador</h3>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div class="space-y-1 sm:col-span-2">
@@ -1327,8 +1337,18 @@ function injectOverlaysHtml() {
         </div>
 
         <!-- SUPERADMIN TAB: ADMINISTRADORES -->
-        <div id="supPanel-admins" class="hidden space-y-4">
-          <form id="supNewAdminForm" class="bg-white dark:bg-[#121214] p-4 rounded-3xl border border-slate-200/80 dark:border-white/10 space-y-3">
+        <div id="supPanel-admins" class="hidden space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-black text-slate-900 dark:text-white">Administradores</h2>
+              <p class="text-[10.5px] text-slate-500 dark:text-slate-400">Accesos de gestión por empresa</p>
+            </div>
+            <button type="button" onclick="document.getElementById('supNewAdminForm')?.classList.toggle('hidden')"
+              class="min-h-[36px] px-3.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs shrink-0 active:scale-95 transition">
+              <i data-lucide="user-plus" class="w-3.5 h-3.5"></i> Nuevo admin
+            </button>
+          </div>
+          <form id="supNewAdminForm" class="hidden bg-white dark:bg-[#121214] p-4 rounded-3xl border border-emerald-500/30 space-y-3">
             <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">Agregar Administrador a Empresa</h3>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div class="space-y-1">
@@ -1373,8 +1393,18 @@ function injectOverlaysHtml() {
         </div>
 
         <!-- SUPERADMIN TAB: SUPERADMINS -->
-        <div id="supPanel-superadmins" class="hidden space-y-4">
-          <form id="supNewSuperadminForm" class="bg-white dark:bg-[#121214] p-4 rounded-3xl border border-slate-200/80 dark:border-white/10 space-y-3">
+        <div id="supPanel-superadmins" class="hidden space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-black text-slate-900 dark:text-white">Cuentas Superadmin</h2>
+              <p class="text-[10.5px] text-slate-500 dark:text-slate-400">Control global de la plataforma</p>
+            </div>
+            <button type="button" onclick="document.getElementById('supNewSuperadminForm')?.classList.toggle('hidden')"
+              class="min-h-[36px] px-3.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs shrink-0 active:scale-95 transition">
+              <i data-lucide="shield-plus" class="w-3.5 h-3.5"></i> Nuevo super
+            </button>
+          </div>
+          <form id="supNewSuperadminForm" class="hidden bg-white dark:bg-[#121214] p-4 rounded-3xl border border-indigo-500/30 space-y-3">
             <div>
               <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">Agregar otro Superadmin</h3>
               <p class="text-[11px] text-slate-500 dark:text-slate-400">Solo un Superadmin conectado puede crear o editar cuentas globales.</p>
@@ -2685,7 +2715,7 @@ function renderAdminOverviewFromCacheUnsafe() {
                         </div>
                         <div class="flex items-center gap-1 shrink-0" onclick="event.stopPropagation()">
                           <button type="button" onclick="window.openAdminCollectorDetail('${esc(r.id)}', 'auditar')"
-                            class="px-2.5 py-1 rounded-full bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold">Auditar</button>
+                            class="px-2.5 py-1 rounded-full bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold">Actividad</button>
                           <button type="button" onclick="window.openCollectorTrailToday('${esc(r.id)}')"
                             class="px-2.5 py-1 rounded-full bg-sky-500/12 text-sky-700 dark:text-sky-300 text-[10px] font-bold">GPS</button>
                         </div>
@@ -4838,7 +4868,7 @@ export async function openAdminCollectorDetail(collectorId, initialTab = 'resume
   const cliBtn = document.getElementById('colSegBtn-clientes');
   const audBtn = document.getElementById('colSegBtn-auditar');
   if (cliBtn) cliBtn.textContent = 'Clientes';
-  if (audBtn) audBtn.textContent = 'Auditar';
+  if (audBtn) audBtn.textContent = 'Actividad';
   syncCollectorDetailLens(false);
   document.getElementById('colDetBody').innerHTML = '<p class="text-center text-slate-400 py-8">Cargando ficha del cobrador...</p>';
 
@@ -4872,7 +4902,7 @@ function renderCollectorDetailBody(animateTab = true) {
   const cliBtn = document.getElementById('colSegBtn-clientes');
   const audBtn = document.getElementById('colSegBtn-auditar');
   if (cliBtn) cliBtn.textContent = `Clientes (${totalClients})`;
-  if (audBtn) audBtn.textContent = `Auditar (${audits.length})`;
+  if (audBtn) audBtn.textContent = `Actividad (${audits.length + (Array.isArray(detail.recentPayments) ? detail.recentPayments.length : 0)})`;
   syncCollectorDetailLens(animateTab);
 
   const locAgo = loc ? formatMinutesAgo(Math.max(0, Math.round((Date.now() - Number(loc.updated_at)) / 60000)), loc.updated_at) : 'Sin señal GPS';
@@ -4979,35 +5009,80 @@ function renderCollectorDetailBody(animateTab = true) {
         }
       </div>
     `
-      : `
-      <div class="space-y-2">
-        <div class="flex items-center justify-between">
-          <p class="font-bold text-slate-800 dark:text-slate-100">Auditoría del Trabajador</p>
-          <span class="text-[10px] text-slate-400">${audits.length} evento(s)</span>
-        </div>
-        <div class="space-y-1.5">
-          ${
-            audits.length
-              ? audits
-                  .map((a) => {
-                    const meta = formatAuditActionMeta(a.action);
-                    const detailClean = cleanLegacyAtMentions(a.detail || '');
-                    return `
-              <div class="bg-slate-50 dark:bg-white/5 p-3 rounded-2xl border border-slate-200/80 dark:border-white/10 space-y-1">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="font-extrabold text-[11px] text-slate-900 dark:text-white">${esc(meta.label)}</span>
-                  <span class="text-[10px] text-slate-400 tabular-nums shrink-0">${esc(formatFriendlyDateTime(a.created_at))}</span>
-                </div>
-                ${detailClean ? `<p class="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">${esc(detailClean)}</p>` : ''}
-                <p class="text-[10px] text-slate-400">Por: ${esc(cleanAtUsername(a.username || 'sistema'))}</p>
-              </div>`;
-                  })
-                  .join('')
-              : '<p class="text-slate-400 text-center py-8">No hay eventos de auditoría registrados para este trabajador.</p>'
-          }
-        </div>
-      </div>
-    `;
+      : (() => {
+        const recentPays = Array.isArray(detail.recentPayments) ? detail.recentPayments : [];
+        const items = [
+          ...recentPays.map((p) => {
+            const cliName = `${p.first_name || ''} ${p.last_name || ''}`.trim() || 'Cliente';
+            const dayKey = p.paid_date || formatFriendlyDate(p.created_at);
+            return {
+              ts: Number(p.created_at || 0),
+              dayKey: /^\d{4}-\d{2}-\d{2}/.test(String(dayKey)) ? String(dayKey).slice(0, 10) : todayPeruYmd(),
+              title: `Cobro · ${cliName}`,
+              detail: `${money(p.amount)} (${p.method || 'Efectivo'})${p.note ? ` — ${p.note}` : ''}`,
+              time: p.paid_time || '',
+              badge: 'Pago',
+              badgeCls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+            };
+          }),
+          ...audits.map((a) => {
+            const meta = formatAuditActionMeta(a.action);
+            const dt = parseDateSafe(a.created_at);
+            const dayKey = dt ? dt.toISOString().slice(0, 10) : todayPeruYmd();
+            return {
+              ts: Number(a.created_at || 0),
+              dayKey,
+              title: meta.label,
+              detail: cleanLegacyAtMentions(a.detail || ''),
+              time: dt ? `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}` : '',
+              badge: 'Evento',
+              badgeCls: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300',
+            };
+          }),
+        ].sort((a, b) => b.ts - a.ts);
+
+        const grouped = new Map();
+        for (const it of items) {
+          if (!grouped.has(it.dayKey)) grouped.set(it.dayKey, []);
+          grouped.get(it.dayKey).push(it);
+        }
+
+        const groupsHtml = Array.from(grouped.entries())
+          .map(
+            ([dayKey, list]) => `
+              <div class="space-y-1.5">
+                <p class="text-[10.5px] font-extrabold uppercase tracking-wide text-slate-500 dark:text-slate-400 px-1 pt-1">
+                  ${esc(formatFriendlyDate(dayKey, { includeMonth: true, longWeekday: true }))}
+                </p>
+                ${list
+                  .map(
+                    (it) => `
+                  <div class="bg-slate-50 dark:bg-white/5 p-3 rounded-2xl border border-slate-200/80 dark:border-white/10 space-y-1">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="font-extrabold text-[11px] text-slate-900 dark:text-white truncate">${esc(it.title)}</span>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold ${it.badgeCls}">${esc(it.badge)}</span>
+                        ${it.time ? `<span class="text-[10px] text-slate-400 tabular-nums">${esc(it.time)}</span>` : ''}
+                      </div>
+                    </div>
+                    ${it.detail ? `<p class="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">${esc(it.detail)}</p>` : ''}
+                  </div>`
+                  )
+                  .join('')}
+              </div>`
+          )
+          .join('');
+
+        return `
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <p class="font-bold text-slate-800 dark:text-slate-100">Actividad del Cobrador</p>
+              <span class="text-[10px] font-bold text-slate-400">${items.length} registro(s)</span>
+            </div>
+            ${groupsHtml || '<p class="text-slate-400 text-center py-8">Sin actividad registrada aún para este cobrador.</p>'}
+          </div>
+        `;
+      })();
 
   body.scrollTop = 0;
   body.innerHTML = `<div class="col-panel-anim space-y-3">${innerHtml}</div>`;

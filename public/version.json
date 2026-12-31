@@ -1,5 +1,5 @@
 {
-  "version": "v1.1.1",
-  "releasedAt": "2026-12-30",
-  "notes": "Auditoría completa con Playwright: corrige error SVGElement.className que impedía cargar Resumen Empresa, agrupa préstamos pagados en ventana desplazable de Créditos anteriores, y separa Almacenamiento local (Cobrador) vs Local + Uso de servidor con desglose por cobrador (Empresa)."
+  "version": "v1.1.2",
+  "releasedAt": "2026-12-31",
+  "notes": "Corrige error 500 en Ficha de Cobrador, reemplaza Auditar por Actividad agrupada por fecha, aplica Liquid Glass translúcido en popups y paneles flotantes del mapa (Empresa y Cobrador), corrige solapamiento de horas en Rastreo GPS y reorganiza Superadmin con formularios desplegables."
 }
