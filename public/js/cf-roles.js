@@ -1784,7 +1784,7 @@ function syncLoginThemeToggleUI() {
   const lbl = document.getElementById('loginThemeLabel');
   if (ico) {
     ico.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
-    ico.className = isDark ? 'w-3.5 h-3.5 text-amber-400' : 'w-3.5 h-3.5 text-indigo-500';
+    ico.setAttribute('class', isDark ? 'w-3.5 h-3.5 text-amber-400' : 'w-3.5 h-3.5 text-indigo-500');
   }
   if (lbl) lbl.textContent = isDark ? 'Claro' : 'Oscuro';
   icons();
@@ -4116,7 +4116,7 @@ function syncAdminMapLayerBtnUI() {
   if (lbl) lbl.textContent = cfg.label;
   if (ico) {
     ico.setAttribute('data-lucide', cfg.icon);
-    ico.className = `w-3 h-3 ${cfg.color}`;
+    ico.setAttribute('class', `w-3 h-3 ${cfg.color}`);
   }
   if (btn) btn.title = `Mostrando: ${cfg.label} (toca para cambiar)`;
   icons();

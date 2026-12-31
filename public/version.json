@@ -1,5 +1,5 @@
 {
-  "version": "v1.0.0.12",
-  "releasedAt": "2026-12-29",
-  "notes": "Corrige duplicación automática de préstamos en mora al pagar la última cuota o liquidar, cierra siempre el modal de confirmación al cerrar sesión, unifica z-index y cierre al tocar fuera/Escape en todas las ventanas flotantes, y garantiza carga inmediata de Resumen Empresa."
+  "version": "v1.0.0.13",
+  "releasedAt": "2026-12-30",
+  "notes": "Corrige el error SVGElement.className detectado por Playwright que detenía enterAdminEmpresaMode() e impedía cargar Resumen Empresa automáticamente al iniciar sesión."
 }

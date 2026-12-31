@@ -1,4 +1,4 @@
-const CACHE_NAME = 'prestafacil-saas-v1.0.0.12';
+const CACHE_NAME = 'prestafacil-saas-v1.0.0.13';
 const CDN_CACHE_NAME = 'prestafacil-cdn-v1';
 const MAP_TILE_CACHE = 'prestafacil-map-tiles-v1';
 
