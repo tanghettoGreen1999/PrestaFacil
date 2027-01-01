@@ -4515,6 +4515,46 @@
       window.open(`https://wa.me/${cleanWaPhone(client?.phone)}?text=${encodeURIComponent(text)}`, '_blank');
     };
 
+    const LOAN_FREQ_META = {
+      daily: { label: 'Diario (Lun–Sáb)', short: 'Diario', cuotas: 24, stepDays: 0 },
+      weekly: { label: 'Semanal', short: 'Semanal', cuotas: 4, stepDays: 7 },
+      biweekly: { label: 'Quincenal', short: 'Quincenal', cuotas: 2, stepDays: 14 },
+      monthly: { label: 'Mensual', short: 'Mensual', cuotas: 1, stepDays: 30 },
+    };
+
+    function generateScheduleByFrequency(startDate, freq = 'daily') {
+      if (!freq || freq === 'daily') return generate24Schedule(startDate);
+      const meta = LOAN_FREQ_META[freq] || LOAN_FREQ_META.daily;
+      const out = [];
+      const base = new Date(`${startDate}T12:00:00`);
+      if (isNaN(base.getTime())) return generate24Schedule(startDate);
+      for (let idx = 1; idx <= meta.cuotas; idx++) {
+        const d = new Date(base.getTime());
+        if (freq === 'monthly') d.setMonth(d.getMonth() + idx);
+        else d.setDate(d.getDate() + idx * meta.stepDays);
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        out.push(`${y}-${m}-${day}`);
+      }
+      return out;
+    }
+
+    function syncLoanFrequencyUI() {
+      const cfg = window.__COMPANY_LOAN_SETTINGS || { allowedFrequencies: ['daily'], defaultFrequency: 'daily' };
+      const allowed = Array.isArray(cfg.allowedFrequencies) && cfg.allowedFrequencies.length ? cfg.allowedFrequencies : ['daily'];
+      const def = allowed.includes(cfg.defaultFrequency) ? cfg.defaultFrequency : allowed[0];
+      const wrap = document.getElementById('loanFrequencyFieldWrap');
+      const sel = document.getElementById('loanFrequencySelect');
+      if (sel) {
+        sel.innerHTML = allowed
+          .map((k) => `<option value="${k}">${LOAN_FREQ_META[k]?.label || k}</option>`)
+          .join('');
+        sel.value = def;
+      }
+      if (wrap) wrap.classList.toggle('hidden', allowed.length <= 1);
+    }
+
     window.openNewLoanModal = function() {
       const sel = document.getElementById('loanClientSelect');
       if (!appData.clients.length) {
@@ -4530,6 +4570,7 @@
       }
       sel.innerHTML = appData.clients.map(c => `<option value="${escapeHTML(c.id)}">${escapeHTML(getClientNameParts(c).fullName)} (${escapeHTML(c.dni)})</option>`).join('');
       document.getElementById('loanStartDate').value = getLocalTodayStr();
+      syncLoanFrequencyUI();
       updateLoanPreview();
       openModalAtOrigin('modalNewLoan');
     };
@@ -4538,9 +4579,11 @@
       const p = parseFloat(document.getElementById('loanPrincipal').value) || 0;
       const i = parseFloat(document.getElementById('loanInterest').value) || 0;
       const start = document.getElementById('loanStartDate').value || getLocalTodayStr();
+      const freq = document.getElementById('loanFrequencySelect')?.value || window.__COMPANY_LOAN_SETTINGS?.defaultFrequency || 'daily';
+      const meta = LOAN_FREQ_META[freq] || LOAN_FREQ_META.daily;
       const total = Math.round(p * (1 + i / 100) * 100) / 100;
-      const daily = Math.round((total / 24) * 100) / 100;
-      const sched = generate24Schedule(start);
+      const daily = Math.round((total / meta.cuotas) * 100) / 100;
+      const sched = generateScheduleByFrequency(start, freq);
       document.getElementById('prevTotalPay').textContent = money(total);
       document.getElementById('prevDailyQuota').textContent = money(daily);
       document.getElementById('prevEndDate').textContent = sched[sched.length - 1];
@@ -4562,8 +4605,10 @@
 
       setButtonLoading(submitBtn, true, 'Activando préstamo...');
       try {
+        const frequency = document.getElementById('loanFrequencySelect')?.value || window.__COMPANY_LOAN_SETTINGS?.defaultFrequency || 'daily';
+        const freqMeta = LOAN_FREQ_META[frequency] || LOAN_FREQ_META.daily;
         const total = Math.round(principal * (1 + interest / 100) * 100) / 100;
-        const dailyQuota = Math.round((total / 24) * 100) / 100;
+        const dailyQuota = Math.round((total / freqMeta.cuotas) * 100) / 100;
 
         let hasVideoNow = false;
         if (tempConfirmationVideoFile) {
@@ -4590,7 +4635,8 @@
         const newLoan = {
           id: makeClientUuid('ln'),
           clientId, principal, interest, total, dailyQuota, startDate,
-          schedule: generate24Schedule(startDate),
+          frequency,
+          schedule: generateScheduleByFrequency(startDate, frequency),
           paidAmount: 0,
           status: 'activo',
           createdAt: Date.now()
@@ -5839,8 +5885,18 @@
     function updateRecenterPillVisibility() {
       const pill = document.getElementById('mapRecenterPill');
       if (!pill) return;
-      const show = isRouteActive && isMapExpanded && (!isFollowingUser || isOverviewMode);
+      const show = (isRouteActive || (isMapExpanded && !!lastUserCoords)) && (!isFollowingUser || isOverviewMode);
       pill.classList.toggle('hidden', !show);
+    }
+
+    function getNavCameraPadding() {
+      if (isMapExpanded) {
+        const card = document.getElementById('routeSequenceCard');
+        const cardH = card && card.offsetParent !== null ? Math.min(card.offsetHeight, 300) : 140;
+        const dockH = 88;
+        return { top: isRouteActive ? 140 : 96, bottom: cardH + dockH + 18, left: 24, right: 24 };
+      }
+      return { top: 48, bottom: 56, left: 16, right: 16 };
     }
 
     window.toggleMapOverviewMode = function() {
@@ -6116,10 +6172,9 @@
           }
         });
 
-        mapInstance.on('dragstart', () => {
-          if (isRouteActive && isFollowingUser) {
+        mapInstance.on('dragstart', (e) => {
+          if (e && e.originalEvent && isFollowingUser) {
             isFollowingUser = false;
-            mapInstance.stop();
             updateRecenterPillVisibility();
           }
         });
@@ -6176,12 +6231,26 @@
                 : (compassHeading !== null ? compassHeading : lastValidHeading);
               mapInstance.easeTo({
                 center: [lng, lat],
-                zoom: 17.5,
+                zoom: Math.max(mapInstance.getZoom() || 17, 17.4),
                 pitch: 55,
                 bearing: activeBearing,
-                duration: 700
+                padding: getNavCameraPadding(),
+                duration: 650,
+                essential: true
               });
             }
+          } else if (isFollowingUser && !isOverviewMode && !mapInstance.isZooming() && !mapInstance.isDragging()) {
+            const activeBearing = (pos.coords.speed && pos.coords.speed > 1.2 && Number.isFinite(pos.coords.heading))
+              ? pos.coords.heading
+              : (mapInstance.getBearing() || 0);
+            mapInstance.easeTo({
+              center: [lng, lat],
+              zoom: Math.max(mapInstance.getZoom() || 16, 16.5),
+              bearing: activeBearing,
+              padding: getNavCameraPadding(),
+              duration: 650,
+              essential: true
+            });
           }
         },
         (err) => {
@@ -6193,26 +6262,47 @@
 
     window.centerOnMyGPS = function() {
       initCompassSensor();
-      if (isRouteActive) {
-        isFollowingUser = true;
-        isOverviewMode = false;
-        const ovIcon = document.getElementById('mapOverviewIcon');
-        if (ovIcon) { ovIcon.setAttribute('data-lucide', 'compass'); refreshIcons(); }
-        updateRecenterPillVisibility();
-      }
+      isFollowingUser = true;
+      isOverviewMode = false;
+      const ovIcon = document.getElementById('mapOverviewIcon');
+      if (ovIcon) { ovIcon.setAttribute('data-lucide', 'compass'); refreshIcons(); }
+      updateRecenterPillVisibility();
       if (lastUserCoords && mapInstance) {
         if (isRouteActive) {
           const b = compassHeading !== null ? compassHeading : lastValidHeading;
-          mapInstance.flyTo({ center: [lastUserCoords[1], lastUserCoords[0]], zoom: 17.5, pitch: 55, bearing: b });
+          mapInstance.flyTo({
+            center: [lastUserCoords[1], lastUserCoords[0]],
+            zoom: 17.4,
+            pitch: 55,
+            bearing: b,
+            padding: getNavCameraPadding(),
+            duration: 650,
+            essential: true
+          });
         } else {
-          mapInstance.flyTo({ center: [lastUserCoords[1], lastUserCoords[0]], zoom: 16, pitch: 0, bearing: 0 });
+          mapInstance.flyTo({
+            center: [lastUserCoords[1], lastUserCoords[0]],
+            zoom: 16.5,
+            pitch: 0,
+            bearing: 0,
+            padding: getNavCameraPadding(),
+            duration: 600,
+            essential: true
+          });
         }
       } else if (navigator.geolocation) {
         showToast('Buscando señal GPS...', 'info');
         navigator.geolocation.getCurrentPosition(
           (pos) => {
             lastUserCoords = [pos.coords.latitude, pos.coords.longitude];
-            if (mapInstance) mapInstance.flyTo({ center: [lastUserCoords[1], lastUserCoords[0]], zoom: 16 });
+            if (mapInstance) {
+              mapInstance.flyTo({
+                center: [lastUserCoords[1], lastUserCoords[0]],
+                zoom: 16.5,
+                padding: getNavCameraPadding(),
+                essential: true
+              });
+            }
             startLiveGPSTracking();
           },
           () => showToast('No se pudo obtener tu GPS. Revisa los permisos de ubicación.', 'error'),

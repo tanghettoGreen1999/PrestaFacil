@@ -553,6 +553,35 @@ export async function handleAppRoutes(path, method, request, env, session) {
     return json({ ok: true, recordedHistory, deduplicated, gpsPolicy, ...boost });
   }
 
+  // GET /api/app/loan-settings — Allowed collection frequencies for this company
+  if (path === '/api/app/loan-settings' && method === 'GET') {
+    const defaults = { allowedFrequencies: ['daily'], defaultFrequency: 'daily' };
+    try {
+      const row = await env.DB.prepare(
+        'SELECT allowed_frequencies, default_frequency FROM company_loan_settings WHERE company_id = ?'
+      )
+        .bind(companyId)
+        .first();
+      if (!row) return json({ ok: true, settings: defaults });
+      const validSet = new Set(['daily', 'weekly', 'biweekly', 'monthly']);
+      let parsed = ['daily'];
+      try {
+        const arr = JSON.parse(String(row.allowed_frequencies || '["daily"]'));
+        if (Array.isArray(arr)) {
+          const clean = [...new Set(arr.filter((x) => validSet.has(String(x))))];
+          if (clean.length) parsed = clean;
+        }
+      } catch {}
+      const def =
+        validSet.has(String(row.default_frequency)) && parsed.includes(String(row.default_frequency))
+          ? String(row.default_frequency)
+          : parsed[0];
+      return json({ ok: true, settings: { allowedFrequencies: parsed, defaultFrequency: def } });
+    } catch {
+      return json({ ok: true, settings: defaults });
+    }
+  }
+
   // GET /api/app/clients/:id/history — Paginated payment history
   const cliHistMatch = path.match(/^\/api\/app\/clients\/([^/]+)\/history$/);
   if (cliHistMatch && method === 'GET') {

@@ -1706,8 +1706,11 @@
     }
 
     html.dark #tab-mapa.map-is-expanded #routeSequenceCard {
-      border-color: rgba(255, 255, 255, 0.24) !important;
-      box-shadow: 0 16px 40px -6px rgba(0, 0, 0, 0.75) !important;
+      background: rgba(16, 18, 26, 0.68) !important;
+      backdrop-filter: blur(24px) saturate(210%) !important;
+      -webkit-backdrop-filter: blur(24px) saturate(210%) !important;
+      border-color: rgba(255, 255, 255, 0.22) !important;
+      box-shadow: 0 16px 40px -6px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
     }
 
     #tab-mapa.map-is-expanded #routeSequenceList {

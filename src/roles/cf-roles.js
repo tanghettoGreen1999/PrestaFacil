@@ -388,6 +388,7 @@ export function initRolesUI(hooks) {
   injectSecuritySettingsCard();
   injectOfflineMapsSettingsCard();
   injectGpsTrackingSettingsCard();
+  injectLoanFrequencySettingsCard();
   injectOverlaysHtml();
   bindOverlayEvents();
   setupInactivityTracking();
@@ -635,6 +636,63 @@ function injectGpsTrackingSettingsCard() {
   `;
   if (mapsCard && mapsCard.nextSibling) {
     settingsBody.insertBefore(wrapper, mapsCard.nextSibling);
+  } else {
+    settingsBody.appendChild(wrapper);
+  }
+}
+
+function injectLoanFrequencySettingsCard() {
+  const settingsBody = document.querySelector('#activitySettingsView > div.flex-1');
+  const gpsCard = document.getElementById('settingsGpsTrackingCard');
+  if (!settingsBody || document.getElementById('settingsLoanFreqCard')) return;
+
+  const wrapper = document.createElement('div');
+  wrapper.id = 'settingsLoanFreqCard';
+  wrapper.className = 'hidden space-y-1.5';
+  wrapper.innerHTML = `
+    <p class="settings-group-title">Modalidades de cobro</p>
+    <div class="settings-ios-group">
+      <div class="settings-ios-row space-y-2.5">
+        <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+          Elige qué frecuencias pueden usar tus cobradores al crear préstamos. Si activas varias, el cobrador podrá escoger.
+        </p>
+        <div class="grid grid-cols-2 gap-2 text-[12px] font-semibold text-slate-800 dark:text-slate-100">
+          <label class="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 cursor-pointer">
+            <input type="checkbox" class="loan-freq-chk accent-emerald-600 w-4 h-4" value="daily" checked />
+            <span>Diario (Lun–Sáb)</span>
+          </label>
+          <label class="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 cursor-pointer">
+            <input type="checkbox" class="loan-freq-chk accent-emerald-600 w-4 h-4" value="weekly" />
+            <span>Semanal</span>
+          </label>
+          <label class="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 cursor-pointer">
+            <input type="checkbox" class="loan-freq-chk accent-emerald-600 w-4 h-4" value="biweekly" />
+            <span>Quincenal</span>
+          </label>
+          <label class="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 cursor-pointer">
+            <input type="checkbox" class="loan-freq-chk accent-emerald-600 w-4 h-4" value="monthly" />
+            <span>Mensual</span>
+          </label>
+        </div>
+        <div class="flex items-center justify-between gap-2 pt-0.5">
+          <label for="loanFreqDefaultSelect" class="text-[12px] font-bold text-slate-800 dark:text-slate-100">Por defecto</label>
+          <select id="loanFreqDefaultSelect"
+            class="px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-white/10 border border-slate-200 dark:border-white/10 text-[11.5px] font-bold text-slate-800 dark:text-white outline-none">
+            <option value="daily">Diario (Lun–Sáb)</option>
+            <option value="weekly">Semanal</option>
+            <option value="biweekly">Quincenal</option>
+            <option value="monthly">Mensual</option>
+          </select>
+        </div>
+        <button type="button" id="btnSaveLoanFreqSettings"
+          class="settings-action-block w-full bg-emerald-600 hover:bg-emerald-700 text-white">
+          <i data-lucide="save" class="w-3.5 h-3.5"></i> Guardar modalidades
+        </button>
+      </div>
+    </div>
+  `;
+  if (gpsCard && gpsCard.nextSibling) {
+    settingsBody.insertBefore(wrapper, gpsCard.nextSibling);
   } else {
     settingsBody.appendChild(wrapper);
   }
@@ -1109,9 +1167,9 @@ function injectOverlaysHtml() {
                     class="col-span-4 w-full min-w-0 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-[11px] font-semibold dark:text-white truncate"></select>
                   <input id="admHistDateInput" type="date" required
                     class="col-span-4 w-full min-w-0 max-w-full px-1.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-[10.5px] font-semibold dark:text-white" />
-                  <input id="admHistFromTime" type="time" value="07:00" required title="Desde"
+                  <input id="admHistFromTime" type="time" value="00:00" required title="Desde"
                     class="col-span-2 w-full min-w-0 px-1 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-[10px] font-semibold dark:text-white" />
-                  <input id="admHistToTime" type="time" value="20:00" required title="Hasta"
+                  <input id="admHistToTime" type="time" value="23:59" required title="Hasta"
                     class="col-span-2 w-full min-w-0 px-1 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-[10px] font-semibold dark:text-white" />
                 </div>
                 <div class="flex items-center justify-between gap-1.5">
@@ -1257,7 +1315,6 @@ function injectOverlaysHtml() {
 
         <div class="wa-chip-row no-scrollbar">
           <button type="button" data-sup-tab="empresas" class="sup-tab-btn wa-chip active">Empresas</button>
-          <button type="button" data-sup-tab="admins" class="sup-tab-btn wa-chip">Administradores</button>
           <button type="button" data-sup-tab="superadmins" class="sup-tab-btn wa-chip">Superadmins</button>
           <button type="button" data-sup-tab="actividad" class="sup-tab-btn wa-chip">
             <i data-lucide="activity" class="w-3.5 h-3.5"></i>
@@ -1340,16 +1397,22 @@ function injectOverlaysHtml() {
         <div id="supPanel-admins" class="hidden space-y-3">
           <div class="flex items-center justify-between gap-2">
             <div>
-              <h2 class="text-sm font-black text-slate-900 dark:text-white">Administradores</h2>
-              <p class="text-[10.5px] text-slate-500 dark:text-slate-400">Accesos de gestión por empresa</p>
+              <h2 class="text-sm font-black text-slate-900 dark:text-white">Accesos de Empresa</h2>
+              <p class="text-[10.5px] text-slate-500 dark:text-slate-400">Usuarios con ingreso al panel de cada empresa</p>
             </div>
-            <button type="button" onclick="document.getElementById('supNewAdminForm')?.classList.toggle('hidden')"
-              class="min-h-[36px] px-3.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs shrink-0 active:scale-95 transition">
-              <i data-lucide="user-plus" class="w-3.5 h-3.5"></i> Nuevo admin
-            </button>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="window.switchSuperTab('empresas')"
+                class="min-h-[36px] px-3 rounded-full bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-slate-200 font-bold text-xs">
+                Volver
+              </button>
+              <button type="button" onclick="document.getElementById('supNewAdminForm')?.classList.toggle('hidden')"
+                class="min-h-[36px] px-3.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs shrink-0 active:scale-95 transition">
+                <i data-lucide="user-plus" class="w-3.5 h-3.5"></i> Nuevo acceso
+              </button>
+            </div>
           </div>
           <form id="supNewAdminForm" class="hidden bg-white dark:bg-[#121214] p-4 rounded-3xl border border-emerald-500/30 space-y-3">
-            <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">Agregar Administrador a Empresa</h3>
+            <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">Agregar Acceso de Empresa</h3>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div class="space-y-1">
                 <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Empresa</label>
@@ -1581,8 +1644,6 @@ export async function refreshSecuritySettingsUI() {
   const isAdmin = user.role === 'admin';
   document.getElementById('secAdminToolsRow')?.classList.toggle('hidden', !isAdmin);
   document.getElementById('adminHeaderHubBtn')?.classList.toggle('hidden', !isAdmin);
-  document.getElementById('adminRefreshMapBtn')?.classList.toggle('hidden', !isAdmin);
-  document.getElementById('adminFloatingRefreshMapBtn')?.classList.toggle('hidden', !isAdmin);
   document.getElementById('settingsBackupRow')?.classList.toggle('hidden', user.role === 'collector');
 
   // Offline Maps Settings card (hidden for Superadmin; editable city for Collector & Empresa)
@@ -1624,6 +1685,27 @@ export async function refreshSecuritySettingsUI() {
         })
         .catch(() => {});
     }
+  }
+
+  // Configurable loan collection frequencies (Admin Empresa edits; Collector reads)
+  const loanFreqCard = document.getElementById('settingsLoanFreqCard');
+  if (loanFreqCard) loanFreqCard.classList.toggle('hidden', !isAdmin);
+  if (user.role !== 'superadmin' && navigator.onLine) {
+    const endpoint = isAdmin ? '/api/admin/loan-settings' : '/api/app/loan-settings';
+    cfRequest(endpoint, { timeoutMs: 8000 })
+      .then((res) => {
+        const st = res?.settings || { allowedFrequencies: ['daily'], defaultFrequency: 'daily' };
+        window.__COMPANY_LOAN_SETTINGS = st;
+        if (isAdmin) {
+          const allowed = new Set(Array.isArray(st.allowedFrequencies) && st.allowedFrequencies.length ? st.allowedFrequencies : ['daily']);
+          document.querySelectorAll('.loan-freq-chk').forEach((chk) => {
+            chk.checked = allowed.has(chk.value);
+          });
+          const defSel = document.getElementById('loanFreqDefaultSelect');
+          if (defSel) defSel.value = allowed.has(st.defaultFrequency) ? st.defaultFrequency : [...allowed][0];
+        }
+      })
+      .catch(() => {});
   }
 
   const bioSupported = await isBiometrySupported();
@@ -4458,8 +4540,8 @@ window.openRecorridoStopQuickSheet = function (stopIndex) {
 async function loadAdminHistoryTrail() {
   const collectorId = document.getElementById('admHistCollectorSelect')?.value;
   const date = document.getElementById('admHistDateInput')?.value || todayPeruYmd();
-  const from = document.getElementById('admHistFromTime')?.value || '07:00';
-  const to = document.getElementById('admHistToTime')?.value || '20:00';
+  const from = document.getElementById('admHistFromTime')?.value || '00:00';
+  const to = document.getElementById('admHistToTime')?.value || '23:59';
   if (!collectorId) return toast('Selecciona un cobrador.', 'error');
 
   initOrResizeAdminMap();
@@ -5979,7 +6061,7 @@ function renderSuperCompaniesList() {
             </button>
             <button type="button" onclick="window.openCompanyAdminsTab('${esc(cmp.id)}')"
               class="py-2 rounded-full bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 font-bold text-[11px] flex items-center justify-center gap-1">
-              <i data-lucide="key-round" class="w-3.5 h-3.5"></i> Admins (${cmpAdmins.length})
+              <i data-lucide="key-round" class="w-3.5 h-3.5"></i> Accesos (${cmpAdmins.length})
             </button>
             <button type="button" data-sup-toggle="${esc(cmp.id)}" data-sup-next="${cmp.status === 'active' ? 'suspended' : 'active'}"
               class="py-2 rounded-full font-bold text-[11px] ${cmp.status === 'active' ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300' : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'}">
@@ -6129,24 +6211,40 @@ window.openEditCompanySheet = function (companyId) {
           </select>
         </div>
 
-        ${
-          primaryAdm
-            ? `
-          <div class="rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+        ${(() => {
+          const cmpAccesses = supAdminsCache.filter((a) => a.company_id === cmp.id);
+          return `
+          <div class="rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-[11px] font-extrabold text-slate-800 dark:text-slate-100">Gestor de Credenciales · Admin Principal</span>
-              ${pinBadgeHtml(primaryAdm.pin_status)}
+              <span class="text-[11px] font-extrabold text-slate-800 dark:text-slate-100">Accesos de Empresa (${cmpAccesses.length})</span>
+              <button type="button" id="btnAddCompanyAccess" class="px-2.5 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10.5px] active:scale-95 transition">
+                + Agregar acceso
+              </button>
             </div>
-            <p class="text-[10.5px] text-slate-500">
-              ${esc(cleanAtUsername(primaryAdm.username))} · Clave cifrada PBKDF2-100k (rotación: <b>${esc(formatRotationDate(primaryAdm.password_updated_at || primaryAdm.created_at))}</b>)
-            </p>
-            <button type="button" id="btnJumpEditPrimaryAdmin" class="w-full py-2 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 font-bold text-[11px]">
-              Gestionar contraseña, PIN (4–6) y WhatsApp del Admin
-            </button>
-          </div>
-        `
-            : ''
-        }
+            ${
+              cmpAccesses.length
+                ? cmpAccesses
+                    .map(
+                      (a) => `
+                  <div class="flex items-center justify-between gap-2 rounded-xl bg-white dark:bg-[#121214] border border-slate-200/70 dark:border-white/10 px-2.5 py-2">
+                    <div class="min-w-0">
+                      <p class="text-[11.5px] font-extrabold text-slate-900 dark:text-white truncate">${esc(a.full_name || a.username)}</p>
+                      <p class="text-[10px] text-slate-500 truncate">${esc(cleanAtUsername(a.username))} · ${a.status === 'active' ? 'Activo' : 'Suspendido'}</p>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      ${pinBadgeHtml(a.pin_status)}
+                      <button type="button" data-manage-access="${esc(a.id)}"
+                        class="px-2.5 py-1 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 font-bold text-[10.5px]">
+                        Gestionar
+                      </button>
+                    </div>
+                  </div>`
+                    )
+                    .join('')
+                : '<p class="text-[10.5px] text-slate-500">Sin accesos registrados para esta empresa.</p>'
+            }
+          </div>`;
+        })()}
 
         <label class="flex items-start gap-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 p-2.5 text-[11px] font-bold text-emerald-800 dark:text-emerald-200 cursor-pointer">
           <input id="edCmpConfirm" type="checkbox" required class="w-4 h-4 mt-0.5 accent-emerald-600 rounded shrink-0" />
@@ -6159,8 +6257,18 @@ window.openEditCompanySheet = function (companyId) {
       </form>
     `,
     (body, close) => {
-      body.querySelector('#btnJumpEditPrimaryAdmin')?.addEventListener('click', () => {
-        if (primaryAdm) window.openEditAdminSheet(primaryAdm.id);
+      body.querySelectorAll('[data-manage-access]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-manage-access');
+          if (id) window.openEditAdminSheet(id);
+        });
+      });
+      body.querySelector('#btnAddCompanyAccess')?.addEventListener('click', () => {
+        close();
+        window.openCompanyAdminsTab(cmp.id);
+        document.getElementById('supNewAdminForm')?.classList.remove('hidden');
+        const sel = document.getElementById('supNewAdmCompany');
+        if (sel) sel.value = cmp.id;
       });
       body.querySelector('#editCompanyForm').addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -6705,6 +6813,31 @@ function bindOverlayEvents() {
       toast('Configuración de rastreo GPS guardada.');
     } catch (err) {
       toast(err.message || 'No se pudo guardar la configuración GPS.', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  document.getElementById('btnSaveLoanFreqSettings')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btnSaveLoanFreqSettings');
+    const checked = Array.from(document.querySelectorAll('.loan-freq-chk:checked')).map((el) => el.value);
+    if (!checked.length) {
+      toast('Selecciona al menos una modalidad de cobro.', 'error');
+      return;
+    }
+    const defEl = document.getElementById('loanFreqDefaultSelect');
+    const defaultFrequency = checked.includes(defEl?.value) ? defEl.value : checked[0];
+    if (defEl) defEl.value = defaultFrequency;
+    if (btn) btn.disabled = true;
+    try {
+      const res = await cfRequest('/api/admin/loan-settings', {
+        method: 'PUT',
+        body: { allowedFrequencies: checked, defaultFrequency },
+      });
+      window.__COMPANY_LOAN_SETTINGS = res?.settings || { allowedFrequencies: checked, defaultFrequency };
+      toast('Modalidades de cobro guardadas.');
+    } catch (err) {
+      toast(err.message || 'No se pudieron guardar las modalidades.', 'error');
     } finally {
       if (btn) btn.disabled = false;
     }

@@ -641,6 +641,87 @@ export async function handleAdminRoutes(path, method, request, env, session) {
     });
   }
 
+  // GET /api/admin/loan-settings — Configurable collection frequencies per company
+  if (path === '/api/admin/loan-settings' && method === 'GET') {
+    const defaults = { allowedFrequencies: ['daily'], defaultFrequency: 'daily', updatedAt: 0 };
+    try {
+      const row = await env.DB.prepare(
+        'SELECT allowed_frequencies, default_frequency, updated_at FROM company_loan_settings WHERE company_id = ?'
+      )
+        .bind(companyId)
+        .first();
+      if (!row) return json({ ok: true, settings: defaults });
+      const validSet = new Set(['daily', 'weekly', 'biweekly', 'monthly']);
+      let parsed = ['daily'];
+      try {
+        const arr = JSON.parse(String(row.allowed_frequencies || '["daily"]'));
+        if (Array.isArray(arr)) {
+          const clean = [...new Set(arr.filter((x) => validSet.has(String(x))))];
+          if (clean.length) parsed = clean;
+        }
+      } catch {}
+      const def = validSet.has(String(row.default_frequency)) && parsed.includes(String(row.default_frequency))
+        ? String(row.default_frequency)
+        : parsed[0];
+      return json({
+        ok: true,
+        settings: { allowedFrequencies: parsed, defaultFrequency: def, updatedAt: Number(row.updated_at || 0) },
+      });
+    } catch {
+      return json({ ok: true, settings: defaults });
+    }
+  }
+
+  // PUT /api/admin/loan-settings — Save allowed collection frequencies for collectors
+  if (path === '/api/admin/loan-settings' && method === 'PUT') {
+    const body = await readJson(request);
+    const validSet = new Set(['daily', 'weekly', 'biweekly', 'monthly']);
+    const rawArr = Array.isArray(body.allowedFrequencies) ? body.allowedFrequencies : ['daily'];
+    const allowedFrequencies = [...new Set(rawArr.map((x) => String(x)).filter((x) => validSet.has(x)))];
+    if (!allowedFrequencies.length) return badRequest('Selecciona al menos una modalidad de cobro.');
+    const defaultFrequency =
+      validSet.has(String(body.defaultFrequency)) && allowedFrequencies.includes(String(body.defaultFrequency))
+        ? String(body.defaultFrequency)
+        : allowedFrequencies[0];
+    const allowedJson = JSON.stringify(allowedFrequencies);
+
+    const upsertSql = `INSERT INTO company_loan_settings (company_id, allowed_frequencies, default_frequency, updated_at, updated_by)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(company_id) DO UPDATE SET
+        allowed_frequencies = excluded.allowed_frequencies,
+        default_frequency = excluded.default_frequency,
+        updated_at = excluded.updated_at,
+        updated_by = excluded.updated_by`;
+    try {
+      await env.DB.prepare(upsertSql).bind(companyId, allowedJson, defaultFrequency, now, session.user_id).run();
+    } catch (err) {
+      if (!String(err?.message || '').includes('no such table')) {
+        return badRequest('No se pudieron guardar las modalidades de cobro.');
+      }
+      await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS company_loan_settings (
+           company_id TEXT PRIMARY KEY,
+           allowed_frequencies TEXT NOT NULL DEFAULT '["daily"]',
+           default_frequency TEXT NOT NULL DEFAULT 'daily',
+           updated_at INTEGER NOT NULL,
+           updated_by TEXT,
+           FOREIGN KEY (company_id) REFERENCES companies(id)
+         )`
+      ).run();
+      await env.DB.prepare(upsertSql).bind(companyId, allowedJson, defaultFrequency, now, session.user_id).run();
+    }
+
+    await logAudit(
+      env,
+      companyId,
+      session.user_id,
+      'ACTUALIZAR_MODALIDADES',
+      `modalidades=${allowedFrequencies.join(',')}, default=${defaultFrequency}`
+    );
+
+    return json({ ok: true, settings: { allowedFrequencies, defaultFrequency, updatedAt: now } });
+  }
+
   // GET /api/admin/storage-summary — Company server storage + per-collector breakdown (admin only)
   if (path === '/api/admin/storage-summary' && method === 'GET') {
     const [companyRow, mediaAgg, recRow, byColRes] = await Promise.all([
@@ -837,12 +918,12 @@ export async function handleAdminRoutes(path, method, request, env, session) {
       const ptsRes = await env.DB.prepare(
         `SELECT lat, lng, accuracy, recorded_at
          FROM collector_location_history
-         WHERE company_id = ? AND user_id = ? AND recorded_date = ?
+         WHERE company_id = ? AND user_id = ?
            AND recorded_at >= ? AND recorded_at <= ?
          ORDER BY recorded_at ASC
          LIMIT 501`
       )
-        .bind(companyId, collectorId, targetDate, startEpoch, endEpoch)
+        .bind(companyId, collectorId, startEpoch, endEpoch)
         .all();
       rawPoints = ptsRes.results || [];
     } catch {
