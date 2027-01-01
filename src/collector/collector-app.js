@@ -3909,15 +3909,19 @@
 
       container.innerHTML = grouped.map(({ client: c, loans }) => {
         const metrics = loans.map(l => ({ loan: l, m: getLoanMetrics(l) }));
-        const totalAmt = loans.reduce((s, l) => s + Number(l.total || 0), 0);
-        const totalRem = metrics.reduce((s, x) => s + x.m.remaining, 0);
-        const totalPaidQuotas = metrics.reduce((s, x) => s + x.m.paidQuotasFull, 0);
-        const totalTargetQuotas = loans.length * 24;
-        const maxOverdue = Math.max(...metrics.map(x => x.m.overdueQuotas));
-        const hasActive = loans.some(l => l.status === 'activo');
+        const activeSubMetrics = metrics.filter(x => x.loan.status === 'activo');
+        const pastSubMetrics = metrics.filter(x => x.loan.status !== 'activo');
+        const summaryMetrics = activeSubMetrics.length > 0 ? activeSubMetrics : metrics;
+        const summaryCount = summaryMetrics.length;
+        const totalAmt = summaryMetrics.reduce((s, x) => s + Number(x.loan.total || 0), 0);
+        const totalRem = summaryMetrics.reduce((s, x) => s + x.m.remaining, 0);
+        const totalPaidQuotas = summaryMetrics.reduce((s, x) => s + x.m.paidQuotasFull, 0);
+        const totalTargetQuotas = summaryMetrics.reduce((s, x) => s + (Array.isArray(x.loan.schedule) && x.loan.schedule.length ? x.loan.schedule.length : 24), 0);
+        const maxOverdue = Math.max(0, ...summaryMetrics.map(x => x.m.overdueQuotas));
+        const hasActive = activeSubMetrics.length > 0;
         const allPaid = loans.every(l => l.status === 'pagado');
         const isOpen = expandedLoanRowIdInTab === c.id;
-        const pct = Math.min(100, Math.round((totalPaidQuotas / totalTargetQuotas) * 100));
+        const pct = totalTargetQuotas > 0 ? Math.min(100, Math.round((totalPaidQuotas / totalTargetQuotas) * 100)) : 0;
 
         const statusDot = hasActive
           ? (maxOverdue > 0 ? 'bg-rose-500' : 'bg-emerald-500')
@@ -3954,8 +3958,6 @@
             </div>
           </div>
         `;
-        const activeSubMetrics = metrics.filter(x => x.loan.status === 'activo');
-        const pastSubMetrics = metrics.filter(x => x.loan.status !== 'activo');
         const pastSubGroupId = `tabPastLoans-${c.id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
         const subLoansHtml = activeSubMetrics.map((x, idx) => renderSubLoanCard(x, idx)).join('') + (
           pastSubMetrics.length > 0 ? `
@@ -3976,20 +3978,20 @@
         );
 
         return `
-          <div class="bg-slate-50/80 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 rounded-2xl p-3 transition" data-loan-tab-card="${escapeHTML(c.id)}">
+          <div class="bg-slate-50/80 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 rounded-2xl px-3 py-2.5 transition" data-loan-tab-card="${escapeHTML(c.id)}">
             <div onclick="toggleLoanRowInTab('${escapeHTML(c.id)}')" class="flex items-center justify-between gap-2.5 cursor-pointer">
-              <div class="min-w-0 flex-1 space-y-1.5">
+              <div class="min-w-0 flex-1 space-y-1">
                 <div class="flex items-center gap-1.5 min-w-0">
-                  <span class="w-2.5 h-2.5 rounded-full ${statusDot} shrink-0"></span>
-                  <p class="font-bold text-sm text-slate-800 dark:text-slate-100 truncate">${escapeHTML(getClientNameParts(c).fullName)}</p>
-                  ${loans.length > 1 ? `<span class="text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 shrink-0">×${loans.length}</span>` : ''}
+                  <span class="w-2 h-2 rounded-full ${statusDot} shrink-0"></span>
+                  <p class="font-bold text-[13px] text-slate-800 dark:text-slate-100 truncate">${escapeHTML(getClientNameParts(c).fullName)}</p>
+                  ${summaryCount > 1 ? `<span class="text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 shrink-0">×${summaryCount}</span>` : ''}
                   ${maxOverdue > 0 ? `<span class="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">Mora ${maxOverdue}d</span>` : ''}
                 </div>
-                <div class="flex items-center gap-2 pl-4">
-                  <div class="flex-1 h-1.5 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden max-w-[140px]">
+                <div class="flex items-center gap-2 pl-3.5">
+                  <div class="flex-1 h-1.5 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden max-w-[130px]">
                     <div class="h-full rounded-full ${barColor} transition-all duration-300" style="width:${pct}%"></div>
                   </div>
-                  <span class="text-[10px] font-bold text-slate-500 dark:text-slate-400 shrink-0">${loans.length > 1 ? `${totalPaidQuotas}/${totalTargetQuotas} cuotas` : `${totalPaidQuotas}/24`}</span>
+                  <span class="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">${summaryCount > 1 ? `${totalPaidQuotas}/${totalTargetQuotas} cuotas` : `${totalPaidQuotas}/${totalTargetQuotas}`}</span>
                 </div>
               </div>
               <div class="flex items-center gap-2 shrink-0">
@@ -6213,9 +6215,13 @@
               if (activeRouteCoords.length > 1) {
                 const offRouteM = distanceToPolylineMeters(lat, lng, activeRouteCoords);
                 const nowMs = Date.now();
-                if (offRouteM > 45 && (nowMs - lastRerouteTs) > 12000) {
+                if (offRouteM > 32 && (nowMs - lastRerouteTs) > 4500) {
                   lastRerouteTs = nowMs;
-                  showToast('Recalculando ruta...', 'info');
+                  const hudMan = document.getElementById('navHudManeuver');
+                  if (hudMan) hudMan.textContent = 'Recalculando ruta...';
+                  if (!document.getElementById('tab-mapa')?.classList.contains('hidden')) {
+                    showToast('Recalculando ruta...', 'info');
+                  }
                   renderMapPinsAndRoute();
                 } else {
                   updateNavHudDisplay(distMeters, estSec, activeRouteSteps[0] || null);

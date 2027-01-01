@@ -628,12 +628,12 @@
         transform calc(0.30s * var(--lg-speed-mult)) var(--lg-retract) !important;
     }
 
-    /* Toasts Liquid Glass centrados entre el botón ⋯ y la cápsula superior derecha */
+    /* Toasts Liquid Glass debajo de la cabecera para no tapar el logo */
     #toastContainer {
       position: fixed !important;
-      top: calc(12px + env(safe-area-inset-top)) !important;
-      left: max(60px, calc((100vw - 56rem) / 2 + 60px)) !important;
-      right: max(150px, calc((100vw - 56rem) / 2 + 150px)) !important;
+      top: calc(64px + env(safe-area-inset-top)) !important;
+      left: 16px !important;
+      right: 16px !important;
       z-index: 9999 !important;
       display: flex !important;
       flex-direction: column !important;
@@ -2511,4 +2511,21 @@
         transition: none !important;
       }
     }
+
+    /* v1.2.1: Unified 3-capsule header geometry across Collector, Empresa & Superadmin */
+    .pf-glass-pill,
+    .pf-glass-pill-icon,
+    .pf-glass-brand-capsule {
+      height: 40px !important;
+      min-height: 40px !important;
+      display: inline-flex !important;
+      align-items: center !important;
+    }
+    .pf-glass-pill-icon {
+      width: 40px !important;
+      min-width: 40px !important;
+      justify-content: center !important;
+      padding: 0 !important;
+    }
+
 

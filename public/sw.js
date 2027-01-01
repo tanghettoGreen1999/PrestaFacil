@@ -1,4 +1,4 @@
-const CACHE_NAME = 'prestafacil-saas-v1.2.0';
+const CACHE_NAME = 'prestafacil-saas-v1.2.1';
 const FONT_CACHE_NAME = 'prestafacil-fonts-v1';
 const MAP_TILE_CACHE = 'prestafacil-map-tiles-v1';
 const MAX_MAP_TILES = 600;
