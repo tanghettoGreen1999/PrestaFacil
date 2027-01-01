@@ -30,6 +30,9 @@ import {
   getPeruDateStr,
   getPeruTimeStr,
   generate24Schedule,
+  generateScheduleByFrequency,
+  normalizeLoanFrequency,
+  LOAN_FREQUENCY_META,
   checkMutation,
   recordMutation,
   touchCompanySync,
@@ -938,15 +941,37 @@ export async function handleAppRoutes(path, method, request, env, session) {
       } catch {}
     }
 
+    let allowedFreqs = ['daily'];
+    let defaultFreq = 'daily';
+    try {
+      const cfgRow = await env.DB.prepare(
+        'SELECT allowed_frequencies, default_frequency FROM company_loan_settings WHERE company_id = ?'
+      )
+        .bind(companyId)
+        .first();
+      if (cfgRow) {
+        const parsed = JSON.parse(String(cfgRow.allowed_frequencies || '["daily"]'));
+        if (Array.isArray(parsed)) {
+          const clean = [...new Set(parsed.map((x) => normalizeLoanFrequency(x)))];
+          if (clean.length) allowedFreqs = clean;
+        }
+        defaultFreq = normalizeLoanFrequency(cfgRow.default_frequency);
+        if (!allowedFreqs.includes(defaultFreq)) defaultFreq = allowedFreqs[0];
+      }
+    } catch {}
+    const requestedFreq = body.frequency ? normalizeLoanFrequency(body.frequency) : defaultFreq;
+    const frequency = allowedFreqs.includes(requestedFreq) ? requestedFreq : defaultFreq;
+    const freqMeta = LOAN_FREQUENCY_META[frequency] || LOAN_FREQUENCY_META.daily;
+
     const total = roundMoney(principal * (1 + interest / 100));
-    const dailyQuota = roundMoney(total / 24);
-    const schedule = generate24Schedule(startDate);
+    const dailyQuota = roundMoney(total / freqMeta.cuotas);
+    const schedule = generateScheduleByFrequency(startDate, frequency);
     const id = makeId('ln');
 
     try {
       await env.DB.prepare(
-        `INSERT INTO loans (id, company_id, client_id, principal, interest, total, daily_quota, paid_amount, start_date, schedule_json, status, approval_status, approved_by, approved_at, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'activo', ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO loans (id, company_id, client_id, principal, interest, total, daily_quota, paid_amount, start_date, schedule_json, frequency, status, approval_status, approved_by, approved_at, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'activo', ?, ?, ?, ?, ?, ?)`
       )
         .bind(
           id,
@@ -958,6 +983,7 @@ export async function handleAppRoutes(path, method, request, env, session) {
           dailyQuota,
           startDate,
           JSON.stringify(schedule),
+          frequency,
           approvalStatus,
           approvalStatus === 'approved' ? session.user_id : null,
           approvalStatus === 'approved' ? now : null,
@@ -967,15 +993,41 @@ export async function handleAppRoutes(path, method, request, env, session) {
         )
         .run();
     } catch (err) {
-      // Only fall back when the legacy schema lacks approval_status — never silently approve on other errors
-      if (!String(err?.message || '').includes('no column named approval_status')) throw err;
-      approvalStatus = 'approved';
-      await env.DB.prepare(
-        `INSERT INTO loans (id, company_id, client_id, principal, interest, total, daily_quota, paid_amount, start_date, schedule_json, status, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'activo', ?, ?, ?)`
-      )
-        .bind(id, companyId, clientId, principal, interest, total, dailyQuota, startDate, JSON.stringify(schedule), session.user_id, now, now)
-        .run();
+      const msg = String(err?.message || '');
+      if (msg.includes('no column named frequency')) {
+        await env.DB.prepare(
+          `INSERT INTO loans (id, company_id, client_id, principal, interest, total, daily_quota, paid_amount, start_date, schedule_json, status, approval_status, approved_by, approved_at, created_by, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'activo', ?, ?, ?, ?, ?, ?)`
+        )
+          .bind(
+            id,
+            companyId,
+            clientId,
+            principal,
+            interest,
+            total,
+            dailyQuota,
+            startDate,
+            JSON.stringify(schedule),
+            approvalStatus,
+            approvalStatus === 'approved' ? session.user_id : null,
+            approvalStatus === 'approved' ? now : null,
+            session.user_id,
+            now,
+            now
+          )
+          .run();
+      } else if (msg.includes('no column named approval_status')) {
+        approvalStatus = 'approved';
+        await env.DB.prepare(
+          `INSERT INTO loans (id, company_id, client_id, principal, interest, total, daily_quota, paid_amount, start_date, schedule_json, status, created_by, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'activo', ?, ?, ?)`
+        )
+          .bind(id, companyId, clientId, principal, interest, total, dailyQuota, startDate, JSON.stringify(schedule), session.user_id, now, now)
+          .run();
+      } else {
+        throw err;
+      }
     }
 
     await recordMutation(env, companyId, mutationId, 'loan', id);
@@ -985,9 +1037,9 @@ export async function handleAppRoutes(path, method, request, env, session) {
       companyId,
       session.user_id,
       approvalStatus === 'pending' ? 'PRESTAMO_PENDIENTE_APROBACION' : 'CREAR_PRESTAMO',
-      `${client.first_name} ${client.last_name}: Capital S/${principal.toFixed(2)} + ${interest}% = S/${total.toFixed(2)} (S/${dailyQuota.toFixed(2)}/d)${approvalStatus === 'pending' ? ' [Requiere aprobación Admin]' : ''}`
+      `${client.first_name} ${client.last_name}: Capital S/${principal.toFixed(2)} + ${interest}% = S/${total.toFixed(2)} (${freqMeta.label}, ${freqMeta.cuotas} cuota(s) de S/${dailyQuota.toFixed(2)}${freqMeta.suffix})${approvalStatus === 'pending' ? ' [Requiere aprobación Admin]' : ''}`
     );
-    return json({ ok: true, id, total, dailyQuota, schedule, approvalStatus, requiresApproval: approvalStatus === 'pending' }, 201);
+    return json({ ok: true, id, frequency, totalQuotas: freqMeta.cuotas, total, dailyQuota, schedule, approvalStatus, requiresApproval: approvalStatus === 'pending' }, 201);
   }
 
   // PATCH / DELETE /api/app/loans/:id — Manual status overrides strictly Admin-only!
@@ -1082,10 +1134,12 @@ export async function handleAppRoutes(path, method, request, env, session) {
       } catch {}
     }
 
+    const refFreq = normalizeLoanFrequency(body.frequency || oldLoan.frequency || 'daily');
+    const refMeta = LOAN_FREQUENCY_META[refFreq] || LOAN_FREQUENCY_META.daily;
     const newTotal = roundMoney(newBase * (1 + interest / 100));
-    const newDaily = roundMoney(newTotal / 24);
+    const newDaily = roundMoney(newTotal / refMeta.cuotas);
     const startDate = isValidDateStr(body.startDate) ? body.startDate : today;
-    const schedule = generate24Schedule(startDate);
+    const schedule = generateScheduleByFrequency(startDate, refFreq);
     const newId = makeId('ln');
 
     // Conditional INSERT BEFORE UPDATE inside atomic batch prevents TOCTOU double-refinance

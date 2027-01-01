@@ -3293,13 +3293,14 @@ function getClientStatusForAdmin(client, loansOrMap) {
   const activeLoans = clientLoans.filter((l) => l.status === 'activo');
   if (!activeLoans.length) {
     const lastLoan = clientLoans[0] || null;
+    const lastLen = Array.isArray(lastLoan?.schedule) && lastLoan.schedule.length > 0 ? lastLoan.schedule.length : 24;
     return {
       status: 'pagado',
       remaining: 0,
       dailyQuota: 0,
       overdueDays: 0,
-      paidQuotas: lastLoan ? 24 : 0,
-      totalQuotas: 24,
+      paidQuotas: lastLoan ? lastLen : 0,
+      totalQuotas: lastLen,
       progressPct: lastLoan ? 100 : 0,
       totalAmount: Number(lastLoan?.total || 0),
       activeLoanId: lastLoan?.id || null,
@@ -3313,15 +3314,17 @@ function getClientStatusForAdmin(client, loansOrMap) {
   let overdueDays = 0;
   let paidQuotas = 0;
   let totalAmount = 0;
-  const totalQuotas = activeLoans.length * 24;
+  let totalQuotas = 0;
   for (const l of activeLoans) {
+    const sched = Array.isArray(l.schedule) ? l.schedule : [];
+    const targetQ = sched.length > 0 ? sched.length : 24;
+    totalQuotas += targetQ;
     const rem = Math.max(0, Number(l.total || 0) - Number(l.paidAmount || 0));
     remaining += rem;
     totalAmount += Number(l.total || 0);
     dailyQuota += Number(l.dailyQuota || 0);
-    const sched = Array.isArray(l.schedule) ? l.schedule : [];
     const dueUntilYesterday = sched.filter((d) => d < todayStr).length;
-    const paidQ = l.dailyQuota > 0 ? Math.min(24, Math.floor((Number(l.paidAmount || 0) + 0.01) / Number(l.dailyQuota))) : 0;
+    const paidQ = l.dailyQuota > 0 ? Math.min(targetQ, Math.floor((Number(l.paidAmount || 0) + 0.01) / Number(l.dailyQuota))) : 0;
     paidQuotas += paidQ;
     const lag = Math.max(0, dueUntilYesterday - paidQ);
     if (lag > overdueDays) overdueDays = lag;
@@ -3700,7 +3703,7 @@ function drawAdminClientMarkers() {
       </div>
       <div class="space-y-0.5 text-[10.5px] text-slate-600 dark:text-slate-300">
         <p>Cobrador: <b class="text-slate-900 dark:text-white">${esc(colLabel)}</b></p>
-        <p>Cuota diaria: <b class="text-emerald-600 dark:text-emerald-400 tabular-nums">${dailyQuota > 0 ? money(dailyQuota) : 'Sin préstamo activo'}</b>${fin.remaining > 0 ? ` · Saldo <b class="tabular-nums">${money(fin.remaining)}</b>` : ''}</p>
+        <p>Cuota: <b class="text-emerald-600 dark:text-emerald-400 tabular-nums">${dailyQuota > 0 ? money(dailyQuota) : 'Sin préstamo activo'}</b>${fin.remaining > 0 ? ` · Saldo <b class="tabular-nums">${money(fin.remaining)}</b>` : ''}</p>
       </div>
       <div class="flex items-center gap-1.5 pt-0.5">
         <button type="button" data-pop-act="ficha" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-1.5 px-2.5 rounded-full text-[10.5px] active:scale-95 transition">Ver ficha</button>
@@ -4706,7 +4709,7 @@ async function loadAdminHistoryTrail() {
         <div>
           <p class="font-extrabold text-slate-900 dark:text-white leading-tight">${esc(s.client_name)}</p>
           <p class="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">${money(s.amount)} <span class="text-slate-600 dark:text-slate-300 font-semibold">· ${esc(s.paid_time)} · ${esc(s.method)}</span></p>
-          <p class="text-[10px] text-slate-500 dark:text-slate-300 mt-0.5">Cobrador: <b class="text-slate-900 dark:text-white">${esc(ownerName)}</b>${dailyQuota > 0 ? ` · Cuota <b class="text-emerald-600 dark:text-emerald-400 tabular-nums">${money(dailyQuota)}/d</b>` : ''}</p>
+          <p class="text-[10px] text-slate-500 dark:text-slate-300 mt-0.5">Cobrador: <b class="text-slate-900 dark:text-white">${esc(ownerName)}</b>${dailyQuota > 0 ? ` · Cuota <b class="text-emerald-600 dark:text-emerald-400 tabular-nums">${money(dailyQuota)}</b>` : ''}</p>
         </div>
         <div class="grid grid-cols-2 gap-1.5">
           <button type="button" data-stop-act="ficha" class="py-1.5 px-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10.5px] active:scale-95 transition">Ver ficha</button>

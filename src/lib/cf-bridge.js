@@ -472,10 +472,14 @@ export async function pushCloudMutation(op, colName, id, item, mutationId = null
           principal: Number(item.principal),
           interest: Number(item.interest ?? 20),
           startDate: item.startDate,
+          frequency: item.frequency || 'daily',
           mutationId: mutId,
         },
       });
       if (res?.id) item.id = res.id;
+      if (res?.frequency) item.frequency = res.frequency;
+      if (res?.dailyQuota) item.dailyQuota = Number(res.dailyQuota);
+      if (Array.isArray(res?.schedule) && res.schedule.length) item.schedule = res.schedule;
       item._syncedOnce = true;
       if (res?.approvalStatus) item.approvalStatus = res.approvalStatus;
       return {

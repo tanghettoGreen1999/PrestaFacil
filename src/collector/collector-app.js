@@ -2317,21 +2317,43 @@
       container.innerHTML = html;
     };
 
+    const CF_LOAN_FREQ_INFO = {
+      daily: { key: 'daily', label: 'Diario', quotaLabel: 'Cuota diaria', suffix: '/d', cuotas: 24, endLabel: 'Fin (sin dom.)', unitShort: 'd' },
+      weekly: { key: 'weekly', label: 'Semanal', quotaLabel: 'Cuota semanal', suffix: '/sem', cuotas: 4, endLabel: 'Vencimiento', unitShort: 'sem' },
+      biweekly: { key: 'biweekly', label: 'Quincenal', quotaLabel: 'Cuota quincenal', suffix: '/quinc', cuotas: 2, endLabel: 'Vencimiento', unitShort: 'quinc' },
+      monthly: { key: 'monthly', label: 'Mensual', quotaLabel: 'Cuota mensual', suffix: '/mes', cuotas: 1, endLabel: 'Vencimiento', unitShort: 'mes' },
+    };
+
+    function getLoanFreqInfo(loan) {
+      if (!loan) return CF_LOAN_FREQ_INFO.daily;
+      let f = String(loan.frequency || '').toLowerCase();
+      if (!CF_LOAN_FREQ_INFO[f]) {
+        const len = Array.isArray(loan.schedule) ? loan.schedule.length : 0;
+        if (len === 1) f = 'monthly';
+        else if (len === 2) f = 'biweekly';
+        else if (len === 4) f = 'weekly';
+        else f = 'daily';
+      }
+      return CF_LOAN_FREQ_INFO[f] || CF_LOAN_FREQ_INFO.daily;
+    }
+
     function getLoanMetrics(loan) {
       const today = getLocalTodayStr();
-      const schedule = Array.isArray(loan.schedule) && loan.schedule.length === 24
+      const freqMeta = getLoanFreqInfo(loan);
+      const schedule = Array.isArray(loan.schedule) && loan.schedule.length > 0
         ? loan.schedule
-        : generate24Schedule(loan.startDate);
+        : generateScheduleByFrequency(loan.startDate, freqMeta.key);
+      const totalCuotas = schedule.length;
       const quotaVal = Math.max(0.01, Number(loan.dailyQuota || 1));
       const paidAmountVal = Number(loan.paidAmount || 0);
       const totalVal = Number(loan.total || 0);
       const rawRemaining = Math.max(0, Math.round((totalVal - paidAmountVal) * 100) / 100);
-      // Absorb 24-quota rounding gap (e.g., 24 * 4.79 = 114.96 vs 115.00) so paid loans never stay ghost-active
-      const remaining = rawRemaining <= 0.05 && paidAmountVal >= Math.round(quotaVal * 24 * 100) / 100 - 0.05 ? 0 : rawRemaining;
+      // Absorb final rounding gap safely so paid loans never stay ghost-active
+      const remaining = rawRemaining <= 0.05 && paidAmountVal >= Math.round(quotaVal * totalCuotas * 100) / 100 - 0.05 ? 0 : rawRemaining;
       const paidQuotasExact = paidAmountVal / quotaVal;
-      const paidQuotasFull = remaining <= 0.01 ? 24 : Math.min(24, Math.floor(paidQuotasExact + 0.001));
+      const paidQuotasFull = remaining <= 0.01 ? totalCuotas : Math.min(totalCuotas, Math.floor(paidQuotasExact + 0.001));
 
-      // Asignar pagos cronológicos a cada una de las 24 cuotas para conservar trazabilidad real de puntualidad
+      // Asignar pagos cronológicos a cada cuota real para conservar trazabilidad de puntualidad
       const chronoPays = appData.payments
         .filter(p => p.loanId === loan.id)
         .slice()
@@ -2343,7 +2365,7 @@
       let onTimeCount = 0;
       let latePaidCount = 0;
 
-      for (let i = 0; i < 24; i++) {
+      for (let i = 0; i < totalCuotas; i++) {
         const dueDate = schedule[i] || loan.startDate;
         let needed = quotaVal;
         let coveringPay = null;
@@ -2402,7 +2424,7 @@
         .reduce((acc, p) => acc + Number(p.amount), 0);
 
       const expectedQuotasUpToToday = schedule.filter(d => d <= today).length;
-      const expectedAmountUpToToday = expectedQuotasUpToToday >= 24 ? totalVal : Math.round(expectedQuotasUpToToday * quotaVal * 100) / 100;
+      const expectedAmountUpToToday = expectedQuotasUpToToday >= totalCuotas ? totalVal : Math.round(expectedQuotasUpToToday * quotaVal * 100) / 100;
       const dueAmountUpToToday = Math.max(0, Math.min(remaining, Math.round((expectedAmountUpToToday - paidAmountVal) * 100) / 100));
       const hasUnpaidQuotaByToday = dueAmountUpToToday > 0.01;
       const isDueToday = (
@@ -2410,13 +2432,26 @@
         remaining > 0.01 &&
         hasUnpaidQuotaByToday
       );
+      const nextUnpaidSlot = quotaSlots.find(s => s.status === 'future' || s.status === 'due_today' || s.status === 'partial');
+      const nextDueDate = nextUnpaidSlot ? nextUnpaidSlot.dueDate : (schedule[paidQuotasFull] || schedule[totalCuotas - 1]);
+      const isUpcoming = (
+        loan.status === 'activo' &&
+        remaining > 0.01 &&
+        !isDueToday &&
+        Boolean(nextDueDate)
+      );
 
       const evaluatedQuotas = onTimeCount + latePaidCount + overdueQuotas;
       const punctualityPct = evaluatedQuotas > 0 ? Math.round((onTimeCount / evaluatedQuotas) * 100) : 100;
 
       return {
+        frequency: freqMeta.key,
+        freqMeta,
+        totalCuotas,
         schedule,
-        endDate: schedule[23],
+        endDate: schedule[totalCuotas - 1],
+        nextDueDate,
+        isUpcoming,
         paidQuotasExact,
         paidQuotasFull,
         remaining,
@@ -2808,6 +2843,9 @@
       const allDueLoans = isSundayToday
         ? []
         : activeLoansAll.filter(l => getLoanMetrics(l).isDueToday && !skippedRouteClientIdsToday.has(l.clientId));
+      const upcomingLoans = activeLoansAll
+        .filter(l => getLoanMetrics(l).isUpcoming)
+        .sort((a, b) => (getLoanMetrics(a).nextDueDate || '').localeCompare(getLoanMetrics(b).nextDueDate || ''));
       const overdueLoansToday = activeLoansAll.filter(l => getLoanMetrics(l).overdueQuotas > 0);
       const paidTodayLoanIds = new Set(todayPayments.map(p => p.loanId));
       const paidTodayLoans = validLoans.filter(l => paidTodayLoanIds.has(l.id));
@@ -2815,6 +2853,7 @@
       const countUniqueClients = (arr) => new Set(arr.map(l => l.clientId)).size;
       const dueClientsCount = countUniqueClients(allDueLoans);
       setTextIf('todayChipCount-pendientes', dueClientsCount);
+      setTextIf('todayChipCount-proximos', countUniqueClients(upcomingLoans));
       setTextIf('todayChipCount-mora', countUniqueClients(overdueLoansToday));
       setTextIf('todayChipCount-cobrados', countUniqueClients(paidTodayLoans));
       setTextIf('todayChipCount-todos', countUniqueClients(activeLoansAll));
@@ -2829,7 +2868,8 @@
       }
 
       let baseAgendaLoans = allDueLoans;
-      if (todayAgendaFilter === 'mora') baseAgendaLoans = overdueLoansToday;
+      if (todayAgendaFilter === 'proximos') baseAgendaLoans = upcomingLoans;
+      else if (todayAgendaFilter === 'mora') baseAgendaLoans = overdueLoansToday;
       else if (todayAgendaFilter === 'cobrados') baseAgendaLoans = paidTodayLoans;
       else if (todayAgendaFilter === 'todos') baseAgendaLoans = activeLoansAll;
       else if (todayAgendaFilter === 'cercanos') {
@@ -2852,11 +2892,13 @@
       if (!filteredAgendaLoans.length) {
         const emptyMsg = isSundayToday && (todayAgendaFilter === 'pendientes' || todayAgendaFilter === 'cercanos')
           ? '☀️ Domingo (día no laborable): no se programan cuotas hoy. La cobranza regular se reanuda el lunes.'
-          : todayAgendaFilter === 'mora'
-            ? '✅ Ningún cliente tiene cuotas atrasadas.'
-            : todayAgendaFilter === 'cobrados'
-              ? (isSundayToday ? 'No se han registrado abonos voluntarios este domingo.' : 'Aún no hay cobros registrados hoy.')
-              : '🎉 No quedan cobros pendientes por hoy.';
+          : todayAgendaFilter === 'proximos'
+            ? 'No hay cuotas futuras pendientes de cobro.'
+            : todayAgendaFilter === 'mora'
+              ? '✅ Ningún cliente tiene cuotas atrasadas.'
+              : todayAgendaFilter === 'cobrados'
+                ? (isSundayToday ? 'No se han registrado abonos voluntarios este domingo.' : 'Aún no hay cobros registrados hoy.')
+                : '🎉 No quedan cobros pendientes por hoy.';
         listEl.innerHTML = `<div class="bg-white dark:bg-slate-900 rounded-2xl p-6 text-center border border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">${emptyMsg}</div>`;
       } else {
         const agendaChunks = [];
@@ -2937,13 +2979,15 @@
                   <div class="min-w-0">
                     <div class="flex items-center gap-1.5 flex-wrap">
                       <p class="font-bold text-sm text-slate-800 dark:text-slate-100 truncate">${escapeHTML(fullName)}</p>
+                      ${loans.length === 1 && metricsList[0].frequency !== 'daily' ? `<span class="px-1.5 py-0.5 text-[9.5px] font-extrabold rounded bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300">${escapeHTML(metricsList[0].freqMeta.label)}</span>` : ''}
                       ${loans.length > 1 ? `<span class="px-1.5 py-0.5 text-[10px] font-extrabold rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">${loans.length} cuotas</span>` : ''}
-                      ${maxOverdue > 0 ? `<span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-400">Mora ${maxOverdue}d</span>` : ''}
+                      ${maxOverdue > 0 ? `<span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-400">Mora ${maxOverdue}${loans.length === 1 && metricsList[0].frequency !== 'daily' ? 'c' : 'd'}</span>` : ''}
                       ${isPaidToday ? `<span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400">Pagó ${money(paidTodaySum)}</span>` : ''}
+                      ${todayAgendaFilter === 'proximos' && metricsList[0]?.nextDueDate ? `<span class="px-1.5 py-0.5 text-[9.5px] font-bold rounded bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300">Vence ${escapeHTML(metricsList[0].nextDueDate)}</span>` : ''}
                       ${distLabel}
                     </div>
-                    <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHTML(client.address)}${loans.length === 1 ? ` • Cuota ${metricsList[0].paidQuotasFull}/24` : ''}</p>
-                    <p class="text-xs font-extrabold text-emerald-700 dark:text-emerald-400 mt-0.5">Cuota: ${money(totalDailyQuota)} <span class="text-slate-400 font-normal">• Saldo: ${money(totalRemaining)}</span></p>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHTML(client.address)}${loans.length === 1 ? ` • Cuota ${metricsList[0].paidQuotasFull}/${metricsList[0].totalCuotas}` : ''}</p>
+                    <p class="text-xs font-extrabold text-emerald-700 dark:text-emerald-400 mt-0.5">Cuota: ${money(totalDailyQuota)}${loans.length === 1 ? metricsList[0].freqMeta.suffix : ''} <span class="text-slate-400 font-normal">• Saldo: ${money(totalRemaining)}</span></p>
                   </div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
@@ -4686,18 +4730,21 @@
       setButtonLoading('noPayVisitSubmitBtn', false);
 
       activePaymentLoanId = loanId;
-      const currentQuotaNum = Math.min(24, m.paidQuotasFull + 1);
-      const pctPaid = Math.min(100, Math.round((m.paidQuotasFull / 24) * 100));
+      const totalC = m.totalCuotas || 24;
+      const currentQuotaNum = Math.min(totalC, m.paidQuotasFull + 1);
+      const pctPaid = Math.min(100, Math.round((m.paidQuotasFull / totalC) * 100));
 
       document.getElementById('payModalClientName').textContent = getClientNameParts(client).fullName;
       const qNumEl = document.getElementById('payModalQuotaNumber');
-      if (qNumEl) qNumEl.textContent = `#${currentQuotaNum} / 24`;
+      if (qNumEl) qNumEl.textContent = `#${currentQuotaNum} / ${totalC}`;
+      const qLblEl = document.getElementById('payModalQuotaLabel');
+      if (qLblEl) qLblEl.textContent = m.freqMeta?.quotaLabel || 'Cuota Diaria';
       document.getElementById('payModalQuotaInfo').textContent = money(loan.dailyQuota);
       document.getElementById('payModalRemaining').textContent = money(m.remaining);
       const pBar = document.getElementById('payModalProgressBar');
       if (pBar) pBar.style.width = `${pctPaid}%`;
       const pSum = document.getElementById('payModalPaidSummary');
-      if (pSum) pSum.textContent = `Pagadas: ${m.paidQuotasFull} de 24 cuotas (${pctPaid}%)`;
+      if (pSum) pSum.textContent = `Pagadas: ${m.paidQuotasFull} de ${totalC} ${totalC === 1 ? 'cuota' : 'cuotas'} (${pctPaid}%)`;
       const moraB = document.getElementById('payModalMoraBadge');
       if (moraB) {
         if (m.overdueQuotas > 0) {
@@ -4714,6 +4761,14 @@
       const qVal = Number(loan.dailyQuota || 0);
       const setChip = (id, txt) => { const b = document.getElementById(id); if (b) b.textContent = txt; };
       setChip('chipPayExact', `1 Cuota (${money(Math.min(m.remaining, qVal)).replace('S/ ', '')})`);
+      const doubleBtn = document.getElementById('chipPayDouble');
+      const chipWrap = document.getElementById('quickPayAmountChips');
+      const hideDouble = totalC < 2 || m.remaining <= qVal + 0.01;
+      if (doubleBtn) doubleBtn.classList.toggle('hidden', hideDouble);
+      if (chipWrap) {
+        chipWrap.classList.toggle('grid-cols-2', hideDouble);
+        chipWrap.classList.toggle('grid-cols-3', !hideDouble);
+      }
       setChip('chipPayDouble', `2 Cuotas (${money(Math.min(m.remaining, qVal * 2)).replace('S/ ', '')})`);
       setChip('chipPayFull', `Liquidar (${money(m.remaining).replace('S/ ', '')})`);
       openModalAtOrigin('modalConfirmPayment');
@@ -5277,8 +5332,8 @@
                     <p class="text-xl font-black tracking-tight ${m.remaining > 0 ? 'text-slate-900 dark:text-white' : 'text-emerald-600 dark:text-emerald-400'}">${money(m.remaining)}</p>
                   </div>
                   <div class="text-right">
-                    <p class="text-[10px] font-medium text-slate-500 dark:text-slate-400">Cuota diaria</p>
-                    <p class="text-sm font-extrabold text-emerald-600 dark:text-emerald-400">${money(l.dailyQuota)}<span class="text-[10px] font-normal opacity-75">/d</span></p>
+                    <p class="text-[10px] font-medium text-slate-500 dark:text-slate-400">${escapeHTML(m.freqMeta.quotaLabel)}</p>
+                    <p class="text-sm font-extrabold text-emerald-600 dark:text-emerald-400">${money(l.dailyQuota)}<span class="text-[10px] font-normal opacity-75">${escapeHTML(m.freqMeta.suffix)}</span></p>
                   </div>
                 </div>
 
@@ -5287,7 +5342,7 @@
                     <div class="h-full rounded-full ${m.overdueQuotas > 0 ? 'bg-rose-500' : 'bg-emerald-500'}" style="width: ${progressPct}%"></div>
                   </div>
                   <div class="flex justify-between text-[10px] text-slate-500 dark:text-slate-400">
-                    <span><b>${m.paidQuotasFull}/24</b> cuotas pagadas</span>
+                    <span><b>${m.paidQuotasFull}/${m.totalCuotas}</b> ${m.totalCuotas === 1 ? 'cuota pagada' : 'cuotas pagadas'}</span>
                     <span>Total: ${money(l.total)}</span>
                   </div>
                 </div>
@@ -5310,17 +5365,17 @@
                         <p class="font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap mt-0.5">${escapeHTML(formatShortDateEs(l.startDate))}</p>
                       </div>
                       <div class="min-w-0">
-                        <p class="text-[10px] text-slate-400 leading-tight">Fin (sin dom.)</p>
+                        <p class="text-[10px] text-slate-400 leading-tight">${escapeHTML(m.freqMeta.endLabel)}</p>
                         <p class="font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap mt-0.5">${escapeHTML(formatShortDateEs(m.endDate))}</p>
                       </div>
                     </div>
 
                     <div class="space-y-1.5">
                       <div class="flex items-center justify-between gap-1">
-                        <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Cronograma 24d (toca un día para ver comprobante o editar):</p>
+                        <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400">${m.frequency === 'daily' ? 'Cronograma 24d' : `Cronograma ${escapeHTML(m.freqMeta.label)} (${m.totalCuotas})`} (toca para ver o editar):</p>
                         <span class="text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400 shrink-0">${m.punctualityPct}% puntual</span>
                       </div>
-                      <div class="grid grid-cols-12 gap-1">${gridCells}</div>
+                      <div class="grid ${m.totalCuotas <= 1 ? 'grid-cols-1' : m.totalCuotas <= 2 ? 'grid-cols-2' : m.totalCuotas <= 4 ? 'grid-cols-4' : 'grid-cols-12'} gap-1">${gridCells}</div>
                       <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pt-1 text-[9.5px] font-semibold text-slate-500 dark:text-slate-400">
                         <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>A tiempo (${m.onTimeCount})</span>
                         <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-500"></span>Con atraso (${m.latePaidCount})</span>
@@ -5332,7 +5387,7 @@
                     <div class="grid grid-cols-2 gap-2 pt-1">
                       <button type="button" onclick="openCreditHistoryReceiptModal('${escapeHTML(l.id)}')"
                         class="btn-glass-neutral text-xs font-bold py-2 rounded-xl flex items-center justify-center gap-1">
-                        <i data-lucide="calendar-check-2" class="w-3.5 h-3.5 text-emerald-500"></i> Historial 24d
+                        <i data-lucide="calendar-check-2" class="w-3.5 h-3.5 text-emerald-500"></i> ${m.frequency === 'daily' ? 'Historial 24d' : 'Historial'}
                       </button>
                       <button type="button" onclick="navigateToClientInApp('${escapeHTML(c.id)}')"
                         class="btn-glass-neutral text-xs font-bold py-2 rounded-xl flex items-center justify-center gap-1">
@@ -7498,7 +7553,13 @@
 
       ctx.fillStyle = 'rgba(255,255,255,0.80)';
       ctx.font = '600 17px -apple-system, BlinkMacSystemFont, Inter, sans-serif';
-      ctx.fillText('REPORTE DE HISTORIAL CREDITICIO • 24 DÍAS', 48, 104);
+      ctx.fillText(
+        m.frequency === 'daily'
+          ? 'REPORTE DE HISTORIAL CREDITICIO • 24 DÍAS'
+          : `REPORTE DE HISTORIAL CREDITICIO • ${m.freqMeta.label.toUpperCase()} (${m.totalCuotas})`,
+        48,
+        104
+      );
 
       // Badge Puntualidad
       const badgeBg = m.overdueQuotas > 0 ? 'rgba(244, 63, 94, 0.28)' : 'rgba(16, 185, 129, 0.28)';
@@ -7530,8 +7591,8 @@
       ctx.fill();
 
       const cols3 = [
-        ['Avance', `${m.paidQuotasFull} / 24 días`, '#059669'],
-        ['Cuota Diaria', money(loan.dailyQuota), '#0f172a'],
+        ['Avance', `${m.paidQuotasFull} / ${m.totalCuotas} ${m.totalCuotas === 1 ? 'cuota' : 'cuotas'}`, '#059669'],
+        [m.freqMeta.quotaLabel, money(loan.dailyQuota), '#0f172a'],
         ['Saldo Restante', money(m.remaining), m.remaining > 0 ? '#e11d48' : '#059669']
       ];
       cols3.forEach(([lbl, val, col], idx) => {
@@ -7545,18 +7606,27 @@
         ctx.fillText(val, cx, 296);
       });
 
-      // Título Calendario 24 días
+      // Título Calendario
       ctx.textAlign = 'left';
       ctx.fillStyle = '#334155';
       ctx.font = '800 18px -apple-system, BlinkMacSystemFont, Inter, sans-serif';
-      ctx.fillText('Calendario de 24 Cuotas (Lun–Sáb):', 74, 356);
+      ctx.fillText(
+        m.frequency === 'daily'
+          ? 'Calendario de 24 Cuotas (Lun–Sáb):'
+          : `Cronograma ${m.freqMeta.label} (${m.totalCuotas} ${m.totalCuotas === 1 ? 'cuota' : 'cuotas'}):`,
+        74,
+        356
+      );
 
-      // Cuadrícula 6 columnas x 4 filas = 24 días
-      const startX = 74, startY = 376, cellW = 92, cellH = 74, gap = 12;
-      for (let i = 0; i < 24; i++) {
+      // Cuadrícula dinámica según cantidad de cuotas
+      const gridCols = m.totalCuotas <= 1 ? 1 : m.totalCuotas <= 2 ? 2 : m.totalCuotas <= 4 ? 4 : 6;
+      const startX = 74, startY = 376, gap = 12;
+      const cellW = Math.floor((612 - gap * (gridCols - 1)) / gridCols);
+      const cellH = m.totalCuotas <= 4 ? 96 : 74;
+      for (let i = 0; i < m.totalCuotas; i++) {
         const slot = m.quotaSlots[i] || { quotaNum: i + 1, dueDate: m.schedule[i], status: 'future' };
-        const col = i % 6;
-        const row = Math.floor(i / 6);
+        const col = i % gridCols;
+        const row = Math.floor(i / gridCols);
         const x = startX + col * (cellW + gap);
         const y = startY + row * (cellH + gap);
 
@@ -7846,7 +7916,7 @@
         showToast('No hay préstamos activos para exportar.', 'info');
         return;
       }
-      const rows = [['Cliente', 'DNI', 'Teléfono', 'Dirección', 'Capital (S/)', 'Total (S/)', 'Pagado (S/)', 'Saldo (S/)', 'Cuota Diaria', 'Cuotas Pagadas', 'Días Mora', 'Inicio', 'Fin']];
+      const rows = [['Cliente', 'DNI', 'Teléfono', 'Dirección', 'Modalidad', 'Capital (S/)', 'Total (S/)', 'Pagado (S/)', 'Saldo (S/)', 'Cuota', 'Cuotas Pagadas', 'En Mora', 'Inicio', 'Fin']];
       activeLoans.forEach(l => {
         const c = appData.clients.find(x => x.id === l.clientId);
         const m = getLoanMetrics(l);
@@ -7855,12 +7925,13 @@
           c?.dni || '',
           c?.phone || '',
           c?.address || '',
+          m.freqMeta.label,
           Number(l.principal || 0).toFixed(2),
           Number(l.total || 0).toFixed(2),
           Number(l.paidAmount || 0).toFixed(2),
           m.remaining.toFixed(2),
           Number(l.dailyQuota || 0).toFixed(2),
-          `${m.paidQuotasFull}/24`,
+          `${m.paidQuotasFull}/${m.totalCuotas}`,
           m.overdueQuotas,
           l.startDate,
           m.endDate

@@ -232,6 +232,9 @@
           <button type="button" onclick="setTodayAgendaFilter('pendientes')" id="todayChip-pendientes" class="wa-chip active">
             <span>Pendientes</span><span id="todayChipCount-pendientes" class="wa-chip-count">0</span>
           </button>
+          <button type="button" onclick="setTodayAgendaFilter('proximos')" id="todayChip-proximos" class="wa-chip">
+            <span>Próximos</span><span id="todayChipCount-proximos" class="wa-chip-count">0</span>
+          </button>
           <button type="button" onclick="setTodayAgendaFilter('cercanos')" id="todayChip-cercanos" class="wa-chip">
             <i data-lucide="navigation" class="w-3 h-3 text-sky-500"></i><span>Cercanos</span>
           </button>
@@ -814,7 +817,7 @@
                     <i data-lucide="download-cloud" class="w-4 h-4 text-sky-500 shrink-0"></i> Versión y Actualizaciones
                   </p>
                   <div class="flex items-center gap-2 shrink-0">
-                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.2.1</span>
+                    <span id="appVersionBadge" class="text-xs font-extrabold text-sky-600 dark:text-sky-400">v1.2.2</span>
                     <i id="actChev-appUpdate" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
                   </div>
                 </button>
@@ -1564,7 +1567,7 @@
   <div id="modalNewLoan" role="dialog" aria-modal="true" onclick="if(event.target===this) closeModal('modalNewLoan')" class="hidden fixed inset-0 z-[108] bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4">
     <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-3xl flex flex-col overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800">
       <div class="shrink-0 px-5 pt-4 pb-3 flex items-center justify-between border-b border-slate-200/60 dark:border-white/10">
-        <h3 class="font-bold text-base text-slate-800 dark:text-slate-100">Otorgar Préstamo (24 Días)</h3>
+        <h3 id="newLoanModalTitle" class="font-bold text-base text-slate-800 dark:text-slate-100">Otorgar Préstamo</h3>
         <button type="button" onclick="closeModal('modalNewLoan')" aria-label="Cerrar" class="modal-close-btn"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
 
@@ -1572,26 +1575,26 @@
       <form onsubmit="saveNewLoan(event)" class="space-y-3">
         <div>
           <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Seleccionar Cliente *</label>
-          <select id="loanClientSelect" required class="w-full mt-1 px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none dark:text-white"></select>
+          <select id="loanClientSelect" required class="w-full min-w-0 max-w-full mt-1 px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none dark:text-white"></select>
         </div>
 
         <div class="grid grid-cols-2 gap-2.5">
           <div>
             <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Capital Prestado (S/) *</label>
             <input type="number" id="loanPrincipal" required min="50" step="10" value="500" oninput="updateLoanPreview()"
-              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
+              class="w-full min-w-0 mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
           </div>
           <div>
             <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Interés (%) *</label>
             <input type="number" id="loanInterest" required min="0" max="100" value="20" oninput="updateLoanPreview()"
-              class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
+              class="w-full min-w-0 mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-bold outline-none dark:text-white" />
           </div>
         </div>
 
         <div id="loanFrequencyFieldWrap" class="hidden">
           <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Modalidad de cobro *</label>
           <select id="loanFrequencySelect" onchange="updateLoanPreview()"
-            class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold outline-none dark:text-white">
+            class="w-full min-w-0 max-w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold outline-none dark:text-white">
             <option value="daily">Diario (Lun–Sáb, sin domingos)</option>
             <option value="weekly">Semanal</option>
             <option value="biweekly">Quincenal</option>
@@ -1599,23 +1602,23 @@
           </select>
         </div>
 
-        <div>
+        <div class="overflow-hidden">
           <label class="text-[11px] font-bold text-slate-600 dark:text-slate-400">Fecha de Inicio (Desembolso)</label>
           <input type="date" id="loanStartDate" required onchange="updateLoanPreview()"
-            class="w-full mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none dark:text-white" />
+            class="w-full min-w-0 max-w-full box-border mt-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none dark:text-white" />
         </div>
 
         <div class="bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded-2xl p-3.5 space-y-1.5">
           <div class="flex justify-between text-xs">
-            <span class="text-emerald-800 dark:text-emerald-300">Total a Pagar (24 cuotas):</span>
+            <span id="prevTotalPayLabel" class="text-emerald-800 dark:text-emerald-300">Total a Pagar (24 cuotas):</span>
             <span class="font-black text-emerald-950 dark:text-emerald-100" id="prevTotalPay">S/ 600.00</span>
           </div>
           <div class="flex justify-between text-xs">
-            <span class="text-emerald-800 dark:text-emerald-300">Cuota Diaria (Lun–Sáb):</span>
+            <span id="prevDailyQuotaLabel" class="text-emerald-800 dark:text-emerald-300">Cuota Diaria (Lun–Sáb):</span>
             <span class="font-black text-emerald-700 dark:text-emerald-400 text-sm" id="prevDailyQuota">S/ 25.00</span>
           </div>
           <div class="flex justify-between text-[11px] pt-1 border-t border-emerald-200/70 dark:border-emerald-800/70">
-            <span class="text-emerald-700 dark:text-emerald-400">Fecha Finalización (sin domingos):</span>
+            <span id="prevEndDateLabel" class="text-emerald-700 dark:text-emerald-400">Fecha Finalización (sin domingos):</span>
             <span class="font-bold text-emerald-900 dark:text-emerald-200" id="prevEndDate">—</span>
           </div>
         </div>
@@ -1630,7 +1633,7 @@
         </div>
 
         <button type="submit" id="saveNewLoanSubmitBtn" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm shadow flex items-center justify-center gap-2">
-          Activar Préstamo de 24 Días
+          Activar Préstamo
         </button>
       </form>
       </div>
@@ -1682,7 +1685,7 @@
             <p class="text-sm font-black text-indigo-600 dark:text-indigo-400 mt-0.5" id="payModalQuotaNumber">1 / 24</p>
           </div>
           <div class="px-1">
-            <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Cuota Diaria</p>
+            <p id="payModalQuotaLabel" class="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Cuota Diaria</p>
             <p class="text-sm font-black text-slate-800 dark:text-white mt-0.5" id="payModalQuotaInfo">S/ 25.00</p>
           </div>
           <div class="px-1">
