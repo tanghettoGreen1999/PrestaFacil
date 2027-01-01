@@ -79,6 +79,7 @@ let pendingImportJson = null;
 let activeAdminDetailId = null;
 let activeAdminDetailData = null;
 let activeAdminDetailTab = 'resumen'; // 'resumen' | 'clientes' | 'auditar'
+let activeAdminDetailSlideCls = 'pf-slide-right';
 let activeAdminDetailFilter = 'todos';
 
 // Admin Live Map & Route Trail state
@@ -5167,7 +5168,7 @@ function renderCollectorDetailBody(animateTab = true) {
       })();
 
   body.scrollTop = 0;
-  body.innerHTML = `<div class="col-panel-anim space-y-3">${innerHtml}</div>`;
+  body.innerHTML = `<div class="${animateTab ? activeAdminDetailSlideCls : 'col-panel-anim'} space-y-3">${innerHtml}</div>`;
 
   body.querySelectorAll('[data-coldet-filter]').forEach((b) => {
     b.addEventListener('click', () => {
@@ -5894,19 +5895,23 @@ export async function openSuperadminDashboard() {
   icons();
 }
 
+const SUP_TAB_ORDER = ['empresas', 'admins', 'superadmins', 'actividad'];
 function switchSuperadminTab(tab) {
+  const prevIdx = Math.max(0, SUP_TAB_ORDER.indexOf(supActiveTab));
+  const nextIdx = Math.max(0, SUP_TAB_ORDER.indexOf(tab));
+  const slideCls = nextIdx >= prevIdx ? 'pf-slide-right' : 'pf-slide-left';
   supActiveTab = tab;
   document.querySelectorAll('.sup-tab-btn').forEach((b) => {
     b.classList.toggle('active', b.dataset.supTab === tab);
   });
-  ['empresas', 'admins', 'superadmins', 'actividad'].forEach((t) => {
+  SUP_TAB_ORDER.forEach((t) => {
     const el = document.getElementById('supPanel-' + t);
     if (!el) return;
     el.classList.toggle('hidden', t !== tab);
     if (t === tab) {
-      el.classList.remove('lg-tab-enter');
+      el.classList.remove('lg-tab-enter', 'pf-slide-right', 'pf-slide-left');
       void el.offsetWidth;
-      el.classList.add('lg-tab-enter');
+      el.classList.add(slideCls);
     }
   });
   if (tab === 'actividad') {
@@ -5914,6 +5919,7 @@ function switchSuperadminTab(tab) {
   }
   icons();
 }
+window.switchSuperTab = switchSuperadminTab;
 
 async function loadSuperadminActivity() {
   try {
@@ -6878,6 +6884,9 @@ function bindOverlayEvents() {
     btn.addEventListener('click', () => {
       const next = btn.dataset.coldetTab;
       if (!next || next === activeAdminDetailTab) return;
+      const prevIdx = Math.max(0, COL_DET_TABS.indexOf(activeAdminDetailTab));
+      const nextIdx = Math.max(0, COL_DET_TABS.indexOf(next));
+      activeAdminDetailSlideCls = nextIdx >= prevIdx ? 'pf-slide-right' : 'pf-slide-left';
       activeAdminDetailTab = next;
       renderCollectorDetailBody(true);
     });

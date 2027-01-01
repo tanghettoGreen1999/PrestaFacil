@@ -2255,3 +2255,260 @@
     .col-panel-anim {
       animation: colPanelEnter 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
     }
+
+    /* =====================================================================
+       PRESTAFÁCIL v1.2.0 — MEMORISELY UX SYSTEM (4 FASES)
+       1) Tokens semánticos 3 capas + radios matemáticos (outer = inner + gap)
+       2) Botones semánticos + anclaje visual + menos cajas anidadas
+       3) Ritmo de formularios (8/20/4/24) + contraste de calendario
+       4) Transiciones Context (tabs direccionales) & Drill (hojas/fichas)
+       ===================================================================== */
+    :root {
+      --pf-color-bg: #f4f6f9;
+      --pf-color-bg-surface: #ffffff;
+      --pf-color-bg-fill: #eef2f6;
+      --pf-color-text-primary: #0f172a;
+      --pf-color-text-secondary: #475569;
+      --pf-color-text-muted: #64748b;
+      --pf-color-border: rgba(15, 23, 42, 0.08);
+      --pf-color-border-strong: rgba(15, 23, 42, 0.14);
+      --pf-color-icon: #334155;
+      --pf-color-accent: #059669;
+      --pf-color-accent-hover: #047857;
+      --pf-color-critical: #e11d48;
+
+      /* Mathematical radii: outer = inner + gap */
+      --pf-gap-card: 12px;
+      --pf-r-inner: 12px;
+      --pf-r-card: 24px;   /* 12 + 12 */
+      --pf-r-modal: 28px;
+      --pf-r-control: 14px;
+
+      /* Form spacing rhythm (8 / 20 / 4 / 24) */
+      --pf-space-label: 8px;
+      --pf-space-field: 20px;
+      --pf-space-help: 4px;
+      --pf-space-cta: 24px;
+    }
+
+    html.dark {
+      --pf-color-bg: #000000;
+      --pf-color-bg-surface: #121214;
+      --pf-color-bg-fill: rgba(255, 255, 255, 0.07);
+      --pf-color-text-primary: #f8fafc;
+      --pf-color-text-secondary: #cbd5e1;
+      --pf-color-text-muted: #94a3b8;
+      --pf-color-border: rgba(255, 255, 255, 0.10);
+      --pf-color-border-strong: rgba(255, 255, 255, 0.18);
+      --pf-color-icon: #e2e8f0;
+      --pf-color-accent: #10b981;
+      --pf-color-accent-hover: #059669;
+      --pf-color-critical: #fb7185;
+    }
+
+    /* Phase 1: Semantic Button System with balanced min-width & touch target */
+    .pf-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 44px;
+      min-width: 96px;
+      padding: 0 16px;
+      border-radius: 9999px;
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.2;
+      white-space: nowrap;
+      transition: transform 0.14s var(--lg-spring), background-color 0.16s ease, opacity 0.16s ease;
+      cursor: pointer;
+    }
+    .pf-btn:active { transform: scale(0.97); }
+    .pf-btn--sm { min-height: 36px; min-width: 80px; padding: 0 13px; font-size: 12px; }
+    .pf-btn--lg { min-height: 48px; min-width: 120px; padding: 0 20px; font-size: 14px; }
+    .pf-btn--primary {
+      background: var(--pf-color-accent);
+      color: #ffffff;
+      box-shadow: 0 4px 12px -4px rgba(5, 150, 105, 0.45);
+    }
+    .pf-btn--primary:hover { background: var(--pf-color-accent-hover); }
+    .pf-btn--secondary {
+      background: var(--pf-color-bg-fill);
+      color: var(--pf-color-text-primary);
+      border: 1px solid var(--pf-color-border);
+    }
+    .pf-btn--tertiary {
+      background: transparent;
+      color: var(--pf-color-text-secondary);
+      min-width: auto;
+      padding: 0 10px;
+    }
+    .pf-btn--critical {
+      background: rgba(225, 29, 72, 0.12);
+      color: var(--pf-color-critical);
+      border: 1px solid rgba(225, 29, 72, 0.22);
+    }
+
+    /* Phase 1: Readable typography floor (sunlight legibility) */
+    .pf-label-floor,
+    .settings-group-title {
+      font-size: 11px !important;
+      line-height: 1.35 !important;
+      letter-spacing: 0.03em;
+    }
+
+    /* Phase 2: Flat non-nested card groups (avoid box-inside-box clutter) */
+    .pf-flat-group {
+      background: var(--pf-color-bg-surface);
+      border: 1px solid var(--pf-color-border);
+      border-radius: var(--pf-r-card);
+      overflow: hidden;
+    }
+    .pf-flat-row {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--pf-color-border);
+      text-align: left;
+    }
+    .pf-flat-row:last-child { border-bottom: none; }
+    .pf-metric-stack {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      text-align: left;
+    }
+    .pf-metric-stack > .pf-metric-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--pf-color-text-muted);
+      line-height: 1.25;
+    }
+    .pf-metric-stack > .pf-metric-value {
+      font-size: 18px;
+      font-weight: 900;
+      color: var(--pf-color-text-primary);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+    }
+    .pf-action-pair {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .pf-action-pair > * {
+      flex: 1 1 0%;
+      min-width: 0;
+    }
+    .pf-anchor-avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: var(--pf-r-inner);
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 13px;
+    }
+
+    /* Phase 3: Consistent form rhythm (8 / 20 / 4 / 24 px) */
+    .pf-form-stack {
+      display: flex;
+      flex-direction: column;
+      gap: var(--pf-space-field);
+    }
+    .pf-form-field {
+      display: flex;
+      flex-direction: column;
+      gap: var(--pf-space-label);
+      text-align: left;
+    }
+    .pf-form-field > label {
+      font-size: 11.5px;
+      font-weight: 700;
+      line-height: 1.25;
+      color: var(--pf-color-text-secondary);
+    }
+    .pf-form-help {
+      margin-top: calc(var(--pf-space-help) - var(--pf-space-label));
+      font-size: 11px;
+      line-height: 1.35;
+      color: var(--pf-color-text-muted);
+    }
+    .pf-form-cta {
+      margin-top: calc(var(--pf-space-cta) - var(--pf-space-field));
+    }
+    /* Apply crisp vertical rhythm & persistent left alignment to primary modals */
+    #modalNewClient form,
+    #modalNewLoan form,
+    #modalRefinance form {
+      text-align: left;
+    }
+    #modalNewClient form label,
+    #modalNewLoan form label,
+    #modalRefinance form label {
+      display: block;
+      font-size: 11.5px;
+      line-height: 1.3;
+      margin-bottom: 6px;
+    }
+    /* Subtle flattening of inner info boxes inside modals & summary cards */
+    #admResumenPanel .bg-white.dark\:bg-\[\#121214\] .bg-slate-50.dark\:bg-white\/5,
+    #admResumenPanel .bg-white.dark\:bg-\[\#121214\] .bg-slate-50.dark\:bg-white\/\[0\.04\] {
+      border-radius: var(--pf-r-inner);
+    }
+    /* Phase 3: Calendar header & cell readability */
+    .pf-cal-header {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .pf-cal-header > span {
+      text-align: center;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: var(--pf-color-text-muted);
+    }
+    #calendarGrid {
+      gap: 7px !important;
+    }
+    #calendarGrid > div {
+      min-height: 48px;
+      border-radius: 12px;
+      line-height: 1.2;
+    }
+
+    /* Phase 4: Context (directional slide) & Drill (sheet enter) transitions */
+    @keyframes pfSlideFromRight {
+      from { opacity: 0; transform: translateX(18px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes pfSlideFromLeft {
+      from { opacity: 0; transform: translateX(-18px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes pfDrillIn {
+      from { opacity: 0; transform: translateY(14px) scale(0.985); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .pf-slide-right {
+      animation: pfSlideFromRight 0.24s var(--lg-spring) both;
+    }
+    .pf-slide-left {
+      animation: pfSlideFromLeft 0.24s var(--lg-spring) both;
+    }
+    .pf-drill-in {
+      animation: pfDrillIn 0.26s var(--lg-spring) both;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .pf-slide-right,
+      .pf-slide-left,
+      .pf-drill-in,
+      .col-panel-anim {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+
